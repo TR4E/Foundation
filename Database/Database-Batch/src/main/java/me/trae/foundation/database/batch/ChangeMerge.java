@@ -2,6 +2,7 @@ package me.trae.foundation.database.batch;
 
 import me.trae.foundation.database.api.write.change.Change;
 import me.trae.foundation.database.api.write.change.ChangeType;
+import me.trae.foundation.database.api.write.change.Decrement;
 import me.trae.foundation.utilities.UtilJava;
 
 import java.util.ArrayList;
@@ -11,11 +12,11 @@ import java.util.List;
 public final class ChangeMerge {
 
     public static List<Change> merge(final List<Change> existing, final List<Change> incoming) {
-        if (existing.size() == 1 && incoming.size() == 1) {
-            final Change merged = single(existing.getFirst(), incoming.getFirst());
+        if (incoming.size() == 1) {
+            final List<Change> replaced = replace(existing, incoming.getFirst());
 
-            if (merged != null) {
-                return List.of(merged);
+            if (replaced != null) {
+                return replaced;
             }
         }
 
@@ -44,23 +45,35 @@ public final class ChangeMerge {
             return;
         }
 
-        columnMap.merge(change.getColumn(), change, ChangeMerge::combine);
+        columnMap.merge(change.getColumn(), durable(change), ChangeMerge::combine);
     }
 
-    private static Change single(final Change existing, final Change incoming) {
-        if (existing.getType() == ChangeType.ADD || existing.getType() == ChangeType.REMOVE) {
-            return null;
-        }
-
+    private static List<Change> replace(final List<Change> existing, final Change incoming) {
         if (incoming.getType() == ChangeType.ADD || incoming.getType() == ChangeType.REMOVE) {
             return null;
         }
 
-        if (!existing.getColumn().equals(incoming.getColumn())) {
-            return null;
+        final Change change = durable(incoming);
+
+        for (int index = 0; index < existing.size(); index++) {
+            final Change queued = existing.get(index);
+
+            if (!queued.getColumn().equals(change.getColumn())) {
+                continue;
+            }
+
+            if (queued.getType() == ChangeType.ADD || queued.getType() == ChangeType.REMOVE) {
+                return null;
+            }
+
+            final List<Change> merged = new ArrayList<>(existing);
+
+            merged.set(index, combine(durable(queued), change));
+
+            return merged;
         }
 
-        return combine(existing, incoming);
+        return null;
     }
 
     private static Change combine(final Change existing, final Change incoming) {
@@ -69,6 +82,14 @@ public final class ChangeMerge {
         }
 
         return new Change(existing.getColumn(), existing.getType(), number(existing.getValue()) + number(incoming.getValue()));
+    }
+
+    private static Change durable(final Change change) {
+        if (!(change.getValue() instanceof final Decrement decrement)) {
+            return change;
+        }
+
+        return new Change(change.getColumn(), ChangeType.INCREMENT, -decrement.getDelta());
     }
 
     private static long number(final Object value) {

@@ -12,11 +12,14 @@ import me.trae.foundation.database.api.repository.Repository;
 import me.trae.foundation.database.api.write.Write;
 import me.trae.foundation.database.api.write.WriteResult;
 import me.trae.foundation.database.postgres.driver.PostgresDriver;
+import me.trae.foundation.database.postgres.field.PostgresFields;
 import me.trae.foundation.database.postgres.index.PostgresIndexType;
 import me.trae.foundation.database.postgres.query.PostgresQuery;
 import me.trae.foundation.database.postgres.row.PostgresRow;
 import me.trae.foundation.database.postgres.schema.SchemaDefinition;
+import me.trae.foundation.database.postgres.write.CounterFolder;
 import me.trae.foundation.database.postgres.write.PostgresWrite;
+import me.trae.foundation.database.postgres.write.WriteColumns;
 import me.trae.foundation.database.tenant.Tenant;
 import me.trae.foundation.database.tenant.TenantScope;
 import org.jooq.SelectQuery;
@@ -32,11 +35,14 @@ import java.util.UUID;
 @Getter
 public abstract class PostgresRepository<EntityType extends Entity> implements Repository<EntityType> {
 
+    private final CounterFolder counterFolder = new CounterFolder();
+
     private final Class<EntityType> entityType;
     private final String table;
     private final PostgresDriver driver;
     private final TenantScope tenantScope;
     private final List<Property<?, ?>> properties;
+    private final WriteColumns columns;
     private final PostgresRow<EntityType> row;
 
     protected PostgresRepository(final Class<EntityType> entityType, final String table, final PostgresDriver driver, final TenantScope tenantScope, final Class<?>... declarations) {
@@ -52,6 +58,7 @@ public abstract class PostgresRepository<EntityType extends Entity> implements R
             throw new SchemaException("No properties registered for %s, pass the class declaring them to this repository".formatted(entityType.getName()));
         }
 
+        this.columns = new WriteColumns(this.properties);
         this.row = new PostgresRow<>(new EntityInstantiator<>(entityType), this.properties);
     }
 
@@ -75,12 +82,16 @@ public abstract class PostgresRepository<EntityType extends Entity> implements R
 
     @Override
     public WriteResult apply(final Write write) {
-        return PostgresWrite.apply(this.driver.getDslContext(), this.table(), this.properties, write);
+        if (!CounterFolder.foldable(write)) {
+            return PostgresWrite.apply(this.driver.getDslContext(), this.table(), this.columns, write);
+        }
+
+        return this.counterFolder.apply(write, (folded, count) -> PostgresWrite.increment(this.driver.getDslContext(), this.table(), folded, count));
     }
 
     @Override
     public void apply(final List<Write> writes) {
-        PostgresWrite.applyAll(this.driver.getDslContext(), this.table(), this.properties, writes);
+        PostgresWrite.applyAll(this.driver.getDslContext(), this.table(), this.columns, writes);
     }
 
     @Override
@@ -88,8 +99,8 @@ public abstract class PostgresRepository<EntityType extends Entity> implements R
         return Optional.ofNullable(this.driver.getDslContext()
                         .select(this.row.getFields())
                         .from(this.table())
-                        .where(PostgresQuery.conditions(Query.all(), this.tenant(), this.properties))
-                        .and(PostgresWrite.ID.eq(id))
+                        .where(PostgresQuery.conditions(Query.all(), this.tenant(), this.columns))
+                        .and(PostgresFields.ID.eq(id))
                         .fetchOne())
                 .map(this.row::map);
     }
@@ -100,7 +111,7 @@ public abstract class PostgresRepository<EntityType extends Entity> implements R
 
         select.addSelect(this.row.getFields());
         select.addFrom(this.table());
-        select.addConditions(PostgresQuery.conditions(query, this.tenant(), this.properties));
+        select.addConditions(PostgresQuery.conditions(query, this.tenant(), this.columns));
         select.addOrderBy(PostgresQuery.orders(query));
 
         if (query.getLimit() > 0) {
@@ -119,7 +130,7 @@ public abstract class PostgresRepository<EntityType extends Entity> implements R
         return this.driver.getDslContext()
                 .selectCount()
                 .from(this.table())
-                .where(PostgresQuery.conditions(query, this.tenant(), this.properties))
+                .where(PostgresQuery.conditions(query, this.tenant(), this.columns))
                 .fetchOne(0, long.class);
     }
 

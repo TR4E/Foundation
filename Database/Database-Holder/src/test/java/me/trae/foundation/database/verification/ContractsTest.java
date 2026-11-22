@@ -35,6 +35,7 @@ import me.trae.foundation.database.postgres.query.PostgresQuery;
 import me.trae.foundation.database.postgres.repository.PostgresRepository;
 import me.trae.foundation.database.postgres.schema.SchemaDefinition;
 import me.trae.foundation.database.postgres.write.PostgresWrite;
+import me.trae.foundation.database.postgres.write.WriteColumns;
 import me.trae.foundation.database.tenant.Tenant;
 import me.trae.foundation.database.tenant.TenantScope;
 import org.jooq.SQLDialect;
@@ -248,9 +249,9 @@ public final class ContractsTest {
     void tenantPredicateAppearsOnlyWhenConfigured() {
         final List<Property<?, ?>> propertyList = PropertyRegistry.getProperties(Account.class);
 
-        assertTrue(PostgresQuery.conditions(Query.all(), null, propertyList).isEmpty());
-        assertEquals(1, PostgresQuery.conditions(Query.all(), "shop", propertyList).size());
-        assertTrue(PostgresQuery.conditions(Query.all(), "shop", propertyList).getFirst().toString().contains("shop"));
+        assertTrue(PostgresQuery.conditions(Query.all(), null, new WriteColumns(propertyList)).isEmpty());
+        assertEquals(1, PostgresQuery.conditions(Query.all(), "shop", new WriteColumns(propertyList)).size());
+        assertTrue(PostgresQuery.conditions(Query.all(), "shop", new WriteColumns(propertyList)).getFirst().toString().contains("shop"));
     }
 
     @Test
@@ -273,7 +274,7 @@ public final class ContractsTest {
                 () -> PostgresWrite.apply(
                         DSL.using(SQLDialect.POSTGRES),
                         DSL.table("accounts"),
-                        PropertyRegistry.getProperties(Account.class),
+                        new WriteColumns(PropertyRegistry.getProperties(Account.class)),
                         write(UUID.randomUUID(), WriteKind.UPDATE, 0L, new Change("name", ChangeType.ADD, "item"))
                 )
         );
@@ -286,7 +287,7 @@ public final class ContractsTest {
                 () -> PostgresWrite.apply(
                         DSL.using(SQLDialect.POSTGRES),
                         DSL.table("accounts"),
-                        PropertyRegistry.getProperties(Account.class),
+                        new WriteColumns(PropertyRegistry.getProperties(Account.class)),
                         write(UUID.randomUUID(), WriteKind.UPDATE, 0L, new Change("name", ChangeType.REMOVE, "item"))
                 )
         );

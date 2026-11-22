@@ -148,7 +148,7 @@ public final class TypeEdgesTest extends RuntimeFixture {
                     write -> me.trae.foundation.database.postgres.write.PostgresWrite.apply(
                             node.getPostgresDriver().getDslContext(),
                             org.jooq.impl.DSL.table(org.jooq.impl.DSL.name(genericRepository.getTable())),
-                            propertyList,
+                            new me.trae.foundation.database.postgres.write.WriteColumns(propertyList),
                             write
                     ),
                     _ -> {},
@@ -161,7 +161,7 @@ public final class TypeEdgesTest extends RuntimeFixture {
 
             return entity -> {
                 entityWriter.save(entity);
-                return new me.trae.foundation.database.postgres.row.PostgresRow<>(new EntityInstantiator<>(entityType), propertyList).map(node.getPostgresDriver().getDslContext().selectFrom(org.jooq.impl.DSL.table(org.jooq.impl.DSL.name(genericRepository.getTable()))).where(me.trae.foundation.database.postgres.write.PostgresWrite.ID.eq(entity.getId())).fetchOne());
+                return new me.trae.foundation.database.postgres.row.PostgresRow<>(new EntityInstantiator<>(entityType), propertyList).map(node.getPostgresDriver().getDslContext().selectFrom(org.jooq.impl.DSL.table(org.jooq.impl.DSL.name(genericRepository.getTable()))).where(me.trae.foundation.database.postgres.field.PostgresFields.ID.eq(entity.getId())).fetchOne());
             };
         }
 

@@ -1,6 +1,5 @@
 package me.trae.foundation.database.holder.event;
 
-import lombok.AllArgsConstructor;
 import lombok.CustomLog;
 import lombok.Getter;
 import me.trae.foundation.database.api.entity.Entity;
@@ -13,18 +12,17 @@ import me.trae.foundation.database.api.write.change.ChangeType;
 import me.trae.foundation.database.holder.write.EntityWriter;
 import me.trae.foundation.database.index.IndexUpdater;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 
 @CustomLog
-@AllArgsConstructor
 @Getter
 public final class EventApplier<EntityType extends Entity> {
 
-    private final ConcurrentHashMap<String, Property<?, ?>> columnMap = new ConcurrentHashMap<>();
+    private final LinkedHashMap<String, Property<?, ?>> columnMap = new LinkedHashMap<>();
 
     private final List<Property<?, ?>> properties;
     private final Storage<UUID, EntityType> storage;
@@ -33,26 +31,34 @@ public final class EventApplier<EntityType extends Entity> {
     private final BiFunction<Property<?, ?>, String, Object> decoder;
     private final Consumer<UUID> refetch, release;
 
+    public EventApplier(final List<Property<?, ?>> properties, final Storage<UUID, EntityType> storage, final EntityWriter<EntityType> writer, final IndexUpdater updater, final BiFunction<Property<?, ?>, String, Object> decoder, final Consumer<UUID> refetch, final Consumer<UUID> release) {
+        this.properties = properties;
+        this.storage = storage;
+        this.writer = writer;
+        this.updater = updater;
+        this.decoder = decoder;
+        this.refetch = refetch;
+        this.release = release;
+
+        properties.forEach(property -> this.columnMap.put(property.getColumn(), property));
+    }
+
     public void apply(final ChangeEvent event) {
         if (this.storage == null) {
             return;
         }
 
-        synchronized (this.writer.state(event.getKey().getId())) {
-            if (!this.storage.contains(event.getKey().getId())) {
-                return;
-            }
+        if (event.getKind() == WriteKind.DELETE) {
+            this.evict(event.getKey().getId());
+            return;
+        }
 
+        synchronized (this.writer.state(event.getKey().getId())) {
             this.storage.get(event.getKey().getId()).ifPresent(entity -> this.apply(entity, event));
         }
     }
 
     private void apply(final EntityType entity, final ChangeEvent event) {
-        if (event.getKind() == WriteKind.DELETE) {
-            this.evict(entity);
-            return;
-        }
-
         final long current = this.writer.getVersion(entity.getId());
 
         if (event.getVersion() <= current) {
@@ -95,13 +101,19 @@ public final class EventApplier<EntityType extends Entity> {
         this.updater.index(entity);
     }
 
-    private void evict(final EntityType entity) {
-        this.release.accept(entity.getId());
+    private void evict(final UUID id) {
+        synchronized (this.writer.state(id)) {
+            if (!this.storage.contains(id)) {
+                return;
+            }
 
-        this.writer.markDeleted(entity.getId());
+            this.writer.markDeleted(id);
+        }
+
+        this.release.accept(id);
 
         if (LOGGER.isDebugEnabled()) {
-            LOGGER.debug("Evicted {} after remote delete", entity.getId());
+            LOGGER.debug("Evicted {} after remote delete", id);
         }
     }
 
@@ -116,10 +128,7 @@ public final class EventApplier<EntityType extends Entity> {
     }
 
     private Property<?, ?> property(final String column) {
-        return this.columnMap.computeIfAbsent(column, name -> this.properties.stream()
-                .filter(property -> property.getColumn().equals(name))
-                .findFirst()
-                .orElse(null));
+        return this.columnMap.get(column);
     }
 
     private <Owner, Value> void set(final Property<Owner, Value> property, final Object entity, final Change change) {

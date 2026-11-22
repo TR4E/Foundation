@@ -2,6 +2,7 @@ package me.trae.foundation.database.core.registry;
 
 import lombok.Getter;
 import me.trae.foundation.database.api.entity.Entity;
+import me.trae.foundation.database.api.exception.SchemaException;
 import me.trae.foundation.database.api.repository.Repository;
 import me.trae.foundation.database.api.write.Write;
 import me.trae.foundation.database.holder.entity.EntityHolder;
@@ -10,7 +11,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Getter
@@ -29,13 +29,15 @@ public final class EntityRegistry {
     }
 
     public void apply(final Write write) {
-        Optional.ofNullable(this.tableMap.get(write.getKey().getTable())).ifPresent(repository -> repository.apply(write));
+        this.repository(write.getKey().getTable()).apply(write);
     }
 
     public void apply(final List<Write> writes) {
         final LinkedHashMap<String, List<Write>> tableWrites = new LinkedHashMap<>();
 
         writes.forEach(write -> tableWrites.computeIfAbsent(write.getKey().getTable(), _ -> new ArrayList<>()).add(write));
+
+        tableWrites.keySet().forEach(this::repository);
 
         tableWrites.forEach(this::apply);
     }
@@ -55,6 +57,16 @@ public final class EntityRegistry {
     }
 
     private void apply(final String table, final List<Write> writes) {
-        Optional.ofNullable(this.tableMap.get(table)).ifPresent(repository -> repository.apply(writes));
+        this.repository(table).apply(writes);
+    }
+
+    private Repository<?> repository(final String table) {
+        final Repository<?> repository = this.tableMap.get(table);
+
+        if (repository == null) {
+            throw new SchemaException("No repository is registered for table %s, construct it before the database starts".formatted(table));
+        }
+
+        return repository;
     }
 }

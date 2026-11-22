@@ -140,6 +140,35 @@ public final class HolderLookupTest {
     }
 
     @Test
+    void sixtyFourThreadsShareTheSameColdLookupInstance() throws Exception {
+        final AccountRepository accountRepository = repository();
+        final Account account = account();
+        final CountDownLatch ready = new CountDownLatch(64);
+        final CountDownLatch start = new CountDownLatch(1);
+        final EntityLookup<Account> entityLookup = lookup(accountRepository, Tier.ALL, storages(Tier.ALL), new LocalMarker());
+        when(accountRepository.findById(account.getId())).thenAnswer(_ -> {
+            Thread.sleep(100L);
+            return Optional.of(account);
+        });
+
+        try (final var executorService = Executors.newFixedThreadPool(64)) {
+            final var futureList = IntStream.range(0, 64).mapToObj(_ -> executorService.submit(() -> {
+                ready.countDown();
+                assertTrue(start.await(5L, TimeUnit.SECONDS));
+                return entityLookup.find(account.getId()).orElseThrow();
+            })).toList();
+
+            assertTrue(ready.await(5L, TimeUnit.SECONDS));
+            start.countDown();
+            for (final var future : futureList) {
+                assertSame(account, future.get(10L, TimeUnit.SECONDS));
+            }
+        }
+
+        verify(accountRepository, times(1)).findById(account.getId());
+    }
+
+    @Test
     void sharedMarkerEmptyPayloadAvoidsSecondQuery() throws Exception {
         final AccountRepository accountRepository = repository();
         final MemoryMarker memoryMarker = spy(new MemoryMarker());

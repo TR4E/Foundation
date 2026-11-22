@@ -11,11 +11,13 @@ import me.trae.foundation.database.api.property.PropertyRegistry;
 import me.trae.foundation.database.api.storage.Namespace;
 import me.trae.foundation.database.api.write.WriteGate;
 import me.trae.foundation.database.holder.write.EntityWriter;
+import me.trae.foundation.database.postgres.field.PostgresFields;
 import me.trae.foundation.database.postgres.repository.PostgresRepository;
 import me.trae.foundation.database.postgres.row.PostgresRow;
 import me.trae.foundation.database.postgres.schema.PostgresSynchronizer;
 import me.trae.foundation.database.postgres.schema.SchemaDefinition;
 import me.trae.foundation.database.postgres.write.PostgresWrite;
+import me.trae.foundation.database.postgres.write.WriteColumns;
 import me.trae.foundation.database.redis.codec.EntityCodec;
 import me.trae.foundation.database.redis.storage.RedisEntityStorage;
 import org.jooq.impl.DSL;
@@ -30,6 +32,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public final class AuditDataTest extends RuntimeFixture {
 
@@ -100,7 +103,7 @@ public final class AuditDataTest extends RuntimeFixture {
             dataEntity.setLabel(null);
 
             assertDoesNotThrow(() -> redisEntityStorage.put(dataEntity.getId(), dataEntity));
-            assertNull(redisEntityStorage.get(dataEntity.getId()).orElseThrow().getLabel());
+            assertTrue(redisEntityStorage.get(dataEntity.getId()).isEmpty());
             assertEquals(1L, redisEntityStorage.version(dataEntity.getId()));
         }
     }
@@ -133,7 +136,7 @@ public final class AuditDataTest extends RuntimeFixture {
                     tableName,
                     null,
                     propertyList,
-                    write -> PostgresWrite.apply(dslContext, table, propertyList, write),
+                    write -> PostgresWrite.apply(dslContext, table, new WriteColumns(propertyList), write),
                     _ -> {},
                     _ -> {},
                     new WriteGate(),
@@ -145,9 +148,9 @@ public final class AuditDataTest extends RuntimeFixture {
 
             dataEntity.setBytes(new byte[0]);
             entityWriter.save(dataEntity);
-            assertEquals(0, postgresRow.map(dslContext.selectFrom(table).where(PostgresWrite.ID.eq(dataEntity.getId())).fetchSingle()).getBytes().length);
+            assertEquals(0, postgresRow.map(dslContext.selectFrom(table).where(PostgresFields.ID.eq(dataEntity.getId())).fetchSingle()).getBytes().length);
             entityWriter.set(dataEntity, BYTES, null);
-            assertNull(postgresRow.map(dslContext.selectFrom(table).where(PostgresWrite.ID.eq(dataEntity.getId())).fetchSingle()).getBytes());
+            assertNull(postgresRow.map(dslContext.selectFrom(table).where(PostgresFields.ID.eq(dataEntity.getId())).fetchSingle()).getBytes());
         }
     }
 

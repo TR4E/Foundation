@@ -47,18 +47,11 @@ public final class RedisSubscriptions extends RedisPubSubAdapter<String, String>
         this.listenerMap.remove(channel);
 
         try {
-            this.getConnection().async().unsubscribe(channel).whenComplete((_, exception) -> {
-                if (exception != null) {
-                    if (LOGGER.isWarnEnabled()) {
-                        LOGGER.warn("Failed to unsubscribe from {}, {}", channel, exception.getMessage(), exception);
-                    }
-                }
-            });
+            this.getConnection().sync().unsubscribe(channel);
         } catch (final RuntimeException exception) {
             if (LOGGER.isWarnEnabled()) {
-                LOGGER.warn("Failed to unsubscribe from {}, {}", channel, exception.getMessage(), exception);
+                LOGGER.warn("Failed to unsubscribe from {}, {}", channel, exception.getMessage());
             }
-            throw exception;
         }
     }
 

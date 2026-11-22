@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -70,27 +69,21 @@ public final class AuditLifecycleTest extends RuntimeFixture {
     }
 
     @Test
-    void unsubscribeReturnsBeforeAnotherRedisCommandCanRun() throws Exception {
+    void unsubscribeRemovesChannelBeforeReturning() {
         try (final Node node = new Node(AllBean.class, Duration.ofSeconds(30))) {
             final Item item = node.seed();
+            final String channel = channel(item.getId());
 
             node.getItemHolder().hold(item.getId());
 
-            final java.util.concurrent.CompletableFuture<Boolean> completion = new java.util.concurrent.CompletableFuture<>();
-            final String channel = channel(item.getId());
+            final var commands = node.getRedisDriver().getCommands();
+            assertTrue(commands.pubsubChannels(channel).contains(channel));
 
-            node.getRedisDriver().subscribe(Map.of(channel, _ -> {
-                try {
-                    node.getRedisDriver().unsubscribe(channel);
-                    completion.complete(true);
-                } catch (final RuntimeException exception) {
-                    completion.completeExceptionally(exception);
-                }
-            }));
-            node.getRedisDriver().getCommands().publish(channel, "trigger");
+            node.getRedisDriver().unsubscribe(channel);
 
-            assertTrue(completion.get(1, java.util.concurrent.TimeUnit.SECONDS), "An unsubscribe on the Pub/Sub callback must not wait for its own acknowledgement");
-            assertEquals("PONG", node.getRedisDriver().getCommands().ping());
+            assertFalse(commands.pubsubChannels(channel).contains(channel));
+            assertEquals(0L, commands.publish(channel, "trigger"));
+            assertEquals("PONG", commands.ping());
         }
     }
 

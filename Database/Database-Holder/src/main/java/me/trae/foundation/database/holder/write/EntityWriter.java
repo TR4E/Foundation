@@ -22,13 +22,13 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 @CustomLog
 @AllArgsConstructor
@@ -37,10 +37,9 @@ public final class EntityWriter<EntityType extends Entity> {
 
     private static final long DELETED = -1L;
     private static final long GUARDED_LIMIT = 1L << 53;
-    private static final int LOCKS = 1024;
+    private static final int LOCKS = 256;
 
-    private final List<ReentrantReadWriteLock> lockList = Stream.generate(ReentrantReadWriteLock::new).limit(LOCKS).collect(Collectors.toCollection(ArrayList::new));
-    private final List<Object> stateList = Stream.generate(Object::new).limit(LOCKS).collect(Collectors.toCollection(ArrayList::new));
+    private final AtomicReferenceArray<ReentrantReadWriteLock> lockList = new AtomicReferenceArray<>(LOCKS);
 
     private final ConcurrentHashMap<UUID, Long> versionMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Boolean> persistentMap = new ConcurrentHashMap<>();
@@ -69,7 +68,9 @@ public final class EntityWriter<EntityType extends Entity> {
             final WriteResult result = this.apply(entity, WriteKind.SAVE, changes);
 
             synchronized (this.state(entity.getId())) {
-                this.recreate(entity.getId(), result.getVersion());
+                if (!this.recreate(entity.getId(), result.getVersion())) {
+                    return;
+                }
 
                 this.copy(entity);
             }
@@ -277,23 +278,33 @@ public final class EntityWriter<EntityType extends Entity> {
     }
 
     public ReentrantReadWriteLock lock(final UUID id) {
-        return this.lockList.get(Math.floorMod(id.hashCode(), LOCKS));
+        final int index = Math.floorMod(id.hashCode(), LOCKS);
+
+        final ReentrantReadWriteLock existing = this.lockList.get(index);
+
+        if (existing != null) {
+            return existing;
+        }
+
+        final ReentrantReadWriteLock created = new ReentrantReadWriteLock();
+
+        return this.lockList.compareAndSet(index, null, created) ? created : this.lockList.get(index);
     }
 
     public Object state(final UUID id) {
-        return this.stateList.get(Math.floorMod(id.hashCode(), LOCKS));
+        return this.lock(id);
     }
 
-    private void recreate(final UUID id, final long version) {
+    private boolean recreate(final UUID id, final long version) {
         if (this.getVersion(id) == DELETED) {
             this.versionMap.remove(id);
         }
 
         if (!this.held.test(id)) {
-            return;
+            return true;
         }
 
-        this.install(id, version);
+        return this.install(id, version);
     }
 
     private void gap(final UUID id, final long version) {
@@ -338,12 +349,20 @@ public final class EntityWriter<EntityType extends Entity> {
                 return result;
             }
 
+            if (kind != WriteKind.SAVE && version == 0 && expected > 0 && this.held.test(entity.getId())) {
+                this.refetch.accept(entity.getId());
+
+                throw new VersionConflictException("%s is held but the authority reports no row, a reload is underway".formatted(entity.getId()));
+            }
+
             if (version == 0 && guarded(changes)) {
                 throw new VersionConflictException("%s is not cached, load it before a guarded decrement".formatted(entity.getId()));
             }
 
-            if (kind != WriteKind.SAVE && version == 0 && (expected > 0 || this.getVersion(entity.getId()) == DELETED)) {
-                this.versionMap.put(entity.getId(), DELETED);
+            if (kind != WriteKind.SAVE && version == 0) {
+                if (expected > 0 || this.getVersion(entity.getId()) == DELETED) {
+                    this.versionMap.put(entity.getId(), DELETED);
+                }
 
                 throw new VersionConflictException("%s no longer exists".formatted(entity.getId()));
             }

@@ -5,6 +5,7 @@ import lombok.Getter;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.index.GroupedIndex;
 import me.trae.foundation.database.api.index.Index;
+import me.trae.foundation.database.index.stripe.IndexStripes;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -18,6 +19,7 @@ public final class GroupedIndexStore {
 
     private final ConcurrentHashMap<Object, Set<UUID>> idMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, Object> keyMap = new ConcurrentHashMap<>();
+    private final IndexStripes stripes = new IndexStripes();
 
     @Getter
     private final GroupedIndex<?, ?> index;
@@ -31,46 +33,71 @@ public final class GroupedIndexStore {
     }
 
     public void index(final Entity entity) {
-        final Object key = extract(this.index, entity);
+        synchronized (this.stripes.of(entity.getId())) {
+            final Object key = extract(this.index, entity);
 
-        if (key == null) {
-            this.unindex(entity.getId());
-            return;
+            if (key == null) {
+                this.unindex(entity.getId());
+                return;
+            }
+
+            final Object previous = this.keyMap.put(entity.getId(), key);
+
+            if (previous != null && !previous.equals(key)) {
+                this.discard(previous, entity.getId());
+            }
+
+            this.idMap.compute(key, (_, ids) -> add(ids, entity.getId()));
         }
-
-        final Object previous = this.keyMap.put(entity.getId(), key);
-
-        if (previous != null && !previous.equals(key)) {
-            this.discard(previous, entity.getId());
-        }
-
-        this.idMap.compute(key, (_, ids) -> add(ids, entity.getId()));
     }
 
     public void unindex(final UUID id) {
-        final Object key = this.keyMap.remove(id);
+        synchronized (this.stripes.of(id)) {
+            final Object key = this.keyMap.remove(id);
 
-        if (key == null) {
-            return;
+            if (key == null) {
+                return;
+            }
+
+            this.discard(key, id);
         }
-
-        this.discard(key, id);
     }
 
     private void discard(final Object key, final UUID id) {
-        this.idMap.computeIfPresent(key, (_, ids) -> {
-            ids.remove(id);
-
-            return ids.isEmpty() ? null : ids;
-        });
+        this.idMap.computeIfPresent(key, (_, ids) -> remove(ids, id));
     }
 
     private static Set<UUID> add(final Set<UUID> ids, final UUID id) {
-        final Set<UUID> members = ids == null ? ConcurrentHashMap.newKeySet() : ids;
+        if (ids == null) {
+            return Collections.singleton(id);
+        }
 
-        members.add(id);
+        if (ids.contains(id)) {
+            return ids;
+        }
 
-        return members;
+        if (!(ids instanceof ConcurrentHashMap.KeySetView<?, ?>)) {
+            final Set<UUID> members = ConcurrentHashMap.newKeySet();
+
+            members.addAll(ids);
+            members.add(id);
+
+            return members;
+        }
+
+        ids.add(id);
+
+        return ids;
+    }
+
+    private static Set<UUID> remove(final Set<UUID> ids, final UUID id) {
+        if (!(ids instanceof ConcurrentHashMap.KeySetView<?, ?>)) {
+            return ids.contains(id) ? null : ids;
+        }
+
+        ids.remove(id);
+
+        return ids.isEmpty() ? null : ids;
     }
 
     private static <Owner> Object extract(final Index<Owner, ?> index, final Object entity) {

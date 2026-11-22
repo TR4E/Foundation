@@ -10,6 +10,9 @@ import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -34,7 +37,7 @@ public final class PostgresDriver {
     @Getter
     private final PostgresSettings postgresSettings;
 
-    private final ConcurrentHashMap<String, int[]> claimMap = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Long> claimMap = new ConcurrentHashMap<>();
 
     private volatile HikariDataSource dataSource;
     private volatile DSLContext dslContext;
@@ -80,7 +83,7 @@ public final class PostgresDriver {
             return true;
         }
 
-        final int[] key = {table.hashCode(), tenant.hashCode()};
+        final long key = key(table, tenant);
 
         if (!this.acquire(key)) {
             return false;
@@ -137,7 +140,7 @@ public final class PostgresDriver {
         return current;
     }
 
-    private void reclaim(final String name, final int[] key) {
+    private void reclaim(final String name, final long key) {
         if (this.acquire(key)) {
             if (LOGGER.isWarnEnabled()) {
                 LOGGER.warn("Reclaimed ownership of {} after the ownership connection dropped", name);
@@ -152,16 +155,31 @@ public final class PostgresDriver {
         }
     }
 
-    private boolean acquire(final int[] key) {
-        try (final PreparedStatement preparedStatement = this.ownership().prepareStatement("SELECT pg_try_advisory_lock(?, ?)")) {
-            preparedStatement.setInt(1, key[0]);
-            preparedStatement.setInt(2, key[1]);
+    private boolean acquire(final long key) {
+        try (final PreparedStatement preparedStatement = this.ownership().prepareStatement("SELECT pg_try_advisory_lock(?)")) {
+            preparedStatement.setLong(1, key);
 
             try (final ResultSet resultSet = preparedStatement.executeQuery()) {
                 return resultSet.next() && resultSet.getBoolean(1);
             }
         } catch (final SQLException exception) {
             throw new ConnectionException("Failed to claim ownership on PostgreSQL at %s".formatted(this.postgresSettings.getJdbcUrl()), exception);
+        }
+    }
+
+    private static long key(final String table, final String tenant) {
+        try {
+            final byte[] digest = MessageDigest.getInstance("SHA-256").digest((table + '\u0000' + tenant).getBytes(StandardCharsets.UTF_8));
+
+            long key = 0L;
+
+            for (int index = 0; index < Long.BYTES; index++) {
+                key = key << 8 | digest[index] & 0xFF;
+            }
+
+            return key;
+        } catch (final NoSuchAlgorithmException exception) {
+            throw new ConnectionException("Failed to derive an ownership key for %s on tenant %s".formatted(table, tenant), exception);
         }
     }
 

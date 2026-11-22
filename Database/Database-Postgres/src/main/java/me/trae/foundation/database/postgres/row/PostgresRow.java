@@ -5,8 +5,8 @@ import me.trae.foundation.database.api.converter.ValueConverter;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.entity.EntityInstantiator;
 import me.trae.foundation.database.api.property.Property;
+import me.trae.foundation.database.postgres.field.PostgresFields;
 import me.trae.foundation.database.postgres.value.PostgresValues;
-import me.trae.foundation.database.postgres.write.PostgresWrite;
 import org.jooq.Field;
 
 import java.util.ArrayList;
@@ -25,7 +25,7 @@ public final class PostgresRow<EntityType extends Entity> {
         this.instantiator = instantiator;
         this.properties = properties;
 
-        this.fields.add(PostgresWrite.ID);
+        this.fields.add(PostgresFields.ID);
 
         properties.stream()
                 .filter(Property::isPersistent)
@@ -33,7 +33,7 @@ public final class PostgresRow<EntityType extends Entity> {
     }
 
     public EntityType map(final org.jooq.Record record) {
-        final EntityType entity = this.instantiator.instantiate(record.get(PostgresWrite.ID));
+        final EntityType entity = this.instantiator.instantiate(record.get(PostgresFields.ID));
 
         this.columns.forEach(column -> set(column.getProperty(), column.getField(), entity, record));
 

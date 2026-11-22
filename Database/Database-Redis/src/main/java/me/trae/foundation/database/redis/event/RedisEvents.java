@@ -17,6 +17,9 @@ import java.util.stream.Collectors;
 @UtilityClass
 public final class RedisEvents {
 
+    private final String NULL = "~";
+    private final char ENCODED = '=';
+
     public String encode(final List<Change> changes) {
         return changes.stream()
                 .map(RedisEvents::line)
@@ -47,10 +50,44 @@ public final class RedisEvents {
     }
 
     public String encodeValue(final Object value) {
-        return value == null ? "~" : Base64.getEncoder().encodeToString(String.valueOf(value).getBytes(StandardCharsets.UTF_8));
+        if (value == null) {
+            return NULL;
+        }
+
+        final String text = String.valueOf(value);
+
+        return literal(text) ? text : ENCODED + Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8));
     }
 
     private String decodeValue(final String raw) {
-        return raw.equals("~") ? null : new String(Base64.getDecoder().decode(raw), StandardCharsets.UTF_8);
+        if (raw.equals(NULL)) {
+            return null;
+        }
+
+        if (raw.isEmpty() || raw.charAt(0) != ENCODED) {
+            return raw;
+        }
+
+        return new String(Base64.getDecoder().decode(raw.substring(1)), StandardCharsets.UTF_8);
+    }
+
+    private boolean literal(final String text) {
+        if (text.equals(NULL)) {
+            return false;
+        }
+
+        if (!text.isEmpty() && text.charAt(0) == ENCODED) {
+            return false;
+        }
+
+        for (int index = 0; index < text.length(); index++) {
+            final char character = text.charAt(index);
+
+            if (character == '\t' || character == '\n') {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

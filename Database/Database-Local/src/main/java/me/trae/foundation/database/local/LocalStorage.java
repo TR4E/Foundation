@@ -1,26 +1,36 @@
 package me.trae.foundation.database.local;
 
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import me.trae.foundation.database.api.storage.Namespace;
 import me.trae.foundation.database.api.storage.Storage;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
+@RequiredArgsConstructor
 public final class LocalStorage<Key, Value> implements Storage<Key, Value> {
 
-    private static final int SAMPLE = 16;
+    private static final int SEQUENCE_BITS = 20;
+    private static final long SEQUENCE_MASK = (1L << SEQUENCE_BITS) - 1L;
+    private static final int STRIPES = 64;
+
+    private final List<Object> stripeList = Stream.generate(Object::new).limit(STRIPES).collect(Collectors.toCollection(ArrayList::new));
 
     private final ConcurrentHashMap<Key, Value> valueMap = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<Key, Long> stampMap = new ConcurrentHashMap<>();
-
-    private volatile Consumer<Key> eviction = _ -> {};
+    private final ConcurrentHashMap<Key, Long> ticketMap = new ConcurrentHashMap<>();
+    private final ConcurrentSkipListMap<Long, Key> orderMap = new ConcurrentSkipListMap<>();
+    private final AtomicLong sequence = new AtomicLong();
 
     @Getter
     private final Namespace<Key, Value> namespace;
@@ -28,11 +38,7 @@ public final class LocalStorage<Key, Value> implements Storage<Key, Value> {
     private final int limit;
     private final Duration ttl;
 
-    public LocalStorage(final Namespace<Key, Value> namespace, final int limit, final Duration ttl) {
-        this.namespace = namespace;
-        this.limit = limit;
-        this.ttl = ttl;
-    }
+    private volatile Consumer<Key> eviction = _ -> {};
 
     @Override
     public Optional<Value> get(final Key key) {
@@ -53,10 +59,14 @@ public final class LocalStorage<Key, Value> implements Storage<Key, Value> {
 
     @Override
     public void put(final Key key, final Value value) {
-        this.valueMap.put(key, value);
+        synchronized (this.stripe(key)) {
+            this.valueMap.put(key, value);
 
-        if (this.stamped()) {
-            this.stampMap.put(key, System.currentTimeMillis());
+            this.stamp(key);
+        }
+
+        if (!this.stamped()) {
+            return;
         }
 
         this.bound();
@@ -64,36 +74,46 @@ public final class LocalStorage<Key, Value> implements Storage<Key, Value> {
 
     @Override
     public void remove(final Key key) {
-        this.valueMap.remove(key);
-        this.stampMap.remove(key);
+        synchronized (this.stripe(key)) {
+            this.valueMap.remove(key);
+
+            this.unstamp(key);
+        }
     }
 
     @Override
     public boolean remove(final Key key, final Value value) {
-        if (!this.valueMap.remove(key, value)) {
+        synchronized (this.stripe(key)) {
+            if (!this.valueMap.remove(key, value)) {
+                return false;
+            }
+
+            this.unstamp(key);
+
+            return true;
+        }
+    }
+
+    @Override
+    public boolean contains(final Key key) {
+        if (!this.valueMap.containsKey(key)) {
             return false;
         }
 
-        this.stampMap.remove(key);
+        if (this.expired(key)) {
+            this.evict(key);
+
+            return false;
+        }
 
         return true;
     }
 
     @Override
-    public boolean contains(final Key key) {
-        return this.valueMap.containsKey(key) && !this.expired(key);
-    }
-
-    @Override
     public Collection<Value> values() {
-        if (this.ttl.isZero()) {
-            return this.valueMap.values();
-        }
+        this.expire();
 
-        return this.valueMap.entrySet().stream()
-                .filter(entry -> !this.expired(entry.getKey()))
-                .map(Map.Entry::getValue)
-                .collect(Collectors.toCollection(ArrayList::new));
+        return this.valueMap.values();
     }
 
     @Override
@@ -102,7 +122,13 @@ public final class LocalStorage<Key, Value> implements Storage<Key, Value> {
             return;
         }
 
-        this.stampMap.replace(key, System.currentTimeMillis());
+        synchronized (this.stripe(key)) {
+            if (!this.valueMap.containsKey(key)) {
+                return;
+            }
+
+            this.stamp(key);
+        }
     }
 
     @Override
@@ -110,9 +136,64 @@ public final class LocalStorage<Key, Value> implements Storage<Key, Value> {
         this.eviction = listener;
     }
 
+    public void expire() {
+        if (this.ttl.isZero()) {
+            return;
+        }
+
+        final long horizon = System.currentTimeMillis() - this.ttl.toMillis();
+
+        Map.Entry<Long, Key> entry = this.orderMap.firstEntry();
+
+        while (entry != null && entry.getKey() >> SEQUENCE_BITS <= horizon) {
+            final Map.Entry<Long, Key> next = this.orderMap.higherEntry(entry.getKey());
+
+            this.discard(entry);
+
+            entry = next;
+        }
+    }
+
     public void clear() {
         this.valueMap.clear();
-        this.stampMap.clear();
+        this.ticketMap.clear();
+        this.orderMap.clear();
+    }
+
+    private Object stripe(final Key key) {
+        return this.stripeList.get(Math.floorMod(key.hashCode(), STRIPES));
+    }
+
+    private void stamp(final Key key) {
+        if (!this.stamped()) {
+            return;
+        }
+
+        final Long previous = this.ticketMap.get(key);
+
+        if (previous != null) {
+            this.orderMap.remove(previous);
+        }
+
+        final Long ticket = System.currentTimeMillis() << SEQUENCE_BITS | this.sequence.getAndIncrement() & SEQUENCE_MASK;
+
+        this.ticketMap.put(key, ticket);
+
+        this.orderMap.put(ticket, key);
+    }
+
+    private void unstamp(final Key key) {
+        if (!this.stamped()) {
+            return;
+        }
+
+        final Long ticket = this.ticketMap.remove(key);
+
+        if (ticket == null) {
+            return;
+        }
+
+        this.orderMap.remove(ticket);
     }
 
     private boolean stamped() {
@@ -124,55 +205,64 @@ public final class LocalStorage<Key, Value> implements Storage<Key, Value> {
             return false;
         }
 
-        final Long stamp = this.stampMap.get(key);
+        final Long ticket = this.ticketMap.get(key);
 
-        return stamp != null && System.currentTimeMillis() - stamp >= this.ttl.toMillis();
+        return ticket != null && System.currentTimeMillis() - (ticket >> SEQUENCE_BITS) >= this.ttl.toMillis();
     }
 
     private void bound() {
-        if (this.limit <= 0) {
-            return;
-        }
+        Map.Entry<Long, Key> entry = this.orderMap.firstEntry();
 
-        while (this.valueMap.size() > this.limit) {
-            final Key oldest = this.oldest();
+        while (entry != null && this.excess(entry)) {
+            final Map.Entry<Long, Key> next = this.orderMap.higherEntry(entry.getKey());
 
-            if (oldest == null) {
-                return;
-            }
+            this.discard(entry);
 
-            this.evict(oldest);
+            entry = next;
         }
     }
 
-    private Key oldest() {
-        Key oldest = null;
-        long oldestStamp = Long.MAX_VALUE;
-        int sampled = 0;
-
-        for (final Map.Entry<Key, Long> entry : this.stampMap.entrySet()) {
-            if (entry.getValue() < oldestStamp) {
-                oldestStamp = entry.getValue();
-                oldest = entry.getKey();
-            }
-
-            sampled++;
-
-            if (sampled >= SAMPLE) {
-                break;
-            }
+    private boolean excess(final Map.Entry<Long, Key> entry) {
+        if (!this.ticketMap.containsKey(entry.getValue())) {
+            return true;
         }
 
-        return oldest;
+        return this.limit > 0 && this.valueMap.size() > this.limit;
+    }
+
+    private void discard(final Map.Entry<Long, Key> entry) {
+        if (!this.orderMap.remove(entry.getKey(), entry.getValue())) {
+            return;
+        }
+
+        this.evict(entry.getValue(), entry.getKey());
+    }
+
+    private void evict(final Key key, final Long ticket) {
+        if (!this.detach(key, ticket)) {
+            return;
+        }
+
+        this.eviction.accept(key);
     }
 
     private void evict(final Key key) {
-        if (this.valueMap.remove(key) == null) {
-            return;
+        this.evict(key, this.ticketMap.get(key));
+    }
+
+    private boolean detach(final Key key, final Long ticket) {
+        synchronized (this.stripe(key)) {
+            final Long current = this.ticketMap.get(key);
+
+            if (current != null && ticket != null && current.longValue() != ticket.longValue()) {
+                return false;
+            }
+
+            final boolean removed = this.valueMap.remove(key) != null;
+
+            this.unstamp(key);
+
+            return removed;
         }
-
-        this.stampMap.remove(key);
-
-        this.eviction.accept(key);
     }
 }

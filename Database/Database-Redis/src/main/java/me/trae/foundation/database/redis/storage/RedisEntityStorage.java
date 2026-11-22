@@ -1,5 +1,6 @@
 package me.trae.foundation.database.redis.storage;
 
+import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.api.sync.RedisCommands;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -9,6 +10,7 @@ import me.trae.foundation.database.api.storage.Storage;
 import me.trae.foundation.database.api.storage.VersionedEntity;
 import me.trae.foundation.database.redis.codec.EntityCodec;
 import me.trae.foundation.database.redis.driver.RedisDriver;
+import me.trae.foundation.database.redis.script.RedisScript;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -22,6 +24,14 @@ import java.util.stream.Collectors;
 @AllArgsConstructor
 public final class RedisEntityStorage<EntityType extends Entity> implements Storage<UUID, EntityType> {
 
+    private static final RedisScript PRESENT = new RedisScript("""
+            local fields = redis.call('HLEN', KEYS[1])
+            if fields == 0 then return 0 end
+            if fields > 1 then return 1 end
+            if redis.call('HEXISTS', KEYS[1], 'version') == 1 then return 0 end
+            return 1
+            """);
+
     private static final String VERSION = "version";
 
     @Getter
@@ -34,7 +44,7 @@ public final class RedisEntityStorage<EntityType extends Entity> implements Stor
     public Optional<EntityType> get(final UUID key) {
         final Map<String, String> fieldMap = this.driver.getCommands().hgetall(this.path(key));
 
-        return fieldMap.isEmpty() ? Optional.empty() : Optional.of(this.codec.decode(key, fieldMap));
+        return missing(fieldMap) ? Optional.empty() : Optional.of(this.codec.decode(key, fieldMap));
     }
 
     @Override
@@ -69,7 +79,9 @@ public final class RedisEntityStorage<EntityType extends Entity> implements Stor
 
     @Override
     public boolean contains(final UUID key) {
-        return this.driver.getCommands().exists(this.path(key)) > 0;
+        final Long present = PRESENT.execute(this.driver, ScriptOutputType.INTEGER, new String[]{this.path(key)});
+
+        return present != null && present > 0;
     }
 
     @Override
@@ -84,13 +96,13 @@ public final class RedisEntityStorage<EntityType extends Entity> implements Stor
 
     @Override
     public void refreshAll(final Collection<UUID> keys) {
-        this.driver.expire(keys.stream().map(this::path).collect(Collectors.toCollection(ArrayList::new)), this.namespace.getTtl());
+        this.driver.expire(this.paths(keys), this.namespace.getTtl());
     }
 
     public Optional<VersionedEntity<EntityType>> snapshot(final UUID key) {
         final Map<String, String> fieldMap = this.driver.getCommands().hgetall(this.path(key));
 
-        if (fieldMap.isEmpty()) {
+        if (missing(fieldMap)) {
             return Optional.empty();
         }
 
@@ -100,7 +112,7 @@ public final class RedisEntityStorage<EntityType extends Entity> implements Stor
     public Map<UUID, VersionedEntity<EntityType>> snapshots(final Collection<UUID> keys) {
         final List<UUID> ordered = new ArrayList<>(keys);
 
-        final List<Map<String, String>> hashes = this.driver.hashes(ordered.stream().map(this::path).collect(Collectors.toCollection(ArrayList::new)));
+        final List<Map<String, String>> hashes = this.driver.hashes(this.paths(ordered));
 
         final LinkedHashMap<UUID, VersionedEntity<EntityType>> snapshotMap = new LinkedHashMap<>();
 
@@ -114,7 +126,7 @@ public final class RedisEntityStorage<EntityType extends Entity> implements Stor
     public Map<UUID, Long> versions(final Collection<UUID> keys) {
         final List<UUID> ordered = new ArrayList<>(keys);
 
-        final List<String> values = this.driver.fields(ordered.stream().map(this::path).collect(Collectors.toCollection(ArrayList::new)), VERSION);
+        final List<String> values = this.driver.fields(this.paths(ordered), VERSION);
 
         final LinkedHashMap<UUID, Long> versionMap = new LinkedHashMap<>();
 
@@ -143,12 +155,30 @@ public final class RedisEntityStorage<EntityType extends Entity> implements Stor
         return version == null ? 0L : Long.parseLong(version);
     }
 
+    private List<String> paths(final Collection<UUID> keys) {
+        final List<String> paths = new ArrayList<>(keys.size());
+
+        for (final UUID key : keys) {
+            paths.add(this.path(key));
+        }
+
+        return paths;
+    }
+
     private void snapshot(final LinkedHashMap<UUID, VersionedEntity<EntityType>> snapshotMap, final UUID key, final Map<String, String> fieldMap) {
-        if (fieldMap.isEmpty()) {
+        if (missing(fieldMap)) {
             return;
         }
 
         snapshotMap.put(key, new VersionedEntity<>(this.codec.decode(key, fieldMap), version(fieldMap)));
+    }
+
+    private static boolean missing(final Map<String, String> fieldMap) {
+        if (fieldMap.isEmpty()) {
+            return true;
+        }
+
+        return fieldMap.size() == 1 && fieldMap.containsKey(VERSION);
     }
 
     private static long version(final Map<String, String> fieldMap) {

@@ -1,7 +1,6 @@
 package me.trae.foundation.database.redis.write;
 
 import io.lettuce.core.ScriptOutputType;
-import lombok.AllArgsConstructor;
 import lombok.Getter;
 import me.trae.foundation.database.api.exception.VersionConflictException;
 import me.trae.foundation.database.api.property.Property;
@@ -17,10 +16,9 @@ import me.trae.foundation.database.redis.event.RedisEvents;
 import me.trae.foundation.database.redis.script.RedisScript;
 
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
 
-@AllArgsConstructor
 @Getter
 public final class RedisEntityWriter {
 
@@ -71,24 +69,53 @@ public final class RedisEntityWriter {
                 end
             end
             local counter = ''
+            local sets = {}
+            local setColumns = {}
+            local removals = {}
+            local removalColumns = {}
+            local function flushSets()
+                if #sets > 0 then
+                    redis.call('HSET', KEYS[1], unpack(sets))
+                    sets = {}
+                    setColumns = {}
+                end
+            end
+            local function flushRemovals()
+                if #removals > 0 then
+                    redis.call('HDEL', KEYS[1], unpack(removals))
+                    removals = {}
+                    removalColumns = {}
+                end
+            end
             index = 6
             while index <= #ARGV do
                 local column = ARGV[index]
                 local operation = ARGV[index + 1]
                 local value = ARGV[index + 2]
                 if operation == 'SET' then
-                    redis.call('HSET', KEYS[1], column, value)
+                    if removalColumns[column] then flushRemovals() end
+                    sets[#sets + 1] = column
+                    sets[#sets + 1] = value
+                    setColumns[column] = true
                 elseif operation == 'UNSET' then
-                    redis.call('HDEL', KEYS[1], column)
-                elseif operation == 'INCREMENT' then
-                    counter = redis.call('HINCRBY', KEYS[1], column, value)
-                    if counter >= 9007199254740992 or counter <= -9007199254740992 then counter = redis.call('HGET', KEYS[1], column) end
-                elseif operation == 'DECREMENT_IF' then
-                    counter = redis.call('HINCRBY', KEYS[1], column, -tonumber(string.match(value, '(-?%d+):')))
-                    if counter >= 9007199254740992 or counter <= -9007199254740992 then counter = redis.call('HGET', KEYS[1], column) end
+                    if setColumns[column] then flushSets() end
+                    removals[#removals + 1] = column
+                    removalColumns[column] = true
+                else
+                    if setColumns[column] then flushSets() end
+                    if removalColumns[column] then flushRemovals() end
+                    if operation == 'INCREMENT' then
+                        counter = redis.call('HINCRBY', KEYS[1], column, value)
+                        if counter >= 9007199254740992 or counter <= -9007199254740992 then counter = redis.call('HGET', KEYS[1], column) end
+                    elseif operation == 'DECREMENT_IF' then
+                        counter = redis.call('HINCRBY', KEYS[1], column, -tonumber(string.match(value, '(-?%d+):')))
+                        if counter >= 9007199254740992 or counter <= -9007199254740992 then counter = redis.call('HGET', KEYS[1], column) end
+                    end
                 end
                 index = index + 3
             end
+            flushSets()
+            flushRemovals()
             local updated = redis.call('HINCRBY', KEYS[1], 'version', 1)
             local ttl = tonumber(ARGV[2])
             if ttl > 0 then redis.call('PEXPIRE', KEYS[1], ttl) end
@@ -97,22 +124,36 @@ public final class RedisEntityWriter {
             """);
 
     private static final RedisScript DELETE = new RedisScript("""
+            local expected = tonumber(ARGV[2])
+            if expected > 0 then
+                local raw = redis.call('HGET', KEYS[1], 'version')
+                if raw and tonumber(raw) ~= expected then return 0 end
+            end
             redis.call('DEL', KEYS[1])
             redis.call('PUBLISH', KEYS[2], ARGV[1])
             return 1
             """);
 
-    private final ConcurrentHashMap<String, Property<?, ?>> columnMap = new ConcurrentHashMap<>();
+    private static final int PAYLOAD_FIELD = 32;
+
+    private final LinkedHashMap<String, Property<?, ?>> columnMap = new LinkedHashMap<>();
 
     private final RedisDriver driver;
     private final List<Property<?, ?>> properties;
+
+    public RedisEntityWriter(final RedisDriver driver, final List<Property<?, ?>> properties) {
+        this.driver = driver;
+        this.properties = properties;
+
+        properties.forEach(property -> this.columnMap.put(property.getColumn(), property));
+    }
 
     public WriteResult apply(final String path, final String channel, final Write write, final Duration ttl) {
         final List<Change> changes = write.getChanges();
 
         final String[] arguments = new String[5 + changes.size() * 3];
 
-        final StringBuilder payload = new StringBuilder();
+        final StringBuilder payload = new StringBuilder(changes.size() * PAYLOAD_FIELD);
 
         arguments[0] = String.valueOf(write.getExpectedVersion());
         arguments[1] = String.valueOf(ttl.toMillis());
@@ -137,7 +178,13 @@ public final class RedisEntityWriter {
     }
 
     public void delete(final String path, final String channel, final long version) {
-        DELETE.execute(this.driver, ScriptOutputType.INTEGER, new String[]{path, channel}, version + "\n" + this.driver.getInstanceId() + "\n" + WriteKind.DELETE.name() + "\n");
+        final Long deleted = DELETE.execute(this.driver, ScriptOutputType.INTEGER, new String[]{path, channel}, version + "\n" + this.driver.getInstanceId() + "\n" + WriteKind.DELETE.name() + "\n", String.valueOf(version));
+
+        if (version <= 0 || deleted != null && deleted > 0) {
+            return;
+        }
+
+        throw new VersionConflictException("Delete of %s expected version %s".formatted(path, version));
     }
 
     private void append(final String[] arguments, final StringBuilder payload, final Change change, final int offset) {
@@ -189,16 +236,19 @@ public final class RedisEntityWriter {
     }
 
     private Property<?, ?> property(final String column) {
-        return this.columnMap.computeIfAbsent(column, name -> this.properties.stream()
-                .filter(property -> property.getColumn().equals(name))
-                .findFirst()
-                .orElse(null));
+        return this.columnMap.get(column);
     }
 
     private static Long counter(final List<Object> result) {
-        final String counter = String.valueOf(result.get(1));
+        final Object counter = result.get(1);
 
-        return counter.isEmpty() ? null : Long.valueOf(counter);
+        if (counter instanceof final Long value) {
+            return value;
+        }
+
+        final String text = String.valueOf(counter);
+
+        return text.isEmpty() ? null : Long.valueOf(text);
     }
 
     private static void publish(final StringBuilder payload, final Change change, final String value) {

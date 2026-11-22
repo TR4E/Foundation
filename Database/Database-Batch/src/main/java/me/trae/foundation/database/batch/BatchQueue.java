@@ -7,6 +7,7 @@ import me.trae.foundation.database.api.write.WriteKind;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -72,7 +73,7 @@ public final class BatchQueue {
     }
 
     public Set<EntityKey> keys() {
-        return Set.copyOf(this.pendingMap.keySet());
+        return Collections.unmodifiableSet(this.pendingMap.keySet());
     }
 
     public Write remove(final EntityKey key) {

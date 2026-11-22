@@ -5,13 +5,10 @@ import lombok.CustomLog;
 import lombok.Getter;
 import me.trae.foundation.database.api.key.EntityKey;
 import me.trae.foundation.database.api.write.Write;
-import me.trae.foundation.database.api.write.change.Change;
-import me.trae.foundation.database.api.write.change.Decrement;
+import me.trae.foundation.database.batch.record.WriteRecord;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
@@ -23,7 +20,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
 
 @CustomLog
 @AllArgsConstructor
@@ -31,6 +27,7 @@ import java.util.stream.Collectors;
 public final class BatchScheduler {
 
     private static final Duration TERMINATION_TIMEOUT = Duration.ofSeconds(5);
+    private static final int DRAIN_ATTEMPTS = 12;
     private static final int WORKERS = 8;
     private static final int CHUNK = 256;
 
@@ -107,12 +104,20 @@ public final class BatchScheduler {
 
         long waited = TERMINATION_TIMEOUT.toSeconds();
 
-        while (!this.await(service)) {
+        for (int attempt = 0; attempt < DRAIN_ATTEMPTS; attempt++) {
+            if (this.await(service)) {
+                return;
+            }
+
             waited += TERMINATION_TIMEOUT.toSeconds();
 
             if (LOGGER.isWarnEnabled()) {
                 LOGGER.warn("Waiting on {} queued and {} in-flight writes after {} seconds of shutdown", this.queue.size(), this.inFlightMap.size(), waited);
             }
+        }
+
+        if (LOGGER.isErrorEnabled()) {
+            LOGGER.error("Gave up waiting on {} queued and {} in-flight writes after {} seconds, recording the queue below for replay", this.queue.size(), this.inFlightMap.size(), waited);
         }
     }
 
@@ -143,51 +148,9 @@ public final class BatchScheduler {
     }
 
     private void record(final List<Write> writes, final RuntimeException exception) {
-        if (!LOGGER.isErrorEnabled()) {
-            return;
-        }
-
         LOGGER.error("Could not persist {} writes on {} during shutdown, recording each below for replay, {}", writes.size(), writes.getFirst().getKey().getTable(), exception.getMessage());
 
-        writes.forEach(write -> LOGGER.error("database-unflushed {}", line(write)));
-    }
-
-    private static String line(final Write write) {
-        return "%s\t%s\t%s\t%s\t%s\t%s".formatted(encode(write.getKey().getTable()), encode(write.getKey().getTenant()), write.getKey().getId(), write.getKind(), write.getExpectedVersion(), write.getChanges().stream()
-                .map(BatchScheduler::field)
-                .collect(Collectors.joining(";")));
-    }
-
-    private static String field(final Change change) {
-        return "%s:%s:%s".formatted(encode(change.getColumn()), change.getType(), value(change.getValue()));
-    }
-
-    private static String value(final Object value) {
-        if (value == null) {
-            return "n:";
-        }
-
-        if (value instanceof final Decrement decrement) {
-            return "g:" + encode(decrement.getDelta() + "/" + decrement.getFloor());
-        }
-
-        if (value instanceof final byte[] bytes) {
-            return "b:" + Base64.getEncoder().encodeToString(bytes);
-        }
-
-        if (value instanceof final Enum<?> constant) {
-            return "e:" + encode(constant.getDeclaringClass().getName()) + ":" + encode(constant.name());
-        }
-
-        return "v:" + encode(value.getClass().getName()) + ":" + encode(String.valueOf(value));
-    }
-
-    private static String encode(final String value) {
-        if (value == null) {
-            return "n";
-        }
-
-        return Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8));
+        writes.forEach(write -> LOGGER.error("database-unflushed {}", WriteRecord.line(write)));
     }
 
     private void drain() {
@@ -237,7 +200,7 @@ public final class BatchScheduler {
             this.retry(writes);
 
             if (LOGGER.isWarnEnabled()) {
-                LOGGER.warn("Retried {} writes on {}, {}", writes.size(), writes.getFirst().getKey().getTable(), exception.getMessage());
+                LOGGER.warn("Retried {} writes on {}, {}", writes.size(), keys.getFirst().getTable(), exception.getMessage());
             }
         } finally {
             keys.forEach(this.inFlightMap::remove);
@@ -267,7 +230,9 @@ public final class BatchScheduler {
         try {
             future.get();
         } catch (final InterruptedException exception) {
-            Thread.currentThread().interrupt();
+            if (LOGGER.isDebugEnabled()) {
+                LOGGER.debug("Interrupted while waiting on a batch for {}", this.queue.size());
+            }
         } catch (final ExecutionException exception) {
             if (LOGGER.isWarnEnabled()) {
                 LOGGER.warn("A batch failed, {}", exception.getMessage());
@@ -279,7 +244,6 @@ public final class BatchScheduler {
         try {
             return service.awaitTermination(TERMINATION_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
         } catch (final InterruptedException exception) {
-            Thread.currentThread().interrupt();
             return false;
         }
     }

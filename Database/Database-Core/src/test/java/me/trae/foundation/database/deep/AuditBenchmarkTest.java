@@ -1,5 +1,6 @@
 package me.trae.foundation.database.deep;
 
+import com.sun.management.ThreadMXBean;
 import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.api.sync.RedisCommands;
 import me.trae.foundation.database.api.property.PropertyRegistry;
@@ -16,9 +17,11 @@ import me.trae.foundation.database.postgres.schema.PostgresSynchronizer;
 import me.trae.foundation.database.postgres.schema.SchemaDefinition;
 import me.trae.foundation.database.redis.event.RedisEvents;
 import me.trae.foundation.database.redis.script.RedisScript;
+import me.trae.foundation.database.redis.storage.RedisEntityStorage;
 import me.trae.foundation.database.redis.write.RedisEntityWriter;
 import org.junit.jupiter.api.Test;
 
+import java.lang.management.ManagementFactory;
 import java.lang.reflect.Field;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -91,7 +94,8 @@ public final class AuditBenchmarkTest extends RuntimeFixture {
             final String sha = redisCommands.scriptLoad((String) sourceField.get(scriptField.get(null)));
             final String[] keyArray = {path(redisItem.getId()), channel(redisItem.getId())};
 
-            this.measure("redis_increment_script_raw", 2000, () -> redisCommands.evalsha(sha, ScriptOutputType.INTEGER, keyArray, "0", "300000", redisNode.getRedisDriver().getInstanceId(), "UPDATE", RedisEvents.encode(write.getChanges()), "counter", "INCREMENT", "1"));
+            final String[] argumentArray = {"0", "300000", redisNode.getRedisDriver().getInstanceId(), "UPDATE", RedisEvents.encode(write.getChanges()), "I", "counter", "1"};
+            this.measure("redis_increment_script_raw", 2000, () -> redisCommands.evalsha(sha, ScriptOutputType.MULTI, keyArray, argumentArray));
             this.measure("redis_increment_script", 2000, () -> redisEntityWriter.apply(path(redisItem.getId()), channel(redisItem.getId()), write, Duration.ofMinutes(5)));
             this.measure("redis_increment_holder", 2000, () -> redisNode.getItemHolder().increment(redisItem, ItemProperty.COUNTER, 1L));
             this.measure("postgres_findById", 2000, () -> postgresNode.getItemRepository().findById(postgresItem.getId()).orElseThrow());
@@ -109,21 +113,37 @@ public final class AuditBenchmarkTest extends RuntimeFixture {
             final AtomicInteger sequence = new AtomicInteger();
 
             subscriberNode.getItemHolder().hold(publishItem.getId());
-            this.measure("publish_to_applied", 2000, () -> {
-                final int version = sequence.incrementAndGet();
-                final String payload = "%s\naudit-sender\nUPDATE\ncounter\tINCREMENT\tMQ==".formatted(version);
+            subscriberNode.getItemHolder().getRefresher().stop();
+            this.measure("postgres_commit_and_notify_to_applied", 2000, () -> {
+                final int counter = sequence.incrementAndGet();
+                final long version = subscriberNode.getItemRepository().apply(write(publishItem.getId(), WriteKind.UPDATE, 0L, increment(1L))).getVersion();
+                final String payload = "%s\naudit-sender\nUPDATE\n".formatted(version);
                 final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
 
-                redisCommands.hset(path(publishItem.getId()), Map.of("version", Integer.toString(version), "counter", Integer.toString(version)));
                 redisCommands.publish(channel(publishItem.getId()), payload);
 
-                while (subscriberNode.getItemHolder().get(publishItem.getId()).orElseThrow().getCounter() != version && System.nanoTime() < deadline) {
+                while (subscriberNode.getItemHolder().get(publishItem.getId()).orElseThrow().getCounter() != counter && System.nanoTime() < deadline) {
                     java.util.concurrent.locks.LockSupport.parkNanos(10_000L);
                 }
 
                 assertEquals(version, subscriberNode.getItemHolder().getWriter().getVersion(publishItem.getId()));
             });
             assertEquals(3000L, subscriberNode.getItemHolder().get(publishItem.getId()).orElseThrow().getCounter());
+        }
+    }
+
+    @Test
+    void compareBulkSnapshotsWithRawRedis() {
+        try (final Node node = new Node(RedisBean.class, Duration.ofMinutes(5))) {
+            final RedisEntityStorage<?> redisEntityStorage = (RedisEntityStorage<?>) node.getItemHolder().getContext().getStorageMap().get(Tier.REDIS);
+            final List<UUID> idList = IntStream.range(0, 100).mapToObj(_ -> UUID.randomUUID()).toList();
+            final List<String> pathList = idList.stream().map(redisEntityStorage::path).toList();
+            final RedisCommands<String, String> redisCommands = node.getRedisDriver().getCommands();
+            pathList.forEach(path -> redisCommands.hset(path, Map.of("name", "snapshot", "value", "value", "counter", "1", "version", "2")));
+
+            final Runnable raw = () -> assertEquals(idList.size(), node.getRedisDriver().hashes(pathList).size());
+            final Runnable decoded = () -> assertEquals(idList.size(), redisEntityStorage.snapshots(idList).size());
+            this.compareReads(raw, decoded);
         }
     }
 
@@ -199,6 +219,31 @@ public final class AuditBenchmarkTest extends RuntimeFixture {
                 IntStream.range(0, 10).forEach(index -> statementList.addAll(SchemaDefinition.statements("audit_%s_%s".formatted(batchId, index), false, PropertyRegistry.getProperties(Item.class), Map.of(ItemProperty.NAME, me.trae.foundation.database.postgres.index.PostgresIndexType.UNIQUE))));
                 postgresSynchronizer.synchronize(statementList);
             });
+        }
+    }
+
+    private void compareReads(final Runnable raw, final Runnable decoded) {
+        final ThreadMXBean threadMXBean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+        final long[][] sampleArray = {new long[200], new long[200]};
+        final long[][] allocationArray = {new long[200], new long[200]};
+        final List<Runnable> readList = List.of(raw, decoded);
+
+        IntStream.range(0, 80).forEach(_ -> readList.forEach(Runnable::run));
+        IntStream.range(0, sampleArray[0].length).forEach(sample -> {
+            for (final int offset : List.of(0, 1)) {
+                final int index = (sample + offset) & 1;
+                final long allocated = threadMXBean.getCurrentThreadAllocatedBytes();
+                final long start = System.nanoTime();
+                readList.get(index).run();
+                sampleArray[index][sample] = System.nanoTime() - start;
+                allocationArray[index][sample] = threadMXBean.getCurrentThreadAllocatedBytes() - allocated;
+            }
+        });
+
+        for (final int index : List.of(0, 1)) {
+            Arrays.sort(sampleArray[index]);
+            Arrays.sort(allocationArray[index]);
+            System.out.println(String.format(Locale.ROOT, "AUDIT|snapshot_100|%s|p50_us=%.3f|caller_bytes_p50=%d", index == 0 ? "raw" : "decoded", sampleArray[index][100] / 1000.0, allocationArray[index][100]));
         }
     }
 

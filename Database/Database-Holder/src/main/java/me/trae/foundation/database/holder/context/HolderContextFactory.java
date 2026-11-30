@@ -11,5 +11,9 @@ public interface HolderContextFactory {
 
     <EntityType extends Entity> HolderContext<EntityType> create(final Repository<EntityType> repository, final Set<Tier> tiers);
 
+    default <EntityType extends Entity> HolderContext<EntityType> createBuffered(final Repository<EntityType> repository, final Set<Tier> tiers) {
+        throw new UnsupportedOperationException("This context factory does not support buffered counters");
+    }
+
     void register(final EntityHolder<?, ?> holder);
 }

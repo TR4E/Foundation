@@ -40,7 +40,26 @@ public interface Holder<EntityType extends Entity> {
 
     <Value> void set(final EntityType entity, final Property<EntityType, Value> property, final Value value);
 
+    default <Value> void update(final EntityType entity, final Property<EntityType, Value> property, final Value value) {
+        this.set(entity, property, value);
+    }
+
+    default <Value> void update(final EntityType entity, final Property<EntityType, Value> property, final Value value, final Runnable onSuccess, final Runnable onError) {
+        try {
+            this.update(entity, property, value);
+        } catch (final RuntimeException exception) {
+            onError.run();
+            return;
+        }
+
+        onSuccess.run();
+    }
+
     long increment(final EntityType entity, final Property<EntityType, Long> property, final long delta);
+
+    default boolean incrementBuffered(final UUID id, final Property<EntityType, Long> property, final long delta) {
+        throw new UnsupportedOperationException("This holder does not buffer counters");
+    }
 
     long decrement(final EntityType entity, final Property<EntityType, Long> property, final long delta);
 

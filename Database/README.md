@@ -1,6 +1,6 @@
 <h1 align="center">Database</h1>
 
-<p align="center">Per-holder persistence, shared Redis authority, and explicit DI wiring.</p>
+<p align="center">Per-holder persistence, Redis synchronization, and explicit DI wiring.</p>
 
 <p align="center">
   <a href="https://openjdk.org/projects/jdk/25/"><img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?logo=openjdk&logoColor=white"></a>
@@ -150,11 +150,22 @@ Null extracted index values remove any previous runtime mapping. Memory properti
 CoreDatabase takes settings and drivers. Its tenant comes from DatabaseSettings, not a separate constructor argument.
 
 ```java
-final DatabaseSettings databaseSettings = new DatabaseSettings(Tier.ALL, null, Duration.ofMinutes(5), Duration.ofMinutes(1), Duration.ofSeconds(1), Duration.ofSeconds(5), Duration.ofSeconds(2), Duration.ZERO, 0);
+final DatabaseSettings databaseSettings = new DatabaseSettings(
+        Tier.ALL,
+        null,
+        Duration.ofMinutes(5L),
+        Duration.ofMinutes(1L),
+        Duration.ofSeconds(1L),
+        Duration.ofSeconds(5L),
+        Duration.ofSeconds(2L),
+        Duration.ZERO,
+        0,
+        0
+);
 final CoreDatabase coreDatabase = new CoreDatabase(databaseSettings, postgresDriver, redisDriver);
 ```
 
-The settings arguments are enabled tiers, tenant, entity TTL, refresh interval, batch interval, marker lease, marker timeout, local TTL and local size limit. Null/blank tenant means no tenant. Pass null for redisDriver when Redis should not be used.
+The settings arguments are enabled tiers, tenant, entity TTL, refresh interval, batch interval, marker lease, marker timeout, local TTL, local size limit and batch limit. A null or blank tenant disables tenant scoping. Pass null for the Redis driver when Redis is disabled.
 
 Expose PostgresDriver, coreDatabase.getTenantScope() and coreDatabase.getContextFactory() to your DI container. The container constructs ExampleRepository and ExampleHolder before Core starts. With [Foundation Injector](../Injector/README.md), explicitly supplied component classes work without additional annotations:
 
@@ -178,25 +189,71 @@ try {
 
 Here application is an application-owned object annotated with Injector's Application annotation. Add Injector's artifacts when choosing this integration. Another container can supply the same constructor dependencies. Register one holder per entity class per database instance; the registry replaces duplicate class/table entries.
 
-Core start connects drivers, applies registered repository DDL, and starts batching and refreshers. Core stop drains admitted writes, closes registered holders and gives the batch scheduler a final flush window before disconnecting the drivers. See [holder lifecycle](Database-Holder/README.md#remote-events-and-refresh) and [batch shutdown](Database-Batch/README.md#scheduling-and-failures).
+Core start connects drivers, applies registered repository DDL and starts the holder refreshers. Core stop drains admitted writes and closes registered holders before disconnecting the drivers. See [holder lifecycle](Database-Holder/README.md#remote-events-and-refresh).
 
 ## Read and write paths
 
-Capacity and TTL can bound each holder?s LOCAL entity store. Zero capacity and Duration.ZERO preserve unbounded retention. Index stores keep their own storage policy. Holder refresh groups Redis expirations by storage on a dedicated batch connection. holdAll subscribes to the loaded IDs in one request.
+Capacity and TTL can bound each holder's LOCAL entity store. Zero capacity and `Duration.ZERO` preserve unbounded retention. Index stores keep their own storage policy. `holdAll` subscribes to the loaded IDs in one request.
 
-ID reads use the enabled tiers in LOCAL, REDIS, POSTGRES order. `hold` and `holdAll` populate the Local working set when enabled. `release` removes remembered index entries by UUID, removes any Local entry and unsubscribes. It clears live version tracking and preserves delete markers.
+ID reads use the enabled tiers in LOCAL, REDIS, POSTGRES order. `hold` and `holdAll` populate the local working set when enabled. `release` removes remembered index entries, removes any local entry and unsubscribes.
 
 `getByProperty` tries a matching unique runtime index, or a held scan when no matching index exists, then PostgreSQL if enabled. `getByIndex` and `getAllByIndex` resolve IDs from runtime indexes.
 
-The holder calls the write authority before applying local property changes. With Redis, the successful script advances the version, publishes the origin, kind and changes with that version, and Core queues PostgreSQL persistence when enabled. Core filters events from its own Redis driver instance. Without Redis, the repository is the synchronous authority. A Redis SAVE can create a missing hash. Core queues SQL copies with expected version `0`, keeping the two version counters independent.
+### PostgreSQL-first writes
+
+Core uses PostgreSQL-first ordinary writes by default. Include `Tier.REDIS` and `Tier.POSTGRES` in the holder's tiers for cross-instance notifications. Use the declared property to update a held entity.
+
+```java
+exampleHolder.update(
+        example,
+        ExampleProperty.NAME,
+        name,
+        this::handleSuccess,
+        this::handleError
+);
+```
+
+PostgreSQL commits the write first. The holder then applies the registered property setter to the supplied entity and any held copy. Redis installs the committed snapshot and publishes a notification atomically. Other instances refresh held entities in place. Save, delete and counter operations also commit to PostgreSQL before cache work. This mode bypasses the background database write queue.
+
+The callbacks run on the calling thread. Success means PostgreSQL confirmed the write. A rejection leaves the held entity and Redis unchanged. If the database connection is lost during the statement, the caller may receive an error before it can tell whether PostgreSQL committed. Foundation does not replay that write. After Redis delivery fails, held entities reconcile with PostgreSQL at the refresh interval, and Redis entries expire at the entity TTL. See [PostgreSQL-first operation](Database-Core/README.md#postgresql-first-operation).
+
+### Buffered gameplay counters
+
+Put stats such as blocks broken in a dedicated holder and PostgreSQL table. Keep account and permission holders on PostgreSQL-first writes. The stats holder opts in through the constructor overload that accepts a flush interval and the maximum number of pending entity IDs.
+
+```java
+public PlayerStatsManager(final PlayerStatsRepository playerStatsRepository, final HolderContextFactory holderContextFactory) {
+    super(
+            PlayerStats.class,
+            playerStatsRepository,
+            holderContextFactory,
+            Tier.ALL,
+            Duration.ofSeconds(1L),
+            65_536,
+            PlayerStatsProperty.class
+    );
+}
+```
+
+Initialize the stats row, then call `hold(playerId)` before the gameplay event path.
+
+On a dedicated buffered stats holder, ordinary `save()`, `update()`, and `delete()` still use Redis as the write authority and persist to PostgreSQL synchronously. Keep writes that require PostgreSQL confirmation before any cache change on ordinary holders.
+
+```java
+playerStatsManager.incrementBuffered(playerId, PlayerStatsProperty.BROKEN_BLOCK_COUNT, 1L);
+```
+
+The call updates the held object and accumulates the delta in memory. It returns `false` if the row is unheld or the buffer has reached its limit for new IDs. The flush worker publishes the combined increments to Redis and writes batches to existing PostgreSQL rows. A crash can lose pending increments. A failed PostgreSQL stats batch is discarded, so outages do not build a PostgreSQL retry backlog. See [buffered counter operation](Database-Core/README.md#buffered-counter-operation).
+
+### Counters and remote refresh
 
 `increment`, `decrement` and `decrementIfAtLeast` operate on unconverted `Long` properties. The guarded decrement returns `false` when the resulting value would fall below the floor. The authority checks the floor atomically. A refused debit leaves the held property's value unchanged and produces no persistence write or event.
 
-Other-instance events for held entities are processed in order on the holder's event executor. Version gaps and SAVE events at or below the tracked version queue a reload. Reload reads Redis directly before falling back through the lookup, reads the entity and version together, and installs the snapshot only if the tracked version has stayed the same. Remote DELETE evicts the held object, removes its runtime index entries and marks the ID deleted. See [Database-Holder](Database-Holder/README.md#remote-events-and-refresh).
+Redis notifications prompt other holders to reload committed rows from PostgreSQL. A deleted row is removed from the local working set and runtime indexes. See [Database-Holder](Database-Holder/README.md#remote-events-and-refresh).
 
 ## Schema and coalescing
 
-Schema synchronization creates tables, missing columns and declared BTREE, UNIQUE or BRIN indexes under an advisory lock. Use explicit migrations for renames, removals, type changes and changes to existing indexes.
+Schema synchronization creates tables, missing columns and declared BTREE, UNIQUE or BRIN indexes under an advisory lock. It also creates the [PostgreSQL batch receipt table](Database-Postgres/README.md#commit-receipts). Use explicit migrations for renames, removals, type changes and changes to existing indexes.
 
 `InFlight` shares one active load per UUID and requested tier set within a lookup instance. Holders without REDIS load from the repository without shared marker coordination. Holders with REDIS and a configured marker can also share repository results across instances, including empty results. Shared marker keys include tenant, table and UUID. See [Database-Lookup](Database-Lookup/README.md#shared-loads).
 

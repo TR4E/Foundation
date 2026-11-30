@@ -3,6 +3,7 @@ package me.trae.foundation.database.api.write;
 import me.trae.foundation.database.api.exception.DatabaseException;
 
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class WriteGate {
@@ -47,20 +48,23 @@ public final class WriteGate {
     public boolean drain(final Duration timeout) {
         this.closed = true;
 
-        final long deadline = System.currentTimeMillis() + timeout.toMillis();
+        final long deadline = System.nanoTime() + timeout.toNanos();
+        final AtomicBoolean interrupted = new AtomicBoolean(Thread.interrupted());
 
-        while (this.inFlight.get() > 0 && System.currentTimeMillis() < deadline) {
-            this.sleep();
-        }
-
-        return this.inFlight.get() == 0;
-    }
-
-    private void sleep() {
         try {
-            Thread.sleep(1L);
-        } catch (final InterruptedException exception) {
-            Thread.currentThread().interrupt();
+            while (this.inFlight.get() > 0 && System.nanoTime() < deadline) {
+                try {
+                    Thread.sleep(1L);
+                } catch (final InterruptedException ignored) {
+                    interrupted.set(true);
+                }
+            }
+
+            return this.inFlight.get() == 0;
+        } finally {
+            if (interrupted.get()) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 }

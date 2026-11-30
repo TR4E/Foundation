@@ -8,10 +8,12 @@ import me.trae.foundation.database.api.storage.Storage;
 import me.trae.foundation.database.api.tier.Tier;
 import me.trae.foundation.database.concurrency.InFlight;
 
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiFunction;
 
 @AllArgsConstructor
 @Getter
@@ -25,8 +27,21 @@ public final class EntityLookup<EntityType extends Entity> {
     private final InFlight<String, Optional<EntityType>> inFlight;
     private final LoadGuard<EntityType> guard;
     private final Backfill<EntityType> backfill;
+    private final BiFunction<UUID, Set<Tier>, Optional<EntityType>> loader;
+
+    public EntityLookup(final Set<Tier> tiers, final LinkedHashMap<Tier, Storage<UUID, EntityType>> storageMap, final Repository<EntityType> repository, final InFlight<String, Optional<EntityType>> inFlight, final LoadGuard<EntityType> guard, final Backfill<EntityType> backfill) {
+        this(tiers, storageMap, repository, inFlight, guard, backfill, null);
+    }
 
     public Optional<EntityType> find(final UUID id, final Set<Tier> tiers) {
+        if (!this.tiers.containsAll(tiers)) {
+            final Set<Tier> resolved = EnumSet.noneOf(Tier.class);
+            resolved.addAll(this.tiers);
+            resolved.retainAll(tiers);
+
+            return this.find(id, resolved);
+        }
+
         return this.get(Tier.LOCAL, id, tiers).or(() -> this.inFlight.get(id + ":" + tiers, () -> this.load(id, tiers)));
     }
 
@@ -35,6 +50,10 @@ public final class EntityLookup<EntityType extends Entity> {
     }
 
     private Optional<EntityType> load(final UUID id, final Set<Tier> tiers) {
+        if (this.loader != null) {
+            return this.loader.apply(id, tiers);
+        }
+
         if (!tiers.contains(Tier.POSTGRES)) {
             return this.get(Tier.REDIS, id, tiers);
         }
@@ -47,11 +66,7 @@ public final class EntityLookup<EntityType extends Entity> {
             return Optional.empty();
         }
 
-        final Optional<EntityType> entity = this.repository.findById(id);
-
-        entity.ifPresent(found -> this.backfill.apply(found, tiers));
-
-        return entity;
+        return this.backfill.load(id, tiers, () -> this.repository.findById(id));
     }
 
     private Optional<EntityType> get(final Tier tier, final UUID id, final Set<Tier> tiers) {
@@ -59,7 +74,6 @@ public final class EntityLookup<EntityType extends Entity> {
             return Optional.empty();
         }
 
-        return Optional.ofNullable(this.storageMap.get(tier))
-                .flatMap(storage -> storage.get(id));
+        return Optional.ofNullable(this.storageMap.get(tier)).flatMap(storage -> storage.get(id));
     }
 }

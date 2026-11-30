@@ -6,6 +6,7 @@ import me.trae.foundation.database.api.write.Write;
 import me.trae.foundation.database.api.write.change.Change;
 import me.trae.foundation.database.api.write.change.ChangeType;
 import me.trae.foundation.database.api.write.change.Decrement;
+import me.trae.foundation.database.postgres.schema.ColumnTypes;
 import me.trae.foundation.database.postgres.value.PostgresValues;
 import org.jooq.Field;
 import org.jooq.impl.DSL;
@@ -46,6 +47,16 @@ public final class WriteColumns {
         }
 
         return PostgresValues.write(this.serialized(change.getColumn(), change.getValue()));
+    }
+
+    public String type(final String column) {
+        final Property<?, ?> property = this.columnMap.get(column);
+
+        if (property == null) {
+            throw new QueryException("No property is registered for column %s".formatted(column));
+        }
+
+        return ColumnTypes.get(property);
     }
 
     public Object stored(final String column, final Object value) {

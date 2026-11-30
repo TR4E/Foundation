@@ -16,16 +16,22 @@ public final class EventMailbox {
 
     private final ExecutorService executor;
     private final Consumer<ChangeEvent> applier;
+    private final boolean coalescing;
 
-    public EventMailbox(final ExecutorService executor, final Consumer<ChangeEvent> applier) {
+    public EventMailbox(final ExecutorService executor, final Consumer<ChangeEvent> applier, final boolean coalescing) {
         this.executor = executor;
         this.applier = applier;
+        this.coalescing = coalescing;
+    }
+
+    public EventMailbox(final ExecutorService executor, final Consumer<ChangeEvent> applier) {
+        this(executor, applier, false);
     }
 
     public boolean accept(final ChangeEvent event) {
         final UUID id = event.getKey().getId();
 
-        final Slot slot = this.slotMap.compute(id, (_, current) -> queue(current, event));
+        final Slot slot = this.slotMap.compute(id, (_, current) -> this.queue(current, event));
 
         if (!slot.getScheduled().compareAndSet(false, true)) {
             return true;
@@ -52,6 +58,8 @@ public final class EventMailbox {
         } catch (final RejectedExecutionException exception) {
             slot.getScheduled().set(false);
 
+            this.slotMap.compute(id, (_, current) -> drop(current, slot));
+
             return false;
         }
     }
@@ -76,12 +84,26 @@ public final class EventMailbox {
         }
     }
 
-    private static Slot queue(final Slot current, final ChangeEvent event) {
+    private Slot queue(final Slot current, final ChangeEvent event) {
         final Slot slot = current == null ? new Slot() : current;
+
+        if (this.coalescing) {
+            slot.getQueue().clear();
+        }
 
         slot.getQueue().add(event);
 
         return slot;
+    }
+
+    private static Slot drop(final Slot current, final Slot rejected) {
+        if (current != rejected) {
+            return current;
+        }
+
+        current.getQueue().clear();
+
+        return null;
     }
 
     private static Slot retain(final Slot current, final Slot drained) {

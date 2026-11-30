@@ -6,6 +6,7 @@ import me.trae.foundation.database.api.entity.EntityInstantiator;
 import me.trae.foundation.database.api.property.Property;
 
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +39,17 @@ public final class EntityCodec<EntityType extends Entity> {
         final EntityType entity = this.instantiator.instantiate(id);
 
         this.properties.forEach(property -> set(property, entity, fieldMap.get(property.getColumn())));
+
+        return entity;
+    }
+
+    public EntityType decodeSnapshot(final UUID id, final List<String> valueList) {
+        final EntityType entity = this.instantiator.instantiate(id);
+        final Iterator<String> iterator = valueList.iterator();
+
+        for (final Property<?, ?> property : this.properties) {
+            set(property, entity, iterator.next());
+        }
 
         return entity;
     }

@@ -36,7 +36,7 @@ public final class CoalescingIsolationTest {
         final SharedMarker sharedMarker = mock(SharedMarker.class);
         final CountDownLatch loading = new CountDownLatch(1), release = new CountDownLatch(1);
 
-        when(sharedMarker.claim(any(), any())).thenReturn(true);
+        when(sharedMarker.claimLease(any(), any())).thenReturn(_ -> {});
         when(accountRepository.findById(account.getId())).thenAnswer(_ -> {
             loading.countDown();
             assertTrue(release.await(5L, TimeUnit.SECONDS));
@@ -52,7 +52,7 @@ public final class CoalescingIsolationTest {
             try {
                 assertTrue(loading.await(5L, TimeUnit.SECONDS));
                 assertTrue(entityLookup.find(account.getId(), Set.of(Tier.LOCAL)).isEmpty());
-                verify(sharedMarker).claim(any(), any());
+                verify(sharedMarker).claimLease(any(), any());
                 verifyNoMoreInteractions(sharedMarker);
             } finally {
                 release.countDown();

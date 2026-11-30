@@ -2,8 +2,11 @@ package me.trae.foundation.database.verification;
 
 import me.trae.foundation.database.api.exception.VersionConflictException;
 import me.trae.foundation.database.api.tier.Tier;
+import me.trae.foundation.database.index.GroupedIndexStore;
+import me.trae.foundation.database.index.UniqueIndexStore;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.IntStream;
@@ -94,18 +97,18 @@ public final class RetentionTest {
     private void assertEmptyStores(final AccountHolder accountHolder) throws Exception {
         assertTrue(accountHolder.getHeld().isEmpty(), "Local store retained an entity");
 
-        for (final var uniqueIndexStore : accountHolder.getContext().getIndexStores().getUniqueStores()) {
-            assertTrue(this.map(uniqueIndexStore, "keyMap").isEmpty(), "Unique reverse map retained an entity");
+        for (final UniqueIndexStore uniqueIndexStore : accountHolder.getContext().getIndexStores().getUniqueStores()) {
+            assertTrue(DatabaseFixture.reverseMapsEmpty(uniqueIndexStore), "Unique reverse map retained an entity");
         }
 
-        for (final var groupedIndexStore : accountHolder.getContext().getIndexStores().getGroupedStores()) {
-            assertTrue(this.map(groupedIndexStore, "keyMap").isEmpty(), "Grouped reverse map retained an entity");
+        for (final GroupedIndexStore groupedIndexStore : accountHolder.getContext().getIndexStores().getGroupedStores()) {
+            assertTrue(DatabaseFixture.reverseMapsEmpty(groupedIndexStore), "Grouped reverse map retained an entity");
             assertTrue(this.map(groupedIndexStore, "idMap").isEmpty(), "Grouped member map retained an entity");
         }
     }
 
     private Map<?, ?> map(final Object object, final String name) throws Exception {
-        final var field = object.getClass().getDeclaredField(name);
+        final Field field = object.getClass().getDeclaredField(name);
 
         field.setAccessible(true);
 

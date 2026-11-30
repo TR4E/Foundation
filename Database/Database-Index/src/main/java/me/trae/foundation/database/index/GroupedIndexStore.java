@@ -10,6 +10,7 @@ import me.trae.foundation.database.index.stripe.IndexStripes;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -18,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class GroupedIndexStore {
 
     private final ConcurrentHashMap<Object, Set<UUID>> idMap = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<UUID, Object> keyMap = new ConcurrentHashMap<>();
+
     private final IndexStripes stripes = new IndexStripes();
 
     @Getter
@@ -33,37 +34,58 @@ public final class GroupedIndexStore {
     }
 
     public void index(final Entity entity) {
-        synchronized (this.stripes.of(entity.getId())) {
+        final UUID id = entity.getId();
+        final Map<UUID, Object> keyMap = this.stripes.keys(id);
+
+        synchronized (keyMap) {
             final Object key = extract(this.index, entity);
 
             if (key == null) {
-                this.unindex(entity.getId());
+                this.remove(keyMap, id);
                 return;
             }
 
-            final Object previous = this.keyMap.put(entity.getId(), key);
+            final Object previous = keyMap.put(id, key);
 
-            if (previous != null && !previous.equals(key)) {
-                this.discard(previous, entity.getId());
+            if (key.equals(previous)) {
+                return;
             }
 
-            this.idMap.compute(key, (_, ids) -> add(ids, entity.getId()));
+            if (previous != null) {
+                this.discard(previous, id);
+            }
+
+            this.attach(key, id);
         }
     }
 
     public void unindex(final UUID id) {
-        synchronized (this.stripes.of(id)) {
-            final Object key = this.keyMap.remove(id);
+        final Map<UUID, Object> keyMap = this.stripes.keys(id);
+        synchronized (keyMap) {
+            this.remove(keyMap, id);
+        }
+    }
 
-            if (key == null) {
-                return;
-            }
-
+    private void remove(final Map<UUID, Object> keyMap, final UUID id) {
+        final Object key = keyMap.remove(id);
+        if (key != null) {
             this.discard(key, id);
         }
     }
 
+    private void attach(final Object key, final UUID id) {
+        if (this.idMap.putIfAbsent(key, Collections.singleton(id)) == null) {
+            return;
+        }
+
+        this.idMap.compute(key, (_, ids) -> add(ids, id));
+    }
+
     private void discard(final Object key, final UUID id) {
+        if (this.idMap.remove(key, Collections.singleton(id))) {
+            return;
+        }
+
         this.idMap.computeIfPresent(key, (_, ids) -> remove(ids, id));
     }
 

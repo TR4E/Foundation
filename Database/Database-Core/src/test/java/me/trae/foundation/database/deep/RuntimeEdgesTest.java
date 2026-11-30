@@ -1,11 +1,13 @@
 package me.trae.foundation.database.deep;
 
+import io.lettuce.core.api.sync.RedisCommands;
 import lombok.Getter;
 import me.trae.foundation.database.api.converter.ValueConverter;
 import me.trae.foundation.database.api.index.GroupedIndex;
 import me.trae.foundation.database.api.index.UniqueIndex;
 import me.trae.foundation.database.api.key.EntityKey;
 import me.trae.foundation.database.api.storage.Namespace;
+import me.trae.foundation.database.api.storage.VersionedEntity;
 import me.trae.foundation.database.api.tier.Tier;
 import me.trae.foundation.database.api.write.Write;
 import me.trae.foundation.database.api.write.WriteKind;
@@ -25,13 +27,16 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -41,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -213,6 +219,86 @@ public final class RuntimeEdgesTest extends RuntimeFixture {
             assertEquals(Optional.of("loaded"), firstFuture.get(5L, TimeUnit.SECONDS));
             assertEquals(Optional.of("loaded"), secondFuture.get(5L, TimeUnit.SECONDS));
             assertEquals(2, queryCount.get());
+        }
+    }
+
+    @Test
+    void bulkSnapshotPreservesMissingAndLegacyHashSemantics() {
+        try (final Node node = new Node(RedisBean.class, Duration.ofSeconds(30))) {
+            final RedisEntityStorage<Item> redisEntityStorage = (RedisEntityStorage<Item>) node.getItemHolder().getContext().getStorageMap().get(Tier.REDIS);
+            final UUID partialId = UUID.randomUUID(), versionOnlyId = UUID.randomUUID(), legacyId = UUID.randomUUID(), missingId = UUID.randomUUID();
+            final RedisCommands<String, String> redisCommands = node.getRedisDriver().getCommands();
+            redisCommands.hset(redisEntityStorage.path(partialId), Map.of("name", "", "version", "5"));
+            redisCommands.hset(redisEntityStorage.path(versionOnlyId), "version", "3");
+            redisCommands.hset(redisEntityStorage.path(legacyId), "retired_column", "legacy");
+
+            final Map<UUID, VersionedEntity<Item>> snapshotMap = redisEntityStorage.snapshots(List.of(partialId, versionOnlyId, legacyId, missingId, partialId));
+            assertEquals(List.of(partialId, legacyId), List.copyOf(snapshotMap.keySet()));
+            assertEquals(5L, snapshotMap.get(partialId).getVersion());
+            assertEquals("", snapshotMap.get(partialId).getEntity().getName());
+            assertNull(snapshotMap.get(partialId).getEntity().getValue());
+            assertEquals(0L, snapshotMap.get(legacyId).getVersion());
+
+            final VersionedEntity<Item> versionedEntity = redisEntityStorage.snapshots(Collections.nCopies(129, partialId)).get(partialId);
+            assertEquals(versionedEntity.getVersion(), snapshotMap.get(partialId).getVersion());
+            assertEquals(versionedEntity.getEntity().getName(), snapshotMap.get(partialId).getEntity().getName());
+        }
+    }
+
+    @Test
+    void redisMarkerKeepsResultsScopedToTheCurrentLease() throws InterruptedException {
+        try (final Node node = new Node(AllBean.class, Duration.ofSeconds(30))) {
+            final RedisMarker redisMarker = new RedisMarker(node.getRedisDriver());
+            final String key = "lease-result:%s".formatted(UUID.randomUUID());
+            final Duration lease = Duration.ofSeconds(5);
+            final Duration timeout = Duration.ofMillis(100);
+
+            final Consumer<String> completed = redisMarker.claimLease(key, lease);
+            assertNotNull(completed);
+            completed.accept("previous");
+            assertEquals(Optional.of("previous"), redisMarker.await(key, timeout));
+
+            final Consumer<String> expired = redisMarker.claimLease(key, Duration.ofMillis(50));
+            assertNotNull(expired);
+            await(() -> node.getRedisDriver().getCommands().exists("%s:claim".formatted(key)) == 0L);
+
+            final Consumer<String> current = redisMarker.claimLease(key, lease);
+            assertNotNull(current);
+            expired.accept("expired");
+            assertNull(redisMarker.claimLease(key, lease));
+            assertEquals(Optional.empty(), redisMarker.await(key, timeout));
+
+            current.accept("current");
+            assertEquals(Optional.of("current"), redisMarker.await(key, timeout));
+        }
+    }
+
+    @Test
+    void stalledHolderRefetchCannotPreventDatabaseShutdown() throws Exception {
+        try (final Node node = new Node(RedisBean.class, Duration.ofSeconds(30));
+             final Node observerNode = new Node(RedisBean.class, Duration.ofSeconds(30));
+             final ExecutorService executorService = Executors.newSingleThreadExecutor()) {
+            final UUID id = node.seed().getId();
+            node.getItemHolder().hold(id);
+            node.getItemHolder().increment(node.getItemHolder().get(id).orElseThrow(), ItemProperty.COUNTER, 1L);
+            assertEquals(0, node.getCoreDatabase().getBatchQueue().size());
+            assertEquals(1L, observerNode.getItemRepository().findById(id).orElseThrow().getCounter());
+
+            final CountDownLatch started = new CountDownLatch(1);
+            final Semaphore semaphore = new Semaphore(0);
+            node.getItemHolder().getExecutor().execute(() -> {
+                started.countDown();
+                semaphore.acquireUninterruptibly();
+            });
+
+            try {
+                assertTrue(started.await(5L, TimeUnit.SECONDS));
+                executorService.submit(node.getCoreDatabase()::stop).get(15L, TimeUnit.SECONDS);
+                assertFalse(node.getCoreDatabase().isReady());
+                assertEquals(1L, observerNode.getItemRepository().findById(id).orElseThrow().getCounter());
+            } finally {
+                semaphore.release();
+            }
         }
     }
 

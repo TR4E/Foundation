@@ -11,11 +11,13 @@ import me.trae.foundation.database.api.exception.QueryException;
 import me.trae.foundation.database.api.exception.SchemaException;
 import me.trae.foundation.database.api.index.GroupedIndex;
 import me.trae.foundation.database.api.index.UniqueIndex;
+import me.trae.foundation.database.api.key.EntityKey;
 import me.trae.foundation.database.api.property.Property;
 import me.trae.foundation.database.api.property.PropertyRegistry;
 import me.trae.foundation.database.api.query.Query;
 import me.trae.foundation.database.api.storage.StorageProvider;
 import me.trae.foundation.database.api.tier.Tier;
+import me.trae.foundation.database.api.write.Write;
 import me.trae.foundation.database.api.write.WriteKind;
 import me.trae.foundation.database.api.write.change.Change;
 import me.trae.foundation.database.api.write.change.ChangeType;
@@ -48,6 +50,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -159,10 +163,7 @@ public final class ContractsTest {
     void groupedRedisPlacementIsRejected() {
         GroupedIndex.of("unsupported", OtherDeclaration.NAME);
 
-        assertThrows(
-                IndexException.class,
-                () -> new IndexStores(Other.class, Set.of(Tier.REDIS, Tier.POSTGRES), List.of(), index -> indexNamespace(index.getName()))
-        );
+        assertThrows(IndexException.class, () -> new IndexStores(Other.class, Set.of(Tier.REDIS, Tier.POSTGRES), List.of(), index -> indexNamespace(index.getName())));
     }
 
     @Test
@@ -195,12 +196,7 @@ public final class ContractsTest {
                 },
                 Set.of(DerivedDeclaration.NAME)
         );
-        final IndexStores indexStores = new IndexStores(
-                Derived.class,
-                Set.of(Tier.LOCAL),
-                List.of(new LocalStorageProvider()),
-                index -> indexNamespace(index.getName())
-        );
+        final IndexStores indexStores = new IndexStores(Derived.class, Set.of(Tier.LOCAL), List.of(new LocalStorageProvider()), index -> indexNamespace(index.getName()));
         final IndexUpdater indexUpdater = new IndexUpdater(indexStores);
         final Derived derived = new Derived(UUID.randomUUID());
 
@@ -232,10 +228,7 @@ public final class ContractsTest {
 
     @Test
     void brinRendersUsingBrin() {
-        assertTrue(
-                this.ddl(PostgresIndexType.BRIN, false).toLowerCase(java.util.Locale.ROOT).contains("using brin"),
-                "BRIN declaration must render USING brin"
-        );
+        assertTrue(this.ddl(PostgresIndexType.BRIN, false).toLowerCase(java.util.Locale.ROOT).contains("using brin"), "BRIN declaration must render USING brin");
     }
 
     @Test
@@ -269,28 +262,12 @@ public final class ContractsTest {
 
     @Test
     void postgresRejectsAdd() {
-        assertThrows(
-                QueryException.class,
-                () -> PostgresWrite.apply(
-                        DSL.using(SQLDialect.POSTGRES),
-                        DSL.table("accounts"),
-                        new WriteColumns(PropertyRegistry.getProperties(Account.class)),
-                        write(UUID.randomUUID(), WriteKind.UPDATE, 0L, new Change("name", ChangeType.ADD, "item"))
-                )
-        );
+        assertThrows(QueryException.class, () -> PostgresWrite.apply(DSL.using(SQLDialect.POSTGRES), DSL.table("accounts"), new WriteColumns(PropertyRegistry.getProperties(Account.class)), write(UUID.randomUUID(), WriteKind.UPDATE, 0L, new Change("name", ChangeType.ADD, "item"))));
     }
 
     @Test
     void postgresRejectsRemove() {
-        assertThrows(
-                QueryException.class,
-                () -> PostgresWrite.apply(
-                        DSL.using(SQLDialect.POSTGRES),
-                        DSL.table("accounts"),
-                        new WriteColumns(PropertyRegistry.getProperties(Account.class)),
-                        write(UUID.randomUUID(), WriteKind.UPDATE, 0L, new Change("name", ChangeType.REMOVE, "item"))
-                )
-        );
+        assertThrows(QueryException.class, () -> PostgresWrite.apply(DSL.using(SQLDialect.POSTGRES), DSL.table("accounts"), new WriteColumns(PropertyRegistry.getProperties(Account.class)), write(UUID.randomUUID(), WriteKind.UPDATE, 0L, new Change("name", ChangeType.REMOVE, "item"))));
     }
 
     @Test
@@ -372,16 +349,91 @@ public final class ContractsTest {
         }
     }
 
+    @Test
+    void shutdownDoesNotStartAnotherWriteAfterWorkerDeadline() throws InterruptedException {
+        final BatchQueue batchQueue = new BatchQueue(0);
+        final CountDownLatch entered = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicInteger attemptCount = new AtomicInteger();
+        final BatchScheduler batchScheduler = new BatchScheduler(batchQueue, _ -> {
+            attemptCount.incrementAndGet();
+            entered.countDown();
+
+            while (release.getCount() != 0L) {
+                try {
+                    release.await();
+                } catch (final InterruptedException ignored) {
+                    // Keep the persistence call blocked until the test releases it.
+                }
+            }
+        }, Duration.ofHours(1));
+
+        batchQueue.add(write(UUID.randomUUID(), WriteKind.UPDATE, 0L, increment(1L)));
+        batchScheduler.getExecutor().submit(batchScheduler::flush);
+
+        final Thread stoppingThread = Thread.ofPlatform().daemon().unstarted(batchScheduler::stop);
+        try {
+            assertTrue(entered.await(5L, TimeUnit.SECONDS));
+            batchQueue.add(write(UUID.randomUUID(), WriteKind.UPDATE, 0L, increment(1L)));
+
+            stoppingThread.start();
+
+            final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5L);
+            while (stoppingThread.isAlive() && System.nanoTime() < deadline) {
+                stoppingThread.interrupt();
+                stoppingThread.join(10L);
+            }
+
+            assertFalse(stoppingThread.isAlive());
+            assertEquals(1, attemptCount.get());
+            assertEquals(0, batchQueue.size());
+            assertEquals(0, batchScheduler.claimedCount());
+        } finally {
+            release.countDown();
+            stoppingThread.join(5_000L);
+            batchScheduler.stop();
+        }
+    }
+
+    @Test
+    void shutdownSweepStopsWaitingForABlockedWrite() throws InterruptedException {
+        final BatchQueue batchQueue = new BatchQueue(0);
+        final CountDownLatch entered = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicInteger attemptCount = new AtomicInteger();
+        final BatchScheduler batchScheduler = new BatchScheduler(batchQueue, _ -> {
+            attemptCount.incrementAndGet();
+            entered.countDown();
+
+            while (release.getCount() != 0L) {
+                try {
+                    release.await();
+                } catch (final InterruptedException ignored) {
+                    // Keep the persistence call blocked until the test releases it.
+                }
+            }
+        }, Duration.ofHours(1));
+
+        batchQueue.add(new Write(new EntityKey("first", null, UUID.randomUUID()), WriteKind.UPDATE, List.of(increment(1L)), 0L));
+        batchQueue.add(new Write(new EntityKey("second", null, UUID.randomUUID()), WriteKind.UPDATE, List.of(increment(1L)), 0L));
+
+        final Thread stoppingThread = Thread.ofPlatform().daemon().start(batchScheduler::stop);
+        try {
+            assertTrue(entered.await(5L, TimeUnit.SECONDS));
+            stoppingThread.join(7_500L);
+
+            assertFalse(stoppingThread.isAlive());
+            assertEquals(1, attemptCount.get());
+            assertEquals(0, batchQueue.size());
+            assertEquals(0, batchScheduler.claimedCount());
+        } finally {
+            release.countDown();
+            stoppingThread.join(5_000L);
+        }
+    }
+
     private String ddl(final PostgresIndexType postgresIndexType, final boolean tenanted) {
-        return String.join(
-                "\n",
-                SchemaDefinition.statements(
-                        "accounts",
-                        tenanted,
-                        PropertyRegistry.getProperties(Account.class),
-                        Map.of(AccountDeclaration.NAME, postgresIndexType)
-                )
-        );
+        return String.join("\n", SchemaDefinition.statements("accounts", tenanted, PropertyRegistry.getProperties(Account.class), Map.of(AccountDeclaration.NAME, postgresIndexType)));
     }
 
     @UtilityClass

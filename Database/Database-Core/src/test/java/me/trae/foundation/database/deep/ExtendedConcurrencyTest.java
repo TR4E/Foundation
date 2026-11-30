@@ -89,18 +89,18 @@ public final class ExtendedConcurrencyTest extends RuntimeFixture {
             final Item heldItem = firstNode.getItemHolder().get(item.getId()).orElseThrow();
 
             IntStream.range(0, 10).forEach(_ -> firstNode.getItemHolder().increment(heldItem, ItemProperty.COUNTER, 1L));
-            await(() -> secondNode.getItemHolder().getWriter().getVersion(item.getId()) == 10L);
+            await(() -> secondNode.getItemHolder().get(item.getId()).orElseThrow().getCounter() == 10L);
             assertEquals(10L, secondNode.getItemHolder().get(item.getId()).orElseThrow().getCounter());
         }
     }
 
     @Test
-    void thousandGapsQueueBehindBlockedRefetchAndEventuallyConverge() throws Exception {
+    void thousandNotificationsReloadCommittedRowDespiteBlockedRefetch() throws Exception {
         try (final Node node = new Node(AllBean.class, Duration.ofSeconds(30))) {
             final Item item = node.seed();
 
             node.getItemHolder().hold(item.getId());
-            node.getRedisDriver().getCommands().hset(path(item.getId()), Map.of("version", "1001", "counter", "1000"));
+            node.getItemHolder().getRefresher().stop();
 
             final CountDownLatch blocker = new CountDownLatch(1);
             final ExecutorService executorService = node.getItemHolder().getExecutor();
@@ -115,8 +115,12 @@ public final class ExtendedConcurrencyTest extends RuntimeFixture {
             final long start = System.nanoTime();
 
             try {
-                IntStream.rangeClosed(2, 1001).forEach(version -> node.getItemHolder().getApplier().apply(new ChangeEvent(new EntityKey("deep_items", null, item.getId()), version, WriteKind.UPDATE, List.of(increment(1L)))));
-                assertEquals(0L, node.getItemHolder().getWriter().getVersion(item.getId()));
+                final long version = node.getItemRepository().apply(write(item.getId(), WriteKind.UPDATE, 0L, increment(1000L))).getVersion();
+                final ChangeEvent changeEvent = new ChangeEvent(new EntityKey("deep_items", null, item.getId()), version, WriteKind.UPDATE, List.of());
+                IntStream.range(0, 1000).forEach(_ -> node.getItemHolder().getMailbox().accept(changeEvent));
+
+                await(() -> node.getItemHolder().getWriter().getVersion(item.getId()) == version);
+                assertEquals(1000L, node.getItemHolder().get(item.getId()).orElseThrow().getCounter());
             } finally {
                 blocker.countDown();
             }
@@ -124,13 +128,11 @@ public final class ExtendedConcurrencyTest extends RuntimeFixture {
             firstFuture.get(10, TimeUnit.SECONDS);
             executorService.submit(() -> {}).get(30, TimeUnit.SECONDS);
             System.out.println("AUDIT|gap_storm|events=1000|drain_ms=%s".formatted((System.nanoTime() - start) / 1_000_000.0));
-            assertEquals(1001L, node.getItemHolder().getWriter().getVersion(item.getId()));
-            assertEquals(1000L, node.getItemHolder().get(item.getId()).orElseThrow().getCounter());
         }
     }
 
     @Test
-    void updatePausedBeforeRedisDoesNotSucceedAfterRemoteDelete() throws Exception {
+    void updatePausedBeforePostgresDoesNotSucceedAfterRemoteDelete() throws Exception {
         try (final Node firstNode = new Node(AllBean.class, Duration.ofSeconds(30));
              final Node secondNode = new Node(AllBean.class, Duration.ofSeconds(30));
              final ExecutorService executorService = Executors.newSingleThreadExecutor()) {
@@ -171,13 +173,12 @@ public final class ExtendedConcurrencyTest extends RuntimeFixture {
             try {
                 assertTrue(entered.await(5, TimeUnit.SECONDS));
                 firstNode.getItemHolder().delete(item);
-                firstNode.flush();
-                await(() -> !secondNode.getItemHolder().holds(item.getId()));
             } finally {
                 resume.countDown();
             }
 
             final boolean conflict = future.get(10, TimeUnit.SECONDS);
+            await(() -> !secondNode.getItemHolder().holds(item.getId()));
 
             secondNode.flush();
             assertAll(

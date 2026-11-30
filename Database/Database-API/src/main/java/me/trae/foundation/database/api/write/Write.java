@@ -9,7 +9,7 @@ import java.util.List;
 
 @AllArgsConstructor
 @Getter
-public final class Write {
+public class Write {
 
     private final EntityKey key;
     private final WriteKind kind;

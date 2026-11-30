@@ -4,13 +4,18 @@ import lombok.Getter;
 import me.trae.foundation.database.api.declaration.DeclarationLoader;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.entity.EntityInstantiator;
+import me.trae.foundation.database.api.exception.QueryException;
 import me.trae.foundation.database.api.exception.SchemaException;
 import me.trae.foundation.database.api.property.Property;
 import me.trae.foundation.database.api.property.PropertyRegistry;
 import me.trae.foundation.database.api.query.Query;
 import me.trae.foundation.database.api.repository.Repository;
+import me.trae.foundation.database.api.storage.VersionedEntity;
+import me.trae.foundation.database.api.write.BatchReceipt;
 import me.trae.foundation.database.api.write.Write;
+import me.trae.foundation.database.api.write.WriteKind;
 import me.trae.foundation.database.api.write.WriteResult;
+import me.trae.foundation.database.api.write.change.ChangeType;
 import me.trae.foundation.database.postgres.driver.PostgresDriver;
 import me.trae.foundation.database.postgres.field.PostgresFields;
 import me.trae.foundation.database.postgres.index.PostgresIndexType;
@@ -18,22 +23,32 @@ import me.trae.foundation.database.postgres.query.PostgresQuery;
 import me.trae.foundation.database.postgres.row.PostgresRow;
 import me.trae.foundation.database.postgres.schema.SchemaDefinition;
 import me.trae.foundation.database.postgres.write.CounterFolder;
+import me.trae.foundation.database.postgres.write.PostgresCommitReceipt;
 import me.trae.foundation.database.postgres.write.PostgresWrite;
+import me.trae.foundation.database.postgres.write.WriteBatch;
 import me.trae.foundation.database.postgres.write.WriteColumns;
 import me.trae.foundation.database.tenant.Tenant;
 import me.trae.foundation.database.tenant.TenantScope;
+import org.jooq.Condition;
+import org.jooq.Record;
+import org.jooq.ResultQuery;
 import org.jooq.SelectQuery;
 import org.jooq.Table;
 import org.jooq.impl.DSL;
 
+import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Gatherers;
 
 @Getter
 public abstract class PostgresRepository<EntityType extends Entity> implements Repository<EntityType> {
+
+    private static final int SNAPSHOT_SIZE = 512;
 
     private final CounterFolder counterFolder = new CounterFolder();
 
@@ -67,7 +82,10 @@ public abstract class PostgresRepository<EntityType extends Entity> implements R
     }
 
     public List<String> getStatements() {
-        return SchemaDefinition.statements(this.table, this.tenantScope.getTenant().isPresent(), this.properties, this.getIndexes());
+        final List<String> statementList = SchemaDefinition.statements(this.table, this.tenantScope.getTenant().isPresent(), this.properties, this.getIndexes());
+        statementList.add(PostgresCommitReceipt.statement());
+
+        return statementList;
     }
 
     @Override
@@ -91,18 +109,43 @@ public abstract class PostgresRepository<EntityType extends Entity> implements R
 
     @Override
     public void apply(final List<Write> writes) {
-        PostgresWrite.applyAll(this.driver.getDslContext(), this.table(), this.columns, writes);
+        this.apply(writes, BatchReceipt.forWrites(writes));
+    }
+
+    public void apply(final List<Write> writes, final UUID receiptId) {
+        PostgresWrite.applyAll(this.driver.getDslContext(), this.table(), this.columns, writes, receiptId);
+    }
+
+    @Override
+    public void applyCounterUpdates(final List<Write> writeList) {
+        if (writeList.stream().anyMatch(write -> write.getKind() != WriteKind.UPDATE
+                || write.getExpectedVersion() != 0L
+                || write.getChanges().isEmpty()
+                || write.getChanges().stream().anyMatch(change -> change.getType() != ChangeType.INCREMENT))) {
+            throw new QueryException("Counter batches can only update existing rows with increments");
+        }
+
+        this.driver.getDslContext().transaction(configuration -> WriteBatch.applyCounterUpdates(DSL.using(configuration), this.table(), this.columns, writeList));
     }
 
     @Override
     public Optional<EntityType> findById(final UUID id) {
-        return Optional.ofNullable(this.driver.getDslContext()
-                        .select(this.row.getFields())
-                        .from(this.table())
-                        .where(PostgresQuery.conditions(Query.all(), this.tenant(), this.columns))
-                        .and(PostgresFields.ID.eq(id))
-                        .fetchOne())
-                .map(this.row::map);
+        final Record record = this.driver.getDslContext().select(this.row.getFields()).from(this.table()).where(PostgresQuery.conditions(Query.all(), this.tenant(), this.columns)).and(PostgresFields.ID.eq(id)).fetchOne();
+
+        return Optional.ofNullable(record).map(this.row::map);
+    }
+
+    public Optional<VersionedEntity<EntityType>> snapshot(final UUID id) {
+        return Optional.ofNullable(this.snapshotQuery(PostgresFields.ID.eq(id)).fetchOne()).map(this::snapshot);
+    }
+
+    public Map<UUID, VersionedEntity<EntityType>> snapshots(final Collection<UUID> ids) {
+        final LinkedHashMap<UUID, VersionedEntity<EntityType>> snapshotMap = LinkedHashMap.newLinkedHashMap(ids.size());
+
+        ids.stream().gather(Gatherers.windowFixed(SNAPSHOT_SIZE)).forEach(idList -> this.snapshotQuery(PostgresFields.ID.in(idList))
+                .forEach(record -> snapshotMap.put(record.get(PostgresFields.ID), this.snapshot(record))));
+
+        return snapshotMap;
     }
 
     @Override
@@ -127,15 +170,19 @@ public abstract class PostgresRepository<EntityType extends Entity> implements R
 
     @Override
     public long count(final Query query) {
-        return this.driver.getDslContext()
-                .selectCount()
-                .from(this.table())
-                .where(PostgresQuery.conditions(query, this.tenant(), this.columns))
-                .fetchOne(0, long.class);
+        return this.driver.getDslContext().selectCount().from(this.table()).where(PostgresQuery.conditions(query, this.tenant(), this.columns)).fetchOne(0, long.class);
     }
 
     private String tenant() {
         return this.tenantScope.getTenant().map(Tenant::getName).orElse(null);
+    }
+
+    private ResultQuery<Record> snapshotQuery(final Condition condition) {
+        return this.driver.getDslContext().select(this.row.getFields()).select(PostgresFields.VERSION).from(this.table()).where(PostgresQuery.conditions(Query.all(), this.tenant(), this.columns)).and(condition);
+    }
+
+    private VersionedEntity<EntityType> snapshot(final Record record) {
+        return new VersionedEntity<>(this.row.map(record), record.get(PostgresFields.VERSION));
     }
 
     private Table<?> table() {

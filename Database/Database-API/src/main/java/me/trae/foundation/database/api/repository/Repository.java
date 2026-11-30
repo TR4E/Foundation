@@ -21,6 +21,10 @@ public interface Repository<EntityType extends Entity> {
         writes.forEach(this::apply);
     }
 
+    default void applyCounterUpdates(final List<Write> writeList) {
+        throw new UnsupportedOperationException("This repository does not support buffered counter batches");
+    }
+
     default boolean claim(final String tenant) {
         return true;
     }

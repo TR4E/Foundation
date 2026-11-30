@@ -59,14 +59,15 @@ public final class LocalStorage<Key, Value> implements Storage<Key, Value> {
 
     @Override
     public void put(final Key key, final Value value) {
+        if (!this.stamped()) {
+            this.valueMap.put(key, value);
+            return;
+        }
+
         synchronized (this.stripe(key)) {
             this.valueMap.put(key, value);
 
             this.stamp(key);
-        }
-
-        if (!this.stamped()) {
-            return;
         }
 
         this.bound();
@@ -74,6 +75,11 @@ public final class LocalStorage<Key, Value> implements Storage<Key, Value> {
 
     @Override
     public void remove(final Key key) {
+        if (!this.stamped()) {
+            this.valueMap.remove(key);
+            return;
+        }
+
         synchronized (this.stripe(key)) {
             this.valueMap.remove(key);
 
@@ -83,6 +89,10 @@ public final class LocalStorage<Key, Value> implements Storage<Key, Value> {
 
     @Override
     public boolean remove(final Key key, final Value value) {
+        if (!this.stamped()) {
+            return this.valueMap.remove(key, value);
+        }
+
         synchronized (this.stripe(key)) {
             if (!this.valueMap.remove(key, value)) {
                 return false;

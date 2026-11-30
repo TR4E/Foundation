@@ -99,7 +99,7 @@ public final class CoreIsolationTest {
         final HolderContextFactory holderContextFactory = assertInstanceOf(HolderContextFactory.class, this.factory());
 
         assertEquals(Set.of(Tier.LOCAL, Tier.POSTGRES), holderContextFactory.create(accountRepository, Set.of(Tier.LOCAL, Tier.POSTGRES)).getTiers());
-        assertEquals(Set.of(Tier.REDIS, Tier.POSTGRES), holderContextFactory.create(accountRepository, Set.of(Tier.REDIS, Tier.POSTGRES)).getTiers());
+        assertEquals(Set.of(Tier.POSTGRES), holderContextFactory.create(accountRepository, Set.of(Tier.REDIS, Tier.POSTGRES)).getTiers());
     }
 
     @Test

@@ -9,6 +9,8 @@ import me.trae.foundation.database.api.exception.SchemaException;
 import me.trae.foundation.database.api.exception.VersionConflictException;
 import me.trae.foundation.database.api.key.EntityKey;
 import me.trae.foundation.database.api.property.Property;
+import me.trae.foundation.database.api.storage.VersionedEntity;
+import me.trae.foundation.database.api.write.DeleteWrite;
 import me.trae.foundation.database.api.write.Write;
 import me.trae.foundation.database.api.write.WriteGate;
 import me.trae.foundation.database.api.write.WriteKind;
@@ -18,8 +20,8 @@ import me.trae.foundation.database.api.write.change.ChangeType;
 import me.trae.foundation.database.api.write.change.Decrement;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReferenceArray;
@@ -37,6 +39,7 @@ public final class EntityWriter<EntityType extends Entity> {
 
     private static final long DELETED = -1L;
     private static final long GUARDED_LIMIT = 1L << 53;
+
     private static final int LOCKS = 256;
 
     private final AtomicReferenceArray<ReentrantReadWriteLock> lockList = new AtomicReferenceArray<>(LOCKS);
@@ -60,10 +63,7 @@ public final class EntityWriter<EntityType extends Entity> {
         lock.lock();
 
         try {
-            final List<Change> changes = this.properties.stream()
-                    .filter(Property::isPersistent)
-                    .map(property -> change(property, entity))
-                    .collect(Collectors.toCollection(ArrayList::new));
+            final List<Change> changes = this.changes(entity);
 
             final WriteResult result = this.apply(entity, WriteKind.SAVE, changes);
 
@@ -80,6 +80,10 @@ public final class EntityWriter<EntityType extends Entity> {
     }
 
     public <Value> void set(final EntityType entity, final Property<EntityType, Value> property, final Value value) {
+        this.set(entity, property, value, false);
+    }
+
+    public <Value> void set(final EntityType entity, final Property<EntityType, Value> property, final Value value, final boolean postgresFirst) {
         final Lock lock = this.lock(entity.getId()).writeLock();
 
         lock.lock();
@@ -91,7 +95,16 @@ public final class EntityWriter<EntityType extends Entity> {
                 this.gap(entity.getId(), result.getVersion());
 
                 if (this.accept(entity.getId(), result.getVersion())) {
-                    this.assign(entity, property, value);
+                    try {
+                        this.assign(entity, property, value);
+                    } catch (final RuntimeException exception) {
+                        if (!postgresFirst) {
+                            throw exception;
+                        }
+
+                        LOGGER.error("Could not apply the committed property {} to {}", property.getColumn(), entity.getId(), exception);
+                        this.refetch.accept(entity.getId());
+                    }
                 }
             }
         } finally {
@@ -172,19 +185,19 @@ public final class EntityWriter<EntityType extends Entity> {
 
         lock.lock();
 
-        this.gate.enter();
-
         try {
-            final Write write = new Write(this.key(entity.getId()), WriteKind.DELETE, Collections.emptyList(), Math.max(this.getVersion(entity.getId()), 0L));
+            this.gate.enter();
+            try {
+                final EntityKey key = this.key(entity.getId());
+                final String token = UUID.randomUUID().toString();
+                this.authority.apply(new DeleteWrite(key, Math.max(this.getVersion(entity.getId()), 0L), token));
+                this.persistence.accept(new DeleteWrite(key, 0L, token));
 
-            this.authority.apply(write);
-
-            this.persistence.accept(new Write(write.getKey(), WriteKind.DELETE, Collections.emptyList(), 0L));
-
-            this.markDeleted(entity.getId());
+                this.markDeleted(entity.getId());
+            } finally {
+                this.gate.exit();
+            }
         } finally {
-            this.gate.exit();
-
             lock.unlock();
         }
     }
@@ -207,8 +220,16 @@ public final class EntityWriter<EntityType extends Entity> {
         this.versionMap.computeIfPresent(id, (_, version) -> version == DELETED ? DELETED : null);
     }
 
+    public void untrack(final UUID id) {
+        this.versionMap.remove(id);
+    }
+
     public void markDeleted(final UUID id) {
         this.versionMap.put(id, DELETED);
+    }
+
+    public boolean isDeleted(final UUID id) {
+        return this.getVersion(id) == DELETED;
     }
 
     private void copy(final EntityType entity) {
@@ -277,6 +298,19 @@ public final class EntityWriter<EntityType extends Entity> {
         return true;
     }
 
+    public boolean matches(final EntityType entity, final VersionedEntity<EntityType> snapshot) {
+        return this.getVersion(entity.getId()) == snapshot.getVersion() && this.properties.stream().filter(Property::isPersistent).allMatch(property -> same(property, entity, snapshot.getEntity()));
+    }
+
+    public void refresh(final EntityType entity, final VersionedEntity<EntityType> snapshot) {
+        this.properties.stream()
+                .filter(Property::isPersistent)
+                .filter(property -> !same(property, entity, snapshot.getEntity()))
+                .forEach(property -> copy(property, snapshot.getEntity(), entity));
+
+        this.setVersion(entity.getId(), snapshot.getVersion());
+    }
+
     public ReentrantReadWriteLock lock(final UUID id) {
         final int index = Math.floorMod(id.hashCode(), LOCKS);
 
@@ -293,6 +327,20 @@ public final class EntityWriter<EntityType extends Entity> {
 
     public Object state(final UUID id) {
         return this.lock(id);
+    }
+
+    private List<Change> changes(final EntityType entity) {
+        final List<Change> changes = new ArrayList<>(this.properties.size());
+
+        for (final Property<?, ?> property : this.properties) {
+            if (!property.isPersistent()) {
+                continue;
+            }
+
+            changes.add(change(property, entity));
+        }
+
+        return changes;
     }
 
     private boolean recreate(final UUID id, final long version) {
@@ -371,7 +419,8 @@ public final class EntityWriter<EntityType extends Entity> {
                 throw new VersionConflictException("%s no longer exists".formatted(entity.getId()));
             }
 
-            final List<Change> durable = this.durable(persisted);
+            final List<Change> durable = kind == WriteKind.SAVE && persisted.size() == this.properties.size()
+                    ? persisted : this.durable(persisted);
 
             if (!durable.isEmpty()) {
                 this.persistence.accept(new Write(write.getKey(), kind, durable, 0L));
@@ -386,9 +435,7 @@ public final class EntityWriter<EntityType extends Entity> {
     private List<Change> durable(final List<Change> changes) {
         for (final Change change : changes) {
             if (!this.persistent(change.getColumn())) {
-                return changes.stream()
-                        .filter(entry -> this.persistent(entry.getColumn()))
-                        .collect(Collectors.toCollection(ArrayList::new));
+                return changes.stream().filter(entry -> this.persistent(entry.getColumn())).collect(Collectors.toCollection(ArrayList::new));
             }
         }
 
@@ -421,6 +468,10 @@ public final class EntityWriter<EntityType extends Entity> {
 
     private static <Owner, Value> void copy(final Property<Owner, Value> property, final Object source, final Object target) {
         property.set(property.getEntityType().cast(target), property.get(property.getEntityType().cast(source)));
+    }
+
+    private static <Owner> boolean same(final Property<Owner, ?> property, final Object first, final Object second) {
+        return Objects.deepEquals(property.get(property.getEntityType().cast(first)), property.get(property.getEntityType().cast(second)));
     }
 
     private static <Owner, Value> Change change(final Property<Owner, Value> property, final Object entity) {

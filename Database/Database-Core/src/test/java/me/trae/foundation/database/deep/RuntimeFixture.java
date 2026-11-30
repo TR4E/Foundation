@@ -48,10 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public abstract class RuntimeFixture {
 
     @Container
-    protected static final GenericContainer<?> POSTGRES = new GenericContainer<>(DockerImageName.parse("postgres:17-alpine"))
-            .withEnv(Map.of("POSTGRES_DB", "deep", "POSTGRES_USER", "deep", "POSTGRES_PASSWORD", "deep"))
-            .withExposedPorts(5432)
-            .waitingFor(Wait.forLogMessage(".*database system is ready to accept connections.*\\n", 2));
+    protected static final GenericContainer<?> POSTGRES = new GenericContainer<>(DockerImageName.parse("postgres:17-alpine")).withEnv(Map.of("POSTGRES_DB", "deep", "POSTGRES_USER", "deep", "POSTGRES_PASSWORD", "deep")).withExposedPorts(5432).waitingFor(Wait.forLogMessage(".*database system is ready to accept connections.*\\n", 2));
 
     @Container
     protected static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7-alpine")).withExposedPorts(6379);
@@ -87,7 +84,7 @@ public abstract class RuntimeFixture {
     }
 
     protected static String path(final UUID id) {
-        return "deep_items:%s".formatted(id);
+        return "deep_items:committed:%s".formatted(id);
     }
 
     protected static String channel(final UUID id) {
@@ -153,6 +150,13 @@ public abstract class RuntimeFixture {
         }
     }
 
+    public static final class RedisReadBean extends ItemHolder {
+
+        public RedisReadBean(final ItemRepository itemRepository, final HolderContextFactory holderContextFactory) {
+            super(itemRepository, holderContextFactory, Set.of(Tier.REDIS));
+        }
+    }
+
     public static final class AllBean extends ItemHolder {
 
         public AllBean(final ItemRepository itemRepository, final HolderContextFactory holderContextFactory) {
@@ -181,7 +185,7 @@ public abstract class RuntimeFixture {
 
         private final ItemHolder itemHolder;
 
-        public Node(final Class<? extends ItemHolder> holderType, final Duration ttl) {
+        public Node(final Class<? extends ItemHolder> holderType, final Duration ttl, final boolean postgresFirst) {
             this.postgresDriver = new PostgresDriver(new PostgresSettings(POSTGRES.getHost(), POSTGRES.getMappedPort(5432), "deep", "deep", "deep", 8));
             this.redisDriver = new RedisDriver(new RedisSettings(REDIS.getHost(), REDIS.getMappedPort(6379), null, 0, Duration.ofSeconds(3)));
 
@@ -197,13 +201,17 @@ public abstract class RuntimeFixture {
                     0, 0
             );
 
-            this.coreDatabase = new CoreDatabase(databaseSettings, this.postgresDriver, this.redisDriver);
+            this.coreDatabase = new CoreDatabase(postgresFirst ? databaseSettings.withPostgresFirst() : databaseSettings, this.postgresDriver, this.redisDriver);
             this.itemRepository = new ItemRepository(this.postgresDriver, this.coreDatabase.getTenantScope());
             this.coreInjector.provide(ItemRepository.class, this.itemRepository);
             this.coreInjector.provide(HolderContextFactory.class, this.coreDatabase.getContextFactory());
             this.coreInjector.initialize(this.testApplication, List.of(holderType));
             this.itemHolder = this.coreInjector.get(holderType);
             this.coreDatabase.start();
+        }
+
+        public Node(final Class<? extends ItemHolder> holderType, final Duration ttl) {
+            this(holderType, ttl, false);
         }
 
         public Item seed() {

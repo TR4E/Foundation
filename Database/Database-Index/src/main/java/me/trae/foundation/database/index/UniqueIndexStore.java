@@ -12,24 +12,23 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 @AllArgsConstructor
 public final class UniqueIndexStore {
 
-    private final ConcurrentHashMap<UUID, Object> keyMap = new ConcurrentHashMap<>();
     private final IndexStripes stripes = new IndexStripes();
 
     @Getter
     private final UniqueIndex<?, ?> index;
 
-    private final List<Storage<Object, UUID>> storages;
+    private final List<Storage<Object, UUID>> storageList;
 
     public UUID lookup(final Object key) {
-        for (final Storage<Object, UUID> storage : this.storages) {
+        for (final Storage<Object, UUID> storage : this.storageList) {
             final UUID id = storage.get(key).orElse(null);
 
             if (id != null) {
@@ -41,65 +40,59 @@ public final class UniqueIndexStore {
     }
 
     public void index(final Entity entity) {
-        synchronized (this.stripes.of(entity.getId())) {
+        final UUID id = entity.getId();
+        final Map<UUID, Object> keyMap = this.stripes.keys(id);
+
+        synchronized (keyMap) {
             final Object key = extract(this.index, entity);
 
             if (key == null) {
-                this.unindex(entity.getId());
+                this.remove(keyMap, id);
                 return;
             }
 
-            final Object previous = this.keyMap.put(entity.getId(), key);
+            final Object previous = keyMap.put(id, key);
 
             if (key.equals(previous)) {
                 return;
             }
 
             if (previous != null) {
-                this.discard(previous, entity.getId());
+                this.discard(previous, id);
             }
 
-            for (int index = 0; index < this.storages.size(); index++) {
-                this.storages.get(index).put(key, entity.getId());
+            for (final Storage<Object, UUID> storage : this.storageList) {
+                storage.put(key, id);
             }
         }
     }
 
     public void indexAll(final Collection<? extends Entity> entities) {
-        final LinkedHashMap<Object, UUID> entries = new LinkedHashMap<>();
-
-        entities.forEach(entity -> this.collect(entries, entity));
-
-        if (entries.isEmpty()) {
+        final long mask = entities.stream()
+                .mapToLong(entity -> IndexStripes.bit(entity.getId()))
+                .reduce(0L, (first, second) -> first | second);
+        if (mask == 0L) {
             return;
         }
 
-        this.storages.forEach(storage -> storage.putAll(entries));
+        this.stripes.with(mask, () -> this.indexLocked(entities));
     }
 
     public void unindex(final UUID id) {
-        synchronized (this.stripes.of(id)) {
-            final Object key = this.keyMap.remove(id);
-
-            if (key == null) {
-                return;
-            }
-
-            this.discard(key, id);
+        final Map<UUID, Object> keyMap = this.stripes.keys(id);
+        synchronized (keyMap) {
+            this.remove(keyMap, id);
         }
     }
 
     public void refreshAll(final Collection<? extends Entity> entities) {
-        final List<Object> keys = entities.stream()
-                .map(entity -> extract(this.index, entity))
-                .filter(Objects::nonNull)
-                .collect(Collectors.toCollection(ArrayList::new));
+        final List<Object> keys = entities.stream().map(entity -> extract(this.index, entity)).filter(Objects::nonNull).collect(Collectors.toCollection(ArrayList::new));
 
         if (keys.isEmpty()) {
             return;
         }
 
-        this.storages.forEach(storage -> storage.refreshAll(keys));
+        this.storageList.forEach(storage -> storage.refreshAll(keys));
     }
 
     public void refresh(final Entity entity) {
@@ -109,34 +102,48 @@ public final class UniqueIndexStore {
             return;
         }
 
-        this.storages.forEach(storage -> storage.refresh(key));
+        this.storageList.forEach(storage -> storage.refresh(key));
     }
 
     private void discard(final Object key, final UUID id) {
-        for (int index = 0; index < this.storages.size(); index++) {
-            this.storages.get(index).remove(key, id);
+        for (final Storage<Object, UUID> storage : this.storageList) {
+            storage.remove(key, id);
         }
     }
 
-    private void collect(final LinkedHashMap<Object, UUID> entries, final Entity entity) {
-        synchronized (this.stripes.of(entity.getId())) {
-            final Object key = extract(this.index, entity);
+    private void remove(final Map<UUID, Object> keyMap, final UUID id) {
+        final Object key = keyMap.remove(id);
+        if (key != null) {
+            this.discard(key, id);
+        }
+    }
 
-            if (key == null) {
-                return;
-            }
+    private void indexLocked(final Collection<? extends Entity> entities) {
+        final Map<Object, UUID> entries = new LinkedHashMap<>();
+        entities.forEach(entity -> this.collect(entries, entity));
 
-            final Object previous = this.keyMap.put(entity.getId(), key);
+        if (!entries.isEmpty()) {
+            this.storageList.forEach(storage -> storage.putAll(entries));
+        }
+    }
 
-            if (key.equals(previous)) {
-                return;
-            }
+    private void collect(final Map<Object, UUID> entries, final Entity entity) {
+        final UUID id = entity.getId();
+        final Object key = extract(this.index, entity);
+        final Map<UUID, Object> keyMap = this.stripes.keys(id);
+        final Object previous = key == null ? keyMap.remove(id) : keyMap.put(id, key);
 
-            if (previous != null) {
-                this.discard(previous, entity.getId());
-            }
+        if (Objects.equals(key, previous)) {
+            return;
+        }
 
-            entries.put(key, entity.getId());
+        if (previous != null) {
+            entries.remove(previous, id);
+            this.discard(previous, id);
+        }
+
+        if (key != null) {
+            entries.put(key, id);
         }
     }
 

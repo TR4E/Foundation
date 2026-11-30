@@ -49,6 +49,63 @@ public final class HolderContext<EntityType extends Entity> {
     private final Function<Collection<UUID>, Map<UUID, Long>> versions;
     private final Function<UUID, Optional<VersionedEntity<EntityType>>> snapshot;
     private final Function<Collection<UUID>, Map<UUID, VersionedEntity<EntityType>>> snapshots;
+    private final BiFunction<UUID, Long, Optional<VersionedEntity<EntityType>>> recovery;
     private final Consumer<List<EntityType>> refresher;
     private final Duration refreshInterval;
+    private final Consumer<UUID> replication;
+
+    public HolderContext(final Set<Tier> tiers, final String table, final String tenant, final Repository<EntityType> repository, final LinkedHashMap<Tier, Storage<UUID, EntityType>> storageMap, final EntityLookup<EntityType> lookup, final IndexStores indexStores, final Function<Write, WriteResult> authority, final Consumer<Write> persistence, final WriteGate gate, final BiConsumer<Collection<UUID>, Consumer<ChangeEvent>> subscriber, final Consumer<UUID> unsubscriber, final BiFunction<Property<?, ?>, String, Object> decoder, final ToLongFunction<UUID> version, final Function<Collection<UUID>, Map<UUID, Long>> versions, final Function<UUID, Optional<VersionedEntity<EntityType>>> snapshot, final Function<Collection<UUID>, Map<UUID, VersionedEntity<EntityType>>> snapshots, final BiFunction<UUID, Long, Optional<VersionedEntity<EntityType>>> recovery, final Consumer<List<EntityType>> refresher, final Duration refreshInterval) {
+        this(
+                tiers,
+                table,
+                tenant,
+                repository,
+                storageMap,
+                lookup,
+                indexStores,
+                authority,
+                persistence,
+                gate,
+                subscriber,
+                unsubscriber,
+                decoder,
+                version,
+                versions,
+                snapshot,
+                snapshots,
+                recovery,
+                refresher,
+                refreshInterval,
+                null
+        );
+    }
+
+    public HolderContext(final Set<Tier> tiers, final String table, final String tenant, final Repository<EntityType> repository, final LinkedHashMap<Tier, Storage<UUID, EntityType>> storageMap, final EntityLookup<EntityType> lookup, final IndexStores indexStores, final Function<Write, WriteResult> authority, final Consumer<Write> persistence, final WriteGate gate, final BiConsumer<Collection<UUID>, Consumer<ChangeEvent>> subscriber, final Consumer<UUID> unsubscriber, final BiFunction<Property<?, ?>, String, Object> decoder, final ToLongFunction<UUID> version, final Function<Collection<UUID>, Map<UUID, Long>> versions, final Function<UUID, Optional<VersionedEntity<EntityType>>> snapshot, final Function<Collection<UUID>, Map<UUID, VersionedEntity<EntityType>>> snapshots, final Consumer<List<EntityType>> refresher, final Duration refreshInterval) {
+        this(
+                tiers,
+                table,
+                tenant,
+                repository,
+                storageMap,
+                lookup,
+                indexStores,
+                authority,
+                persistence,
+                gate,
+                subscriber,
+                unsubscriber,
+                decoder,
+                version,
+                versions,
+                snapshot,
+                snapshots,
+                (_, _) -> Optional.empty(),
+                refresher,
+                refreshInterval
+        );
+    }
+
+    public boolean isPostgresFirst() {
+        return this.replication != null;
+    }
 }

@@ -44,7 +44,7 @@ With a shared marker, the claim owner runs the repository lookup and publishes t
 
 ## Backfill and retention
 
-Holder hold and reload can read a VersionedEntity snapshot directly from Redis. On a snapshot miss they use the tiered lookup fallback.
+Holder hold and reload can read a VersionedEntity snapshot directly from Redis. Hold uses tiered lookup on a snapshot miss. A reload uses the holder recovery callback when Redis is enabled.
 
 Successful repository ID reads backfill storage for requested cache tiers. Redis can be repopulated from a PostgreSQL result. Local is updated only when the ID is already held. Redis hits and decoded marker results return without the repository backfill step.
 

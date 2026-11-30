@@ -20,7 +20,15 @@ public final class EntityRegistry {
     private final ConcurrentHashMap<Class<?>, EntityHolder<?, ?>> holderMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Repository<?>> tableMap = new ConcurrentHashMap<>();
 
-    public void register(final Repository<?> repository, final EntityHolder<?, ?> holder) {
+    public synchronized void register(final Repository<?> repository, final EntityHolder<?, ?> holder) {
+        final Repository<?> registered = this.tableMap.get(repository.getTable());
+        if (registered != null) {
+            final EntityHolder<?, ?> registeredHolder = this.holderMap.get(registered.getEntityType());
+            if (holder.hasBufferedCounters() || registeredHolder.hasBufferedCounters()) {
+                throw new SchemaException("Buffered counters on %s require a dedicated holder and table".formatted(repository.getTable()));
+            }
+        }
+
         this.repositoryMap.put(repository.getEntityType(), repository);
 
         this.holderMap.put(repository.getEntityType(), holder);

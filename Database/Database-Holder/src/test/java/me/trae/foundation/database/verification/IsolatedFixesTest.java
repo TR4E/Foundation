@@ -31,9 +31,11 @@ import me.trae.foundation.database.lookup.EntityLookup;
 import me.trae.foundation.database.lookup.LoadGuard;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -66,7 +68,7 @@ public final class IsolatedFixesTest {
         final Probe probe = new Probe(UUID.randomUUID());
         final CountDownLatch loading = new CountDownLatch(1), release = new CountDownLatch(1);
 
-        when(sharedMarker.claim(any(), any())).thenReturn(true);
+        when(sharedMarker.claimLease(any(), any())).thenReturn(_ -> {});
         when(repository.findById(probe.getId())).thenAnswer(_ -> {
             loading.countDown();
             assertTrue(release.await(5L, TimeUnit.SECONDS));
@@ -82,7 +84,7 @@ public final class IsolatedFixesTest {
             try {
                 assertTrue(loading.await(5L, TimeUnit.SECONDS));
                 assertTrue(entityLookup.find(probe.getId(), Set.of(Tier.LOCAL)).isEmpty());
-                verify(sharedMarker).claim(any(), any());
+                verify(sharedMarker).claimLease(any(), any());
                 verifyNoMoreInteractions(sharedMarker);
             } finally {
                 release.countDown();
@@ -111,12 +113,12 @@ public final class IsolatedFixesTest {
 
         final EntityLookup<Probe> entityLookup = this.lookup(repository, new LocalMarker());
 
-        try (final var executorService = Executors.newFixedThreadPool(2)) {
-            final var firstFuture = executorService.submit(() -> entityLookup.find(probe.getId(), Set.of(Tier.LOCAL, Tier.POSTGRES)));
+        try (final ExecutorService executorService = Executors.newFixedThreadPool(2)) {
+            final Future<Optional<Probe>> firstFuture = executorService.submit(() -> entityLookup.find(probe.getId(), Set.of(Tier.LOCAL, Tier.POSTGRES)));
 
             assertTrue(entered.await(5, TimeUnit.SECONDS));
 
-            final var secondFuture = executorService.submit(() -> {
+            final Future<Optional<Probe>> secondFuture = executorService.submit(() -> {
                 readerThread.set(Thread.currentThread());
 
                 return entityLookup.find(probe.getId(), Set.of(Tier.LOCAL, Tier.POSTGRES));
@@ -141,12 +143,7 @@ public final class IsolatedFixesTest {
 
     @Test
     void changeEventCarriesWriteKind() {
-        final ChangeEvent changeEvent = new ChangeEvent(
-                new EntityKey("probe", null, UUID.randomUUID()),
-                4L,
-                WriteKind.DELETE,
-                List.of()
-        );
+        final ChangeEvent changeEvent = new ChangeEvent(new EntityKey("probe", null, UUID.randomUUID()), 4L, WriteKind.DELETE, List.of());
 
         assertEquals(WriteKind.DELETE, changeEvent.getKind());
         assertEquals(4L, changeEvent.getVersion());
@@ -168,7 +165,7 @@ public final class IsolatedFixesTest {
         uniqueIndexStore.unindex(probe.getId());
 
         assertNull(uniqueIndexStore.lookup("indexed"));
-        assertTrue(this.map(uniqueIndexStore, "keyMap").isEmpty());
+        assertTrue(DatabaseFixture.reverseMapsEmpty(uniqueIndexStore));
     }
 
     @Test
@@ -182,7 +179,7 @@ public final class IsolatedFixesTest {
         groupedIndexStore.unindex(probe.getId());
 
         assertTrue(groupedIndexStore.lookup("group").isEmpty());
-        assertTrue(this.map(groupedIndexStore, "keyMap").isEmpty());
+        assertTrue(DatabaseFixture.reverseMapsEmpty(groupedIndexStore));
         assertTrue(this.map(groupedIndexStore, "idMap").isEmpty());
     }
 
@@ -214,11 +211,7 @@ public final class IsolatedFixesTest {
                 new LinkedHashMap<>(),
                 repository,
                 new InFlight<>(),
-                new LoadGuard<>(
-                        new Stampede(sharedMarker, Duration.ofSeconds(5), Duration.ofSeconds(5)),
-                        new ProbeText(),
-                        UUID::toString
-                ),
+                new LoadGuard<>(new Stampede(sharedMarker, Duration.ofSeconds(5), Duration.ofSeconds(5)), new ProbeText(), UUID::toString),
                 new Backfill<>(new LinkedHashMap<>(), _ -> false)
         );
     }
@@ -227,13 +220,13 @@ public final class IsolatedFixesTest {
         return new Namespace<>("isolated", UUID.class, String::valueOf, new UuidText(), Duration.ZERO);
     }
 
-    private java.util.Map<?, ?> map(final Object object, final String name) {
+    private Map<?, ?> map(final Object object, final String name) {
         try {
-            final var field = object.getClass().getDeclaredField(name);
+            final Field field = object.getClass().getDeclaredField(name);
 
             field.setAccessible(true);
 
-            return (java.util.Map<?, ?>) field.get(object);
+            return (Map<?, ?>) field.get(object);
         } catch (final ReflectiveOperationException exception) {
             throw new AssertionError(exception);
         }

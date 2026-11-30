@@ -4,13 +4,27 @@ import com.zaxxer.hikari.HikariDataSource;
 import io.lettuce.core.RedisNoScriptException;
 import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.api.StatefulRedisConnection;
+import me.trae.foundation.database.api.storage.VersionedEntity;
+import me.trae.foundation.database.api.tier.Tier;
+import me.trae.foundation.database.api.write.BatchReceipt;
+import me.trae.foundation.database.api.write.Write;
 import me.trae.foundation.database.api.write.WriteKind;
 import me.trae.foundation.database.batch.BatchQueue;
 import me.trae.foundation.database.batch.BatchScheduler;
 import me.trae.foundation.database.postgres.driver.PostgresDriver;
 import me.trae.foundation.database.postgres.driver.PostgresSettings;
+import me.trae.foundation.database.postgres.write.PostgresCommitReceipt;
+import me.trae.foundation.database.postgres.write.PostgresWrite;
 import me.trae.foundation.database.redis.script.RedisScript;
+import me.trae.foundation.database.redis.storage.RedisEntityStorage;
+import org.jooq.DSLContext;
+import org.jooq.TransactionContext;
+import org.jooq.TransactionProvider;
+import org.jooq.exception.DataAccessException;
+import org.jooq.impl.DSL;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -25,8 +39,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -35,6 +52,149 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public final class ServiceFaultsTest extends RuntimeFixture {
+
+    @Test
+    void coreRetiresConfirmedBatchReceipts() {
+        try (final Node node = new Node(RedisBean.class, Duration.ofMinutes(5))) {
+            final DSLContext dslContext = node.getPostgresDriver().getDslContext();
+            final int receiptCount = dslContext.fetchCount(DSL.table(DSL.name("foundation_commit_receipt")));
+            final Item item = new Item(UUID.randomUUID());
+            item.setName("retired");
+
+            node.getItemHolder().save(item);
+            node.flush();
+
+            assertTrue(node.getItemRepository().findById(item.getId()).isPresent());
+            assertEquals(receiptCount, dslContext.fetchCount(DSL.table(DSL.name("foundation_commit_receipt"))));
+        }
+    }
+
+    @Test
+    void registryUsesTheReceiptForTheEntireScheduledBatch() {
+        try (final Node node = new Node(LocalBean.class, Duration.ofMinutes(5))) {
+            final Item item = node.seed();
+            final UUID receiptId = UUID.randomUUID();
+            final List<Write> writes = List.of(write(item.getId(), WriteKind.UPDATE, 0L, increment(1L)));
+
+            BatchReceipt.run(writes, receiptId, () -> node.getCoreDatabase().getRegistry().apply(writes));
+
+            assertTrue(PostgresCommitReceipt.contains(node.getPostgresDriver().getDslContext(), receiptId));
+            node.getItemRepository().apply(writes, receiptId);
+
+            assertEquals(1L, node.getItemRepository().findById(item.getId()).orElseThrow().getCounter());
+        }
+    }
+
+    @Test
+    void bulkRedisReadsUseCanonicalUuidPathsAndKeepResultsAligned() {
+        try (final Node node = new Node(RedisBean.class, Duration.ofMinutes(5))) {
+            final Item firstItem = new Item(UUID.fromString("00000000-0000-0001-0000-000000000002"));
+            firstItem.setName("First");
+            final Item secondItem = new Item(UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"));
+            secondItem.setName("Second");
+            node.getItemHolder().save(firstItem);
+            node.getItemHolder().save(secondItem);
+
+            final UUID missingId = UUID.randomUUID();
+            final List<UUID> idList = List.of(secondItem.getId(), missingId, firstItem.getId());
+            final RedisEntityStorage<Item> redisEntityStorage = (RedisEntityStorage<Item>) node.getItemHolder().getContext().getStorageMap().get(Tier.REDIS);
+            final Map<UUID, VersionedEntity<Item>> snapshotMap = redisEntityStorage.snapshots(idList);
+            final Map<UUID, Long> versionMap = redisEntityStorage.versions(idList);
+
+            assertEquals(List.of(secondItem.getId(), firstItem.getId()), List.copyOf(snapshotMap.keySet()));
+            assertEquals(List.of("Second", "First"), snapshotMap.values().stream().map(snapshot -> snapshot.getEntity().getName()).toList());
+            assertEquals(0L, versionMap.get(missingId));
+            snapshotMap.forEach((id, snapshot) -> assertEquals(snapshot.getVersion(), versionMap.get(id)));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void lostCommitReplyCanBeReconciledAndReplayedAfterReconnect(final boolean committed) {
+        try (final Node node = new Node(LocalBean.class, Duration.ofMinutes(5))) {
+            final Item item = node.seed();
+            final UUID receiptId = UUID.randomUUID();
+            final List<Write> writes = List.of(write(item.getId(), WriteKind.UPDATE, 0L, increment(1L)));
+            final DSLContext dslContext = node.getPostgresDriver().getDslContext();
+            final TransactionProvider transactionProvider = dslContext.configuration().transactionProvider();
+            final AtomicInteger attemptCount = new AtomicInteger();
+            final DSLContext interruptedContext = DSL.using(dslContext.configuration().derive(new TransactionProvider() {
+
+                @Override
+                public void begin(final TransactionContext transactionContext) {
+                    transactionProvider.begin(transactionContext);
+                }
+
+                @Override
+                public void commit(final TransactionContext transactionContext) {
+                    if (attemptCount.incrementAndGet() == 1) {
+                        if (committed) {
+                            transactionProvider.commit(transactionContext);
+                        }
+
+                        throw new DataAccessException("Commit reply lost");
+                    }
+
+                    transactionProvider.commit(transactionContext);
+                }
+
+                @Override
+                public void rollback(final TransactionContext transactionContext) {
+                    transactionProvider.rollback(transactionContext);
+                }
+            }));
+
+            PostgresWrite.applyAll(
+                    interruptedContext,
+                    DSL.table(DSL.name(node.getItemRepository().getTable())),
+                    node.getItemRepository().getColumns(),
+                    writes,
+                    receiptId
+            );
+
+            assertEquals(committed ? 1 : 2, attemptCount.get());
+
+            final PostgresDriver postgresDriver = new PostgresDriver(node.getPostgresDriver().getPostgresSettings());
+            postgresDriver.connect();
+
+            try {
+                assertTrue(PostgresCommitReceipt.contains(postgresDriver.getDslContext(), receiptId));
+
+                PostgresWrite.applyAll(
+                        postgresDriver.getDslContext(),
+                        DSL.table(DSL.name(node.getItemRepository().getTable())),
+                        node.getItemRepository().getColumns(),
+                        writes,
+                        receiptId
+                );
+
+                assertEquals(1L, node.getItemRepository().findById(item.getId()).orElseThrow().getCounter());
+            } finally {
+                postgresDriver.disconnect();
+            }
+        }
+    }
+
+    @Test
+    void deferredConstraintRejectionRemainsAConfirmedRollback() {
+        try (final Node node = new Node(LocalBean.class, Duration.ofMinutes(5))) {
+            node.seed();
+
+            final DSLContext dslContext = node.getPostgresDriver().getDslContext();
+            dslContext.execute("ALTER TABLE deep_items ADD CONSTRAINT commit_probe_counter UNIQUE (counter) DEFERRABLE INITIALLY DEFERRED");
+
+            try {
+                final UUID id = UUID.randomUUID();
+                final DataAccessException exception = assertThrows(DataAccessException.class,
+                        () -> node.getItemRepository().apply(List.of(write(id, WriteKind.SAVE, 0L, set("name", "duplicate"), set("counter", 0L)))));
+
+                assertEquals("23505", exception.sqlState());
+                assertTrue(node.getItemRepository().findById(id).isEmpty());
+            } finally {
+                dslContext.execute("ALTER TABLE deep_items DROP CONSTRAINT commit_probe_counter");
+            }
+        }
+    }
 
     @Test
     void scriptFlushActuallyExercisesNoScriptReload() throws Exception {
@@ -60,7 +220,7 @@ public final class ServiceFaultsTest extends RuntimeFixture {
     @Test
     void connectionKilledDuringQueuedScriptHasNoPartialWrite() throws Exception {
         try (final Node node = new Node(AllBean.class, Duration.ofSeconds(30));
-             final var executorService = Executors.newSingleThreadExecutor()) {
+             final ExecutorService executorService = Executors.newSingleThreadExecutor()) {
             final RedisScript redisScript = new RedisScript("redis.call('HINCRBY', KEYS[1], 'left', 1); redis.call('HINCRBY', KEYS[1], 'right', 1); return 1");
             final String key = "disconnect:%s".formatted(UUID.randomUUID());
 
@@ -68,12 +228,12 @@ public final class ServiceFaultsTest extends RuntimeFixture {
             node.getRedisDriver().getCommands().scriptLoad("redis.call('HINCRBY', KEYS[1], 'left', 1); redis.call('HINCRBY', KEYS[1], 'right', 1); return 1");
             assertEquals(0, REDIS.execInContainer("redis-cli", "CLIENT", "PAUSE", "800", "WRITE").getExitCode());
 
-            final var future = executorService.submit(() -> redisScript.<Long>execute(node.getRedisDriver(), ScriptOutputType.INTEGER, new String[]{key}));
+            final Future<Long> future = executorService.submit(() -> redisScript.<Long>execute(node.getRedisDriver(), ScriptOutputType.INTEGER, new String[]{key}));
 
             Thread.sleep(100L);
             assertFalse(future.isDone(), "Script must still be in flight when the socket is closed");
 
-            final Field field = node.getRedisDriver().getClass().getDeclaredField("connections");
+            final Field field = node.getRedisDriver().getClass().getDeclaredField("connectionList");
 
             field.setAccessible(true);
             final List<?> connectionList = (List<?>) field.get(node.getRedisDriver());
@@ -96,11 +256,8 @@ public final class ServiceFaultsTest extends RuntimeFixture {
 
     @Test
     void stoppedPostgresRequeuesWritesAndHikariRecoversOnRestart() throws Exception {
-        try (final GenericContainer<?> genericContainer = new RecoveryContainer(this.availablePort())
-                .withEnv(Map.of("POSTGRES_DB", "deep", "POSTGRES_USER", "deep", "POSTGRES_PASSWORD", "deep"))
-                .withExposedPorts(5432)
-                .waitingFor(Wait.forLogMessage(".*database system is ready to accept connections.*\\n", 2));
-             final var executorService = Executors.newFixedThreadPool(4)) {
+        try (final GenericContainer<?> genericContainer = new RecoveryContainer(this.availablePort()).withEnv(Map.of("POSTGRES_DB", "deep", "POSTGRES_USER", "deep", "POSTGRES_PASSWORD", "deep")).withExposedPorts(5432).waitingFor(Wait.forLogMessage(".*database system is ready to accept connections.*\\n", 2));
+             final ExecutorService executorService = Executors.newFixedThreadPool(4)) {
             genericContainer.start();
 
             final PostgresDriver postgresDriver = new PostgresDriver(new PostgresSettings(genericContainer.getHost(), genericContainer.getMappedPort(5432), "deep", "deep", "deep", 4));
@@ -119,7 +276,7 @@ public final class ServiceFaultsTest extends RuntimeFixture {
                 final BatchScheduler batchScheduler = new BatchScheduler(batchQueue, itemRepository::apply, Duration.ofHours(1));
                 final UUID firstId = UUID.randomUUID();
                 final UUID secondId = UUID.randomUUID();
-                final List<java.util.concurrent.Future<Boolean>> futureList = IntStream.range(0, 4)
+                final List<Future<Boolean>> futureList = IntStream.range(0, 4)
                         .mapToObj(_ -> executorService.submit(() -> {
                             try {
                                 postgresDriver.getDslContext().execute("SELECT pg_sleep(3)");
@@ -137,7 +294,7 @@ public final class ServiceFaultsTest extends RuntimeFixture {
                 batchScheduler.flush();
                 assertEquals(2, batchQueue.size(), "Failed Postgres writes must stay queued");
 
-                for (final var future : futureList) {
+                for (final Future<Boolean> future : futureList) {
                     assertTrue(future.get(5, TimeUnit.SECONDS), "An active query must observe the container outage");
                 }
 
@@ -170,7 +327,7 @@ public final class ServiceFaultsTest extends RuntimeFixture {
     @Test
     void twoJvmBootsSerializeDdlOnAnEmptyDatabase() throws Exception {
         try (final Node node = new Node(LocalBean.class, Duration.ofSeconds(30));
-             final var executorService = Executors.newFixedThreadPool(2)) {
+             final ExecutorService executorService = Executors.newFixedThreadPool(2)) {
             final String database = "boot_%s".formatted(UUID.randomUUID().toString().replace("-", ""));
 
             node.getPostgresDriver().getDslContext().execute("CREATE DATABASE %s".formatted(database));
@@ -179,8 +336,8 @@ public final class ServiceFaultsTest extends RuntimeFixture {
             final Process secondProcess = this.bootProcess(database);
 
             try {
-                final var firstReady = executorService.submit(() -> this.ready(firstProcess));
-                final var secondReady = executorService.submit(() -> this.ready(secondProcess));
+                final Future<Boolean> firstReady = executorService.submit(() -> this.ready(firstProcess));
+                final Future<Boolean> secondReady = executorService.submit(() -> this.ready(secondProcess));
 
                 assertTrue(firstReady.get(20, TimeUnit.SECONDS));
                 assertTrue(secondReady.get(20, TimeUnit.SECONDS));

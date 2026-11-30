@@ -20,6 +20,7 @@ Database-Postgres supplies persistence through jOOQ, HikariCP and PostgreSQL JDB
 - [Schema synchronization](#schema-synchronization)
 - [Column types](#column-types)
 - [Writes and tenants](#writes-and-tenants)
+- [Commit receipts](#commit-receipts)
 - [Installation and build](#installation-and-build)
 
 </details>
@@ -38,7 +39,7 @@ Database-Postgres supplies persistence through jOOQ, HikariCP and PostgreSQL JDB
 
 ## Connections
 
-PostgresSettings(host, port, database, username, password, maximumPoolSize) builds jdbc:postgresql://<host>:<port>/<database>. connect() creates a Hikari pool and PostgreSQL DSL context. getDslContext() throws ConnectionException before connection; disconnect() closes the pool. isConnected() checks pool existence and closed state. Hikari can recover connections when the same PostgreSQL endpoint returns after an outage; failed batched writes remain in the queue until a successful flush. No driver reconnect call is required for that pool recovery.
+PostgresSettings(host, port, database, username, password, maximumPoolSize) builds jdbc:postgresql://<host>:<port>/<database>. connect() creates a Hikari pool and PostgreSQL DSL context. getDslContext() throws ConnectionException before connection; disconnect() closes the pool. isConnected() checks pool existence and closed state. Hikari can recover connections when the same PostgreSQL endpoint returns after an outage. Batches that fail before commit can requeue. See [commit receipts](#commit-receipts) for failures while confirming a commit.
 
 On SQL state 3D000, the driver connects to the postgres maintenance database and attempts CREATE DATABASE. The user requires CREATEDB for that path. Concurrent database creation retries SQL states 55006 and 23505 up to ten attempts, with a 250 ms delay. Duplicate database state 42P04 is accepted. Pre-create the database when application credentials should not create databases.
 
@@ -58,7 +59,7 @@ New tables contain id, version bigint NOT NULL DEFAULT 0 and persistent columns.
 
 Override getIndexes() with property-to-PostgresIndexType mappings. UNIQUE creates a unique index; BTREE an ordinary index. BRIN emits USING brin. Existing index names are protected by IF NOT EXISTS; changing an existing index method requires a separate migration. Tenanted indexes place tenant before the property. Runtime API indexes do not generate SQL indexes.
 
-DDL interpolates names; keep them application-owned, simple SQL-safe identifiers. Reserve id, version and tenant.
+DDL interpolates names. Keep them application-owned and SQL-safe. Reserve `id`, `version` and `tenant` for infrastructure fields and `foundation_commit_receipt` for the batch receipt table.
 
 ## Column types
 
@@ -83,9 +84,19 @@ Counter arithmetic treats SQL NULL as zero. A guarded decrement adds `coalesce(c
 
 Core derives the instance tenant scope from DatabaseSettings.tenant. Reads resolve the repository's supplied scope; writes use Write.key.tenant. New tenanted tables use a composite (tenant, id) primary key, and tenanted SAVE uses that same conflict target. The same UUID can identify independent rows in different tenants. Existing tables need an explicit primary-key migration; additive startup does not replace an old UUID-only key. A no-tenant scope does not filter out tenanted rows.
 
-Null and empty String values remain distinct through PostgreSQL SET and row decoding. A DELETE with expected version 0 remains unchecked when no row matches. Core uses expected version 0 for PostgreSQL replication of Redis-authoritative writes, so Redis and SQL version counters are not compared.
+Null and empty String values remain distinct through PostgreSQL SET and row decoding. A DELETE with expected version 0 remains unchecked when no row matches. Buffered counter batches update existing PostgreSQL rows independently of Redis versions.
+
+`applyCounterUpdates` uses additive SQL updates for [buffered gameplay counters](../README.md#buffered-gameplay-counters). It skips missing rows and does not issue batch commit receipts.
 
 There is no transaction spanning multiple holder operations. Use the DSL context for application-specific database transactions.
+
+## Commit receipts
+
+Repository batch writes insert a UUID into `foundation_commit_receipt` in the same transaction as the writes. Repository schema statements include the table. When the commit reply is lost, Foundation queries the receipt and treats a matching row as confirmation that the batch committed. If the lookup succeeds and finds no receipt, Foundation retries once with the same receipt ID. It reports `UncertainCommitException` with the receipt ID if it still cannot confirm the outcome.
+
+After reconnecting, query the receipt with `PostgresCommitReceipt.contains(dslContext, receiptId)`. To retry the exact same batch, call `repository.apply(writes, receiptId)` with its original receipt ID. PostgreSQL serializes attempts to insert the same receipt ID, and only the transaction that inserts it applies the batch. Use the original repository and write list. Replay after application restart requires an explicit call with those inputs.
+
+Core retires receipts for batches that its scheduler has confirmed, using a single cleanup query after a flush. Receipts for uncertain batches and receipts passed explicitly to the repository remain available for replay. Existing receipts and receipts left by a crash before cleanup can remain in the table. Single-write calls through `repository.apply(write)` use their own synchronous path.
 
 ## Installation and build
 

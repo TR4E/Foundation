@@ -10,8 +10,8 @@ import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -91,10 +91,21 @@ public final class ValueCodec {
         }
 
         if (type.isEnum()) {
-            return raw -> Arrays.stream(type.getEnumConstants())
-                    .filter(constant -> Enum.class.cast(constant).name().equals(raw))
-                    .findFirst()
-                    .orElseThrow(() -> new SchemaException("%s has no constant named %s".formatted(type.getName(), raw)));
+            final Map<String, Enum<?>> constantMap = new HashMap<>();
+
+            for (final Object constant : type.getEnumConstants()) {
+                final Enum<?> enumValue = (Enum<?>) constant;
+                constantMap.put(enumValue.name(), enumValue);
+            }
+
+            return raw -> {
+                final Enum<?> enumValue = constantMap.get(raw);
+                if (enumValue == null) {
+                    throw new SchemaException("%s has no constant named %s".formatted(type.getName(), raw));
+                }
+
+                return enumValue;
+            };
         }
 
         try {

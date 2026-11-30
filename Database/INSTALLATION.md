@@ -237,7 +237,18 @@ public final class AccountApplication {
         final PostgresSettings postgresSettings = new PostgresSettings(System.getenv("DATABASE_HOST"), Integer.parseInt(System.getenv("DATABASE_PORT")), System.getenv("DATABASE_NAME"), System.getenv("DATABASE_USERNAME"), System.getenv("DATABASE_PASSWORD"), 10);
         final PostgresDriver postgresDriver = new PostgresDriver(postgresSettings);
 
-        final DatabaseSettings databaseSettings = new DatabaseSettings(Set.of(Tier.LOCAL, Tier.POSTGRES), null, Duration.ofMinutes(5), Duration.ofMinutes(1), Duration.ofSeconds(1), Duration.ofSeconds(5), Duration.ofSeconds(2), Duration.ZERO, 0);
+        final DatabaseSettings databaseSettings = new DatabaseSettings(
+                Set.of(Tier.LOCAL, Tier.POSTGRES),
+                null,
+                Duration.ofMinutes(5L),
+                Duration.ofMinutes(1L),
+                Duration.ofSeconds(1L),
+                Duration.ofSeconds(5L),
+                Duration.ofSeconds(2L),
+                Duration.ZERO,
+                0,
+                0
+        );
         final CoreDatabase coreDatabase = new CoreDatabase(databaseSettings, postgresDriver, null);
 
         try {
@@ -295,15 +306,26 @@ Register the driver, tenant scope and holder factory in your application contain
 
 holdAll() loads every repository row and retains/indexes each one; use it only when that working set fits memory. release is not deletion. save does not automatically hold an entity. Reindex changes runtime keys without persisting values.
 
-`hold` and `holdAll` seed tracked versions from Redis when it is configured for the holder. A Redis snapshot supplies the entity and version together for hold and reload. A plain `get` leaves tracking alone. On a missing Redis hash, ordinary untracked mutations can fall through to PostgreSQL. Tracked non-SAVE writes and guarded decrements reject a missing hash. Use unconverted `Long` properties for counter operations.
+Ordinary holders load tracked versions from PostgreSQL on `hold` and `holdAll`. Bulk holding requires the POSTGRES tier. A plain `get` leaves tracking alone. Use unconverted `Long` properties for counter operations.
 
 ## Optional Redis wiring
 
-Redis acts as the write authority when enabled for a holder. Supply the driver and enable REDIS in both the database settings and the holder's tier set. The following setup is for a shared deployment:
+Supply the Redis driver and enable REDIS in both the database settings and the holder's tier set. This setup uses PostgreSQL-first writes for a shared deployment.
 
 ```java
 final Set<Tier> tierSet = Set.of(Tier.REDIS, Tier.POSTGRES);
-final DatabaseSettings databaseSettings = new DatabaseSettings(tierSet, null, Duration.ofMinutes(5), Duration.ofMinutes(1), Duration.ofSeconds(1), Duration.ofSeconds(5), Duration.ofSeconds(2), Duration.ZERO, 0);
+final DatabaseSettings databaseSettings = new DatabaseSettings(
+        tierSet,
+        null,
+        Duration.ofMinutes(5L),
+        Duration.ofMinutes(1L),
+        Duration.ofSeconds(1L),
+        Duration.ofSeconds(5L),
+        Duration.ofSeconds(2L),
+        Duration.ZERO,
+        0,
+        0
+);
 final RedisDriver redisDriver = new RedisDriver(new RedisSettings("localhost", 6379, null, null, 0, Duration.ofSeconds(2)));
 final CoreDatabase coreDatabase = new CoreDatabase(databaseSettings, postgresDriver, redisDriver);
 ```
@@ -324,20 +346,33 @@ For a holder that also retains active entities in its own process, add LOCAL to 
 
 ### Shared reads and writes
 
-Use a PostgreSQL pool size of at least eight for the parallel persistence flush. holdAll loads the repository and submits the subscription channels in one request.
+`holdAll` loads the repository and submits the subscription channels in one request. Stop older Redis-first writers and flush their queues before switching the instances that share a table.
+
+PostgreSQL-first writes commit before the setter and Redis refresh. Held entities also reconcile with PostgreSQL after missed notifications. The background batch scheduler is inactive in this mode. See [PostgreSQL-first operation](Database-Core/README.md#postgresql-first-operation).
+
+For frequent gameplay counters, add a dedicated stats holder and table to the same runtime. See [buffered gameplay counters](README.md#buffered-gameplay-counters) for the constructor and hot-path call.
 
 A PostgreSQL lookup can backfill Redis after a miss. Holders with REDIS use shared load markers when available. Holders without REDIS still coalesce same-process lookups through `InFlight` and call the repository loader directly.
 
-Redis SAVE creates a hash when needed. Successful writes publish the version, origin, write kind and encoded changes. Core filters its own origin and sends PostgreSQL copies with expected version `0` to the in-memory batch queue. See [Redis entity writes](Database-Redis/README.md#entity-writes) and [batch scheduling](Database-Batch/README.md#scheduling-and-failures).
-
-For holders with LOCAL, remote events update held objects via the holder's event executor. Gaps and SAVE events at or below the tracked version trigger a reload. A remote DELETE removes the held object and its index entries and leaves a delete marker. Redis Pub/Sub supplies live delivery.
+For holders with LOCAL and REDIS, Redis Pub/Sub prompts the holder to reload the committed row on its event executor. A remote delete removes the held object and its index entries.
 
 ## Tenant wiring
 
 Set the tenant String in DatabaseSettings before constructing Core:
 
 ```java
-final DatabaseSettings databaseSettings = new DatabaseSettings(Set.of(Tier.LOCAL, Tier.POSTGRES), "shop", Duration.ofMinutes(5), Duration.ofMinutes(1), Duration.ofSeconds(1), Duration.ofSeconds(5), Duration.ofSeconds(2), Duration.ZERO, 0);
+final DatabaseSettings databaseSettings = new DatabaseSettings(
+        Set.of(Tier.LOCAL, Tier.POSTGRES),
+        "shop",
+        Duration.ofMinutes(5L),
+        Duration.ofMinutes(1L),
+        Duration.ofSeconds(1L),
+        Duration.ofSeconds(5L),
+        Duration.ofSeconds(2L),
+        Duration.ZERO,
+        0,
+        0
+);
 ```
 
 Core creates TenantScope from that setting. Pass coreDatabase.getTenantScope() to repositories. Repository queries add tenant predicates; holder write keys and cache namespaces capture the instance tenant. Tenanted SQL indexes include tenant.
@@ -391,8 +426,8 @@ For optional Redis, additionally test a missing hash, hash expiry, consecutive/c
 | New reads never appear in getHeld | Call hold explicitly; ordinary reads do not retain locally |
 | A direct setter did not persist | Use manager set/increment or save for persistent changes |
 | Missing database cannot be created | Pre-create it or grant the configured user CREATEDB |
-| Startup schema fails | Check DDL privileges, identifier names and stored property types |
-| PostgreSQL has yet to reflect a Redis write | Check the batch interval and persistence logs |
+| Startup schema fails | Check DDL privileges, identifier names and stored property types. Repository DDL includes the [batch receipt table](Database-Postgres/README.md#commit-receipts) |
+| PostgreSQL has yet to reflect a Redis write | Check the batch interval and persistence logs. Use the [original receipt ID](Database-Postgres/README.md#commit-receipts) when replaying an uncertain PostgreSQL batch |
 | Redis refresh removes keys | Avoid zero TTL with refresh |
 | Version conflict or stale row after batching | Redis is the authority; Core queues SQL copies with expected version 0. Inspect queue failures and compare both stores |
 | Data appears under the wrong tenant | Scope must be fixed when registering the holder |

@@ -8,6 +8,7 @@ import me.trae.foundation.utilities.UtilJava;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.ListIterator;
 
 public final class ChangeMerge {
 
@@ -55,8 +56,9 @@ public final class ChangeMerge {
 
         final Change change = durable(incoming);
 
-        for (int index = 0; index < existing.size(); index++) {
-            final Change queued = existing.get(index);
+        for (final ListIterator<Change> listIterator = existing.listIterator(); listIterator.hasNext(); ) {
+            final int index = listIterator.nextIndex();
+            final Change queued = listIterator.next();
 
             if (!queued.getColumn().equals(change.getColumn())) {
                 continue;

@@ -2,7 +2,6 @@ package me.trae.foundation.database.deep;
 
 import me.trae.foundation.database.api.key.EntityKey;
 import me.trae.foundation.database.api.query.Query;
-import me.trae.foundation.database.api.repository.Repository;
 import me.trae.foundation.database.api.write.Write;
 import me.trae.foundation.database.api.write.WriteKind;
 import me.trae.foundation.database.postgres.repository.PostgresRepository;
@@ -14,14 +13,10 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.mock;
 
 public final class AuditLifecycleTest extends RuntimeFixture {
 
@@ -45,24 +40,14 @@ public final class AuditLifecycleTest extends RuntimeFixture {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    void coreStopFlushesOnceBeforeDisconnectingPostgres() {
-        try (final Node node = new Node(LocalBean.class, Duration.ofSeconds(30))) {
-            final Repository<Item> repository = mock(Repository.class);
-            final AtomicInteger attempts = new AtomicInteger();
-
-            doAnswer(_ -> {
-                assertTrue(node.getPostgresDriver().isConnected());
-
-                attempts.incrementAndGet();
-
-                return null;
-            }).when(repository).apply(anyList());
-            node.getCoreDatabase().getRegistry().getTableMap().put("deep_items", repository);
-            node.getCoreDatabase().getBatchQueue().add(write(UUID.randomUUID(), WriteKind.UPDATE, 0L, increment(1L)));
+    void coreStopLeavesConfirmedWritesInPostgres() {
+        try (final Node node = new Node(LocalBean.class, Duration.ofSeconds(30));
+             final Node observerNode = new Node(LocalBean.class, Duration.ofSeconds(30))) {
+            final Item item = node.seed();
+            node.getItemHolder().update(item, ItemProperty.VALUE, "committed");
             node.getCoreDatabase().stop();
 
-            assertEquals(1, attempts.get());
+            assertEquals("committed", observerNode.getItemRepository().findById(item.getId()).orElseThrow().getValue());
             assertEquals(0, node.getCoreDatabase().getBatchQueue().size());
             assertTrue(node.getItemHolder().getExecutor().isShutdown());
         }

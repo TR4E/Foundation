@@ -45,6 +45,7 @@ import me.trae.foundation.database.redis.storage.RedisEntityStorage;
 import me.trae.foundation.database.tenant.TenantScope;
 import me.trae.foundation.injector.api.annotation.Application;
 
+import java.lang.reflect.Field;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -65,6 +66,21 @@ import static org.mockito.Mockito.when;
 
 @UtilityClass
 public final class DatabaseFixture {
+
+    public static boolean reverseMapsEmpty(final Object indexStore) {
+        try {
+            final Field stripesField = indexStore.getClass().getDeclaredField("stripes");
+            stripesField.setAccessible(true);
+
+            final Object indexStripes = stripesField.get(indexStore);
+            final Field stripeListField = indexStripes.getClass().getDeclaredField("stripeList");
+            stripeListField.setAccessible(true);
+
+            return ((List<?>) stripeListField.get(indexStripes)).stream().allMatch(stripe -> ((Map<?, ?>) stripe).isEmpty());
+        } catch (final ReflectiveOperationException exception) {
+            throw new AssertionError(exception);
+        }
+    }
 
     public static Account account() {
         final Account account = new Account(UUID.randomUUID());
@@ -119,12 +135,7 @@ public final class DatabaseFixture {
         return storageMap;
     }
 
-    public static EntityLookup<Account> lookup(
-            final AccountRepository accountRepository,
-            final Set<Tier> tiers,
-            final LinkedHashMap<Tier, Storage<UUID, Account>> storageMap,
-            final SharedMarker sharedMarker
-    ) {
+    public static EntityLookup<Account> lookup(final AccountRepository accountRepository, final Set<Tier> tiers, final LinkedHashMap<Tier, Storage<UUID, Account>> storageMap, final SharedMarker sharedMarker) {
         return new EntityLookup<>(
                 tiers,
                 storageMap,
@@ -135,17 +146,7 @@ public final class DatabaseFixture {
         );
     }
 
-    public static HolderContext<Account> context(
-            final AccountRepository accountRepository,
-            final Set<Tier> tiers,
-            final LinkedHashMap<Tier, Storage<UUID, Account>> storageMap,
-            final SharedMarker sharedMarker,
-            final Function<Write, WriteResult> authority,
-            final Consumer<Write> persistence,
-            final BiConsumer<Collection<UUID>, Consumer<ChangeEvent>> subscriber,
-            final Consumer<UUID> unsubscriber,
-            final List<StorageProvider> providerList
-    ) {
+    public static HolderContext<Account> context(final AccountRepository accountRepository, final Set<Tier> tiers, final LinkedHashMap<Tier, Storage<UUID, Account>> storageMap, final SharedMarker sharedMarker, final Function<Write, WriteResult> authority, final Consumer<Write> persistence, final BiConsumer<Collection<UUID>, Consumer<ChangeEvent>> subscriber, final Consumer<UUID> unsubscriber, final List<StorageProvider> providerList) {
         DeclarationLoader.load(AccountDeclaration.class);
 
         return new HolderContext<>(

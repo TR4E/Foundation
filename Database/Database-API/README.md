@@ -61,9 +61,12 @@ An empty index tier set inherits the holder's resolved tiers. Supply an explicit
 | `getByIndex`, `getAllByIndex` | Unique or grouped runtime lookup |
 | `hold`, `holdAll`, `release`, `holds`, `getHeld` | Explicit local retention |
 | `save`, `set`, `increment`, `decrement`, `decrementIfAtLeast`, `delete` | Write through the configured authority. Counter operations require an unconverted `Long` property |
+| `Holder.update(entity, property, value, onSuccess, onError)` | Write one typed property and call the appropriate callback on the calling thread |
+| `Holder.incrementBuffered(id, property, delta)` | Accept a local increment for a held row on an opt-in stats holder. Returns false if the ID is unheld or cannot be admitted |
 | `reindex` | Rebuild lookup keys |
 | `Repository.findById`, `find`, `count` | Direct persistent queries |
 | `Repository.apply(write)` | Apply a low-level write and return its version |
+| `Repository.applyCounterUpdates(writes)` | Apply additive counter batches to existing rows on repositories that support buffered counters |
 
 `decrementIfAtLeast(entity, property, delta, floor)` returns `true` when the authority applies the debit. A result equal to the floor is accepted. Redis checks the floor inside its Lua script, and PostgreSQL checks it in the UPDATE predicate.
 
@@ -83,7 +86,7 @@ Storage.refreshAll(keys) calls refresh for each key by default. Storage.onEvicti
 
 Namespace contains name, value class, key encoder, string value converter and TTL. Storage supports get, put, remove, contains, values and refresh. Redis rejects enumeration through values(); Local supplies it. SharedMarker exposes claim, await and release for load coordination. Tier defines LOCAL, REDIS and POSTGRES. `Tier.ALL` is unmodifiable.
 
-API exceptions extend DatabaseException: ConnectionException, SchemaException, QueryException, VersionConflictException and UniqueValueTakenException. UniqueValueTakenException is declared but is not thrown by current runtime index stores. Backend failures are not universally translated into API exceptions.
+API exceptions extend DatabaseException: ConnectionException, SchemaException, QueryException, VersionConflictException and UniqueValueTakenException. UniqueValueTakenException is declared but is not thrown by current runtime index stores. Backend failures can also propagate directly. `UncertainWriteException` reports a write whose outcome could not be confirmed. `UncertainCommitException` adds the PostgreSQL receipt ID for a batch with that outcome.
 
 ## Installation and build
 

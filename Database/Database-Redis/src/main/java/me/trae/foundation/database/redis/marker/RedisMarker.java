@@ -2,7 +2,6 @@ package me.trae.foundation.database.redis.marker;
 
 import io.lettuce.core.KeyValue;
 import io.lettuce.core.ScriptOutputType;
-import io.lettuce.core.SetArgs;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import me.trae.foundation.database.api.marker.SharedMarker;
@@ -12,12 +11,23 @@ import me.trae.foundation.database.redis.script.RedisScript;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Consumer;
 
 @AllArgsConstructor
 @Getter
 public final class RedisMarker implements SharedMarker {
 
-    private static final RedisScript RELEASE = new RedisScript("if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end");
+    private static final RedisScript CLAIM = new RedisScript("""
+            if not redis.call('SET', KEYS[1], ARGV[1], 'NX', 'PX', ARGV[2]) then return 0 end
+            redis.call('DEL', KEYS[2])
+            return 1
+            """);
+    private static final RedisScript RELEASE = new RedisScript("""
+            if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+            if ARGV[3] then redis.call('SET', KEYS[2], ARGV[3], 'PX', ARGV[2]) end
+            return redis.call('DEL', KEYS[1])
+            """);
 
     private static final Duration POLL = Duration.ofMillis(5);
     private static final Duration RESULT_TTL = Duration.ofSeconds(2);
@@ -26,7 +36,14 @@ public final class RedisMarker implements SharedMarker {
 
     @Override
     public boolean claim(final String key, final Duration lease) {
-        return "OK".equals(this.driver.getCommands().set(this.claimKey(key), this.driver.getInstanceId(), SetArgs.Builder.nx().px(lease.toMillis())));
+        return this.claim(key, lease, this.driver.getInstanceId());
+    }
+
+    @Override
+    public Consumer<String> claimLease(final String key, final Duration lease) {
+        final String token = UUID.randomUUID().toString();
+
+        return this.claim(key, lease, token) ? payload -> this.release(key, token, payload) : null;
     }
 
     @Override
@@ -50,14 +67,33 @@ public final class RedisMarker implements SharedMarker {
 
     @Override
     public void release(final String key, final String payload) {
-        this.driver.getCommands().set(this.resultKey(key), payload, SetArgs.Builder.px(RESULT_TTL.toMillis()));
-
-        this.release(key);
+        this.release(key, this.driver.getInstanceId(), payload);
     }
 
     @Override
     public void release(final String key) {
-        RELEASE.execute(this.driver, ScriptOutputType.INTEGER, new String[]{this.claimKey(key)}, this.driver.getInstanceId());
+        this.release(key, this.driver.getInstanceId(), null);
+    }
+
+    private boolean claim(final String key, final Duration lease, final String token) {
+        final Long claimed = CLAIM.execute(
+                this.driver,
+                ScriptOutputType.INTEGER,
+                this.keys(key),
+                token,
+                Long.toString(lease.toMillis())
+        );
+
+        return claimed == 1L;
+    }
+
+    private void release(final String key, final String token, final String payload) {
+        final String[] arguments = payload == null ? new String[]{token} : new String[]{token, Long.toString(RESULT_TTL.toMillis()), payload};
+        RELEASE.execute(this.driver, ScriptOutputType.INTEGER, this.keys(key), arguments);
+    }
+
+    private String[] keys(final String key) {
+        return new String[]{this.claimKey(key), this.resultKey(key)};
     }
 
     private boolean sleep() {

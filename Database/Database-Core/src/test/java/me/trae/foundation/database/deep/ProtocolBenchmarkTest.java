@@ -1,13 +1,11 @@
 package me.trae.foundation.database.deep;
 
-import me.trae.foundation.database.redis.event.RedisEvents;
+import me.trae.foundation.database.api.write.WriteKind;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -22,15 +20,15 @@ public final class ProtocolBenchmarkTest extends RuntimeFixture {
             final AtomicInteger sequence = new AtomicInteger();
 
             node.getItemHolder().hold(item.getId());
+            node.getItemHolder().getRefresher().stop();
 
             final Runnable runnable = () -> {
-                final int version = sequence.incrementAndGet();
-                final String value = "applied-%s".formatted(version);
+                final String value = "applied-%s".formatted(sequence.incrementAndGet());
+                final long version = node.getItemRepository().apply(write(item.getId(), WriteKind.UPDATE, 0L, set("name", value))).getVersion();
 
-                node.getRedisDriver().getCommands().hset(path(item.getId()), Map.of("version", Integer.toString(version), "name", value));
                 node.getRedisDriver().getCommands().publish(
                         channel(item.getId()),
-                        "%s\nbenchmark-sender\nUPDATE\n%s".formatted(version, RedisEvents.encode(List.of(set("name", value))))
+                        "%s\nbenchmark-sender\nUPDATE\n".formatted(version)
                 );
 
                 final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
@@ -57,7 +55,7 @@ public final class ProtocolBenchmarkTest extends RuntimeFixture {
             final long elapsed = System.nanoTime() - start;
 
             Arrays.sort(sampleArray);
-            System.out.println(String.format(Locale.ROOT, "BENCH|publish_to_applied_current_protocol|n=500|p50_us=%.3f|p99_us=%.3f|ops_sec=%.0f", sampleArray[250] / 1000.0, sampleArray[494] / 1000.0, 500_000_000_000.0 / elapsed));
+            System.out.println(String.format(Locale.ROOT, "BENCH|postgres_commit_and_notify_to_applied|n=500|p50_us=%.3f|p99_us=%.3f|ops_sec=%.0f", sampleArray[250] / 1000.0, sampleArray[494] / 1000.0, 500_000_000_000.0 / elapsed));
         }
     }
 }

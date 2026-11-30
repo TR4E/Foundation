@@ -9,11 +9,12 @@ import java.util.function.Supplier;
 
 public final class InFlight<Key, Value> {
 
-    private final ConcurrentHashMap<Key, CompletableFuture<Value>> loads = new ConcurrentHashMap<>();
+
+    private final ConcurrentHashMap<Key, CompletableFuture<Value>> loadMap = new ConcurrentHashMap<>();
 
     public Value get(final Key key, final Supplier<Value> loader) {
         final CompletableFuture<Value> future = new CompletableFuture<>();
-        final CompletableFuture<Value> existing = this.loads.putIfAbsent(key, future);
+        final CompletableFuture<Value> existing = this.loadMap.putIfAbsent(key, future);
 
         if (existing != null) {
             return this.await(existing);
@@ -34,7 +35,7 @@ public final class InFlight<Key, Value> {
                 future.completeExceptionally(new CoalescingException("Load did not complete for %s".formatted(key)));
             }
 
-            this.loads.remove(key, future);
+            this.loadMap.remove(key, future);
         }
     }
 

@@ -23,13 +23,17 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
+import java.util.function.Function;
+import java.util.stream.IntStream;
 
 @CustomLog
 @RequiredArgsConstructor
@@ -43,7 +47,6 @@ public final class RedisDriver {
     private static final int POOL = Math.max(4, Runtime.getRuntime().availableProcessors());
 
     private final RedisSubscriptions subscriptions = new RedisSubscriptions();
-    private final List<StatefulRedisConnection<String, String>> connections = new ArrayList<>();
     private final AtomicInteger cursor = new AtomicInteger();
 
     @Getter
@@ -52,8 +55,9 @@ public final class RedisDriver {
     @Getter
     private final RedisSettings redisSettings;
 
-    private RedisClient redisClient;
+    private volatile List<StatefulRedisConnection<String, String>> connectionList = List.of();
 
+    private RedisClient redisClient;
     private volatile ClientResources clientResources;
     private volatile StatefulRedisConnection<String, String> batchConnection;
 
@@ -64,6 +68,7 @@ public final class RedisDriver {
             return;
         }
 
+        final List<StatefulRedisConnection<String, String>> openingConnectionList = new ArrayList<>(POOL);
         try {
             this.clientResources = resources();
 
@@ -71,18 +76,19 @@ public final class RedisDriver {
 
             this.redisClient.setOptions(options());
 
-            for (int index = 0; index < POOL; index++) {
-                this.connections.add(this.redisClient.connect());
-            }
+            IntStream.range(0, POOL).forEach(_ -> openingConnectionList.add(this.redisClient.connect()));
 
             this.batchConnection = this.redisClient.connect();
             this.pubSubConnection = this.redisClient.connectPubSub();
 
             this.subscriptions.attach(this.pubSubConnection);
+            this.connectionList = List.copyOf(openingConnectionList);
+
             if (LOGGER.isInfoEnabled()) {
                 LOGGER.info("Connected to Redis at {}:{} with {} connections", this.redisSettings.getHost(), this.redisSettings.getPort(), POOL);
             }
         } catch (final RedisException exception) {
+            openingConnectionList.forEach(StatefulRedisConnection::close);
             this.disconnect();
             if (LOGGER.isErrorEnabled()) {
                 LOGGER.error("Failed to connect to Redis at {}:{}", this.redisSettings.getHost(), this.redisSettings.getPort(), exception);
@@ -92,6 +98,8 @@ public final class RedisDriver {
     }
 
     public synchronized void disconnect() {
+        final List<StatefulRedisConnection<String, String>> closingConnectionList = this.connectionList;
+        this.connectionList = List.of();
         this.subscriptions.detach();
 
         if (this.pubSubConnection != null) {
@@ -106,8 +114,7 @@ public final class RedisDriver {
             this.batchConnection = null;
         }
 
-        this.connections.forEach(StatefulRedisConnection::close);
-        this.connections.clear();
+        closingConnectionList.forEach(StatefulRedisConnection::close);
 
         if (this.redisClient != null) {
             this.redisClient.shutdown();
@@ -126,123 +133,47 @@ public final class RedisDriver {
     }
 
     public boolean isConnected() {
-        return this.connections.stream().anyMatch(StatefulRedisConnection::isOpen);
+        return this.connectionList.stream().anyMatch(StatefulRedisConnection::isOpen);
     }
 
     public RedisCommands<String, String> getCommands() {
-        return this.getConnection().sync();
+        return this.getConnection(Thread.currentThread().threadId()).sync();
     }
 
     public RedisAsyncCommands<String, String> getAsyncCommands() {
-        return this.getConnection().async();
+        return this.getConnection(this.cursor.getAndIncrement()).async();
     }
 
     public List<Map<String, String>> hashes(final Collection<String> paths) {
-        if (paths.isEmpty()) {
-            return Collections.emptyList();
-        }
+        return joined(this.pipeline(paths, RedisAsyncCommands::hgetall));
+    }
 
-        final StatefulRedisConnection<String, String> current = this.getBatchConnection();
-
-        final RedisAsyncCommands<String, String> commands = current.async();
-
-        final List<RedisFuture<Map<String, String>>> futures = new ArrayList<>(paths.size());
-
-        current.setAutoFlushCommands(false);
-
-        try {
-            paths.forEach(path -> futures.add(commands.hgetall(path)));
-
-            current.flushCommands();
-        } finally {
-            current.setAutoFlushCommands(true);
-        }
-
-        return futures.stream()
-                .map(future -> future.toCompletableFuture().join())
-                .collect(Collectors.toCollection(ArrayList::new));
+    public <Key> void hashes(final List<Key> keys, final Function<Key, String> path, final BiConsumer<Key, Map<String, String>> receiver) {
+        receive(keys, this.pipeline(keys, (commands, key) -> commands.hgetall(path.apply(key))), receiver);
     }
 
     public List<String> fields(final Collection<String> paths, final String field) {
-        if (paths.isEmpty()) {
-            return Collections.emptyList();
-        }
+        return joined(this.pipeline(paths, (commands, path) -> commands.hget(path, field)));
+    }
 
-        final StatefulRedisConnection<String, String> current = this.getBatchConnection();
-
-        final RedisAsyncCommands<String, String> commands = current.async();
-
-        final List<RedisFuture<String>> futures = new ArrayList<>(paths.size());
-
-        current.setAutoFlushCommands(false);
-
-        try {
-            paths.forEach(path -> futures.add(commands.hget(path, field)));
-
-            current.flushCommands();
-        } finally {
-            current.setAutoFlushCommands(true);
-        }
-
-        return futures.stream()
-                .map(future -> future.toCompletableFuture().join())
-                .collect(Collectors.toCollection(ArrayList::new));
+    public <Key> void fields(final List<Key> keys, final String field, final Function<Key, String> path, final BiConsumer<Key, String> receiver) {
+        receive(keys, this.pipeline(keys, (commands, key) -> commands.hget(path.apply(key), field)), receiver);
     }
 
     public void set(final Map<String, String> values, final Duration ttl) {
-        if (values.isEmpty()) {
-            return;
-        }
-
-        final StatefulRedisConnection<String, String> current = this.getBatchConnection();
-
-        final RedisAsyncCommands<String, String> commands = current.async();
-
-        RedisFuture<String> last = null;
-
-        current.setAutoFlushCommands(false);
-
-        try {
-            for (final Map.Entry<String, String> entry : values.entrySet()) {
-                last = ttl.isZero() ? commands.set(entry.getKey(), entry.getValue()) : commands.set(entry.getKey(), entry.getValue(), SetArgs.Builder.px(ttl.toMillis()));
-            }
-
-            current.flushCommands();
-        } finally {
-            current.setAutoFlushCommands(true);
-        }
-
-        if (last != null) {
-            last.toCompletableFuture().join();
-        }
+        final SetArgs arguments = ttl.isZero() ? null : SetArgs.Builder.px(ttl.toMillis());
+        await(this.pipeline(values.entrySet(), (commands, entry) -> arguments == null
+                ? commands.set(entry.getKey(), entry.getValue())
+                : commands.set(entry.getKey(), entry.getValue(), arguments)));
     }
 
     public void expire(final Collection<String> paths, final Duration ttl) {
-        if (paths.isEmpty() || ttl.isZero()) {
+        if (ttl.isZero()) {
             return;
         }
 
-        final StatefulRedisConnection<String, String> current = this.getBatchConnection();
-
-        final RedisAsyncCommands<String, String> commands = current.async();
-
-        RedisFuture<Boolean> last = null;
-
-        current.setAutoFlushCommands(false);
-
-        try {
-            for (final String path : paths) {
-                last = commands.pexpire(path, ttl.toMillis());
-            }
-
-            current.flushCommands();
-        } finally {
-            current.setAutoFlushCommands(true);
-        }
-
-        if (last != null) {
-            last.toCompletableFuture().join();
-        }
+        final long milliseconds = ttl.toMillis();
+        await(this.pipeline(paths, (commands, path) -> commands.pexpire(path, milliseconds)));
     }
 
     public void subscribe(final Map<String, Consumer<String>> listeners) {
@@ -253,20 +184,75 @@ public final class RedisDriver {
         this.subscriptions.unsubscribe(channel);
     }
 
-    private StatefulRedisConnection<String, String> getConnection() {
-        if (this.connections.isEmpty()) {
+    private <Key, Value> List<RedisFuture<Value>> pipeline(final Collection<Key> keys, final BiFunction<RedisAsyncCommands<String, String>, Key, RedisFuture<Value>> command) {
+        if (keys.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        final StatefulRedisConnection<String, String> connection = this.getBatchConnection();
+        final RedisAsyncCommands<String, String> commands = connection.async();
+        final List<RedisFuture<Value>> futures = new ArrayList<>(keys.size());
+
+        synchronized (connection) {
+            connection.setAutoFlushCommands(false);
+            try {
+                for (final Key key : keys) {
+                    futures.add(command.apply(commands, key));
+                }
+            } finally {
+                try {
+                    connection.flushCommands();
+                } finally {
+                    connection.setAutoFlushCommands(true);
+                }
+            }
+        }
+
+        return futures;
+    }
+
+    private static void await(final List<? extends RedisFuture<?>> futures) {
+        for (final RedisFuture<?> future : futures) {
+            future.toCompletableFuture().join();
+        }
+    }
+
+    private static <Value> List<Value> joined(final List<RedisFuture<Value>> futures) {
+        final List<Value> values = new ArrayList<>(futures.size());
+        for (final RedisFuture<Value> future : futures) {
+            values.add(future.toCompletableFuture().join());
+        }
+
+        return values;
+    }
+
+    private static <Key, Value> void receive(final List<Key> keys, final List<RedisFuture<Value>> futures, final BiConsumer<Key, Value> receiver) {
+        final Iterator<Key> iterator = keys.iterator();
+
+        for (final RedisFuture<Value> redisFuture : futures) {
+            receiver.accept(iterator.next(), redisFuture.toCompletableFuture().join());
+        }
+    }
+
+    private StatefulRedisConnection<String, String> getConnection(final long routingKey) {
+        final List<StatefulRedisConnection<String, String>> connectionList = this.connectionList;
+        if (connectionList.isEmpty()) {
             throw new ConnectionException("Redis is not connected");
         }
 
-        final int size = this.connections.size();
+        final int size = connectionList.size();
 
-        final int start = Math.floorMod(this.cursor.getAndIncrement(), size);
+        final int start = Math.floorMod(routingKey, size);
 
-        for (int offset = 0; offset < size; offset++) {
-            final StatefulRedisConnection<String, String> current = this.connections.get((start + offset) % size);
+        final StatefulRedisConnection<String, String> connection = connectionList.get(start);
+        if (connection.isOpen()) {
+            return connection;
+        }
 
-            if (current.isOpen()) {
-                return current;
+        for (final int offset : IntStream.range(1, size).toArray()) {
+            final StatefulRedisConnection<String, String> alternateConnection = connectionList.get((start + offset) % size);
+            if (alternateConnection.isOpen()) {
+                return alternateConnection;
             }
         }
 
@@ -284,25 +270,15 @@ public final class RedisDriver {
     }
 
     private static ClientResources resources() {
-        return ClientResources.builder()
-                .reconnectDelay(Delay.exponential(RECONNECT_MINIMUM.toMillis(), RECONNECT_MAXIMUM.toMillis(), TimeUnit.MILLISECONDS, 2))
-                .build();
+        return ClientResources.builder().reconnectDelay(Delay.exponential(RECONNECT_MINIMUM.toMillis(), RECONNECT_MAXIMUM.toMillis(), TimeUnit.MILLISECONDS, 2)).build();
     }
 
     private static ClientOptions options() {
-        return ClientOptions.builder()
-                .autoReconnect(true)
-                .socketOptions(SocketOptions.builder().connectTimeout(CONNECT_TIMEOUT).keepAlive(true).build())
-                .timeoutOptions(TimeoutOptions.enabled(COMMAND_TIMEOUT))
-                .build();
+        return ClientOptions.builder().autoReconnect(true).socketOptions(SocketOptions.builder().connectTimeout(CONNECT_TIMEOUT).keepAlive(true).build()).timeoutOptions(TimeoutOptions.enabled(COMMAND_TIMEOUT)).build();
     }
 
     private RedisURI createRedisURI() {
-        final RedisURI.Builder builder = RedisURI.builder()
-                .withHost(this.redisSettings.getHost())
-                .withPort(this.redisSettings.getPort())
-                .withDatabase(this.redisSettings.getDatabase())
-                .withTimeout(this.redisSettings.getTimeout());
+        final RedisURI.Builder builder = RedisURI.builder().withHost(this.redisSettings.getHost()).withPort(this.redisSettings.getPort()).withDatabase(this.redisSettings.getDatabase()).withTimeout(this.redisSettings.getTimeout());
 
         if (this.redisSettings.getUsername() != null && !this.redisSettings.getUsername().isEmpty()) {
             builder.withAuthentication(this.redisSettings.getUsername(), this.redisSettings.getPassword() == null ? new char[0] : this.redisSettings.getPassword().toCharArray());

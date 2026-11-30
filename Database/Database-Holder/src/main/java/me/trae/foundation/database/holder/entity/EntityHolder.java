@@ -1,11 +1,14 @@
 package me.trae.foundation.database.holder.entity;
 
+import lombok.AccessLevel;
 import lombok.CustomLog;
 import lombok.Getter;
 import me.trae.foundation.database.api.declaration.DeclarationLoader;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.event.ChangeEvent;
 import me.trae.foundation.database.api.exception.OwnershipException;
+import me.trae.foundation.database.api.exception.SchemaException;
+import me.trae.foundation.database.api.exception.VersionConflictException;
 import me.trae.foundation.database.api.holder.Holder;
 import me.trae.foundation.database.api.index.GroupedIndex;
 import me.trae.foundation.database.api.index.UniqueIndex;
@@ -16,11 +19,14 @@ import me.trae.foundation.database.api.repository.Repository;
 import me.trae.foundation.database.api.storage.Storage;
 import me.trae.foundation.database.api.storage.VersionedEntity;
 import me.trae.foundation.database.api.tier.Tier;
+import me.trae.foundation.database.api.write.WriteKind;
+import me.trae.foundation.database.api.write.change.ChangeType;
 import me.trae.foundation.database.holder.context.HolderContext;
 import me.trae.foundation.database.holder.context.HolderContextFactory;
 import me.trae.foundation.database.holder.event.EventApplier;
 import me.trae.foundation.database.holder.event.EventMailbox;
 import me.trae.foundation.database.holder.refresh.HoldRefresher;
+import me.trae.foundation.database.holder.write.BufferedCounters;
 import me.trae.foundation.database.holder.write.EntityWriter;
 import me.trae.foundation.database.index.GroupedIndexStore;
 import me.trae.foundation.database.index.IndexUpdater;
@@ -43,17 +49,20 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.Lock;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 @CustomLog
 @Getter
 public abstract class EntityHolder<EntityType extends Entity, RepositoryType extends Repository<EntityType>> implements Holder<EntityType> {
 
+    private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(5L);
+
     private static final int RELOAD_ATTEMPTS = 3;
     private static final int EVENT_WORKERS = 4;
     private static final int CHANNELS = 64;
-    private static final Duration CLOSE_INTERVAL = Duration.ofSeconds(2);
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor(runnable -> {
         final Thread thread = new Thread(runnable, "Database-Refetch");
@@ -77,8 +86,6 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
     private final Set<UUID> subscriptions = ConcurrentHashMap.newKeySet();
     private final List<Object> channelList = Stream.generate(Object::new).limit(CHANNELS).collect(Collectors.toCollection(ArrayList::new));
 
-    private volatile boolean owned, claimed;
-
     private final Class<EntityType> entityType;
     private final RepositoryType repository;
     private final HolderContext<EntityType> context;
@@ -89,22 +96,57 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
     private final EventMailbox mailbox;
     private final HoldRefresher<EntityType> refresher;
 
-    protected EntityHolder(final Class<EntityType> entityType, final RepositoryType repository, final HolderContextFactory contextFactory, final Set<Tier> tiers, final Class<?>... declarations) {
+    @Getter(AccessLevel.NONE)
+    private final BufferedCounters<EntityType> bufferedCounters;
+
+    private volatile boolean owned, claimed, interrupted;
+
+    protected EntityHolder(final Class<EntityType> entityType, final RepositoryType repository, final HolderContextFactory contextFactory, final Set<Tier> tiers, final Duration counterInterval, final int counterLimit, final Class<?>... declarations) {
         DeclarationLoader.load(declarations);
 
         this.entityType = entityType;
         this.repository = repository;
-        this.context = contextFactory.create(repository, tiers);
+        this.context = counterInterval == null ? contextFactory.create(repository, tiers) : contextFactory.createBuffered(repository, tiers);
         this.properties = PropertyRegistry.getProperties(entityType);
         this.updater = new IndexUpdater(this.context.getIndexStores());
-        this.writer = new EntityWriter<>(this.context.getTable(), this.context.getTenant(), this.properties, this.context.getAuthority(), this.context.getPersistence(), this::refetch, this.context.getGate(), tiers.contains(Tier.LOCAL), this::holds, id -> this.local(id).orElse(null));
-        this.applier = new EventApplier<>(this.properties, this.context.getStorageMap().get(Tier.LOCAL), this.writer, this.updater, this.context.getDecoder(), this::refetch, this::release);
-        this.mailbox = new EventMailbox(this.events, this::apply);
+        this.writer = new EntityWriter<>(
+                this.context.getTable(),
+                this.context.getTenant(),
+                this.properties,
+                this.context.getAuthority(),
+                this.context.getPersistence(),
+                this::refetch,
+                this.context.getGate(),
+                this.context.isPostgresFirst() ? this.context.getTiers().contains(Tier.LOCAL) : tiers.contains(Tier.LOCAL),
+                this::holds,
+                id -> this.local(id).orElse(null)
+        );
+        this.applier = new EventApplier<>(
+                this.properties,
+                this.context.getStorageMap().get(Tier.LOCAL),
+                this.writer,
+                this.updater,
+                this.context.getDecoder(),
+                this::refetch,
+                this::release
+        );
+        this.mailbox = new EventMailbox(this.events, this::apply, this.context.isPostgresFirst());
         this.refresher = new HoldRefresher<>(this::getHeld, this::refreshAll, this.context.getRefreshInterval());
+        this.bufferedCounters = counterInterval == null ? null : new BufferedCounters<>(
+                repository,
+                this.writer,
+                this.context.getStorageMap().get(Tier.LOCAL),
+                counterInterval,
+                counterLimit
+        );
 
         Optional.ofNullable(this.context.getStorageMap().get(Tier.LOCAL)).ifPresent(storage -> storage.onEviction(this.evictions::add));
 
         contextFactory.register(this);
+    }
+
+    protected EntityHolder(final Class<EntityType> entityType, final RepositoryType repository, final HolderContextFactory contextFactory, final Set<Tier> tiers, final Class<?>... declarations) {
+        this(entityType, repository, contextFactory, tiers, null, 0, declarations);
     }
 
     @Override
@@ -163,9 +205,7 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
 
     @Override
     public List<EntityType> getHeld() {
-        final List<EntityType> entities = Optional.ofNullable(this.context.getStorageMap().get(Tier.LOCAL))
-                .map(storage -> new ArrayList<EntityType>(storage.values()))
-                .orElseGet(ArrayList::new);
+        final List<EntityType> entities = Optional.ofNullable(this.context.getStorageMap().get(Tier.LOCAL)).map(storage -> new ArrayList<EntityType>(storage.values())).orElseGet(ArrayList::new);
 
         this.drain();
 
@@ -174,6 +214,10 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
 
     @Override
     public void holdAll() {
+        if (!this.context.getTiers().contains(Tier.POSTGRES)) {
+            return;
+        }
+
         this.claim();
 
         final List<EntityType> entities = this.repository.find(Query.all());
@@ -188,35 +232,80 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
 
         this.updater.index(held);
 
-        final List<UUID> ids = held.stream().map(Entity::getId).collect(Collectors.toCollection(ArrayList::new));
-
         this.drain();
 
         this.reconcile(keys);
 
         if (LOGGER.isDebugEnabled()) {
-            LOGGER.debug("Held {} of {} entities on {}", ids.size(), entities.size(), this.context.getTable());
+            LOGGER.debug("Held {} of {} entities on {}", held.size(), entities.size(), this.context.getTable());
         }
     }
 
     @Override
     public void hold(final UUID id) {
+        if (!this.context.isPostgresFirst() && this.bufferedCounters == null) {
+            this.loadHold(id);
+            return;
+        }
+
+        final Lock lock = this.writer.lock(id).writeLock();
+        lock.lock();
+
+        try {
+            if (this.bufferedCounters == null || !this.holds(id)) {
+                this.loadHold(id);
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void loadHold(final UUID id) {
+        if (this.context.isPostgresFirst()) {
+            this.context.getSnapshot().apply(id).ifPresent(snapshot -> this.take(snapshot.getEntity(), snapshot.getVersion()));
+            return;
+        }
+
         this.context.getSnapshot().apply(id).ifPresentOrElse(snapshot -> this.take(snapshot.getEntity(), snapshot.getVersion()), () -> this.get(id).ifPresent(this::take));
     }
 
     @Override
     public void release(final UUID id) {
+        this.release(id, null);
+    }
+
+    private void release(final UUID id, final Long tracked) {
         this.context.getGate().enter();
 
         try {
             synchronized (this.writer.state(id)) {
-                this.updater.unindex(id);
+                if (tracked != null && this.writer.getVersion(id) != tracked) {
+                    return;
+                }
+
+                if (!this.context.isPostgresFirst()) {
+                    this.updater.unindex(id);
+                }
 
                 Optional.ofNullable(this.context.getStorageMap().get(Tier.LOCAL)).ifPresent(storage -> storage.remove(id));
 
                 this.subscriptions.remove(id);
 
-                this.writer.clearVersion(id);
+                if (this.bufferedCounters != null && this.writer.isDeleted(id)) {
+                    this.bufferedCounters.discard(id);
+                }
+
+                if (this.context.isPostgresFirst()) {
+                    this.writer.untrack(id);
+
+                    try {
+                        this.updater.unindex(id);
+                    } catch (final RuntimeException exception) {
+                        LOGGER.warn("Could not remove index entries for {}, {}", id, exception.getMessage());
+                    }
+                } else {
+                    this.writer.clearVersion(id);
+                }
             }
 
             this.reconcile(id);
@@ -243,7 +332,7 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
         try {
             this.writer.save(entity);
 
-            this.updater.index(entity);
+            this.afterWrite(entity.getId(), () -> this.updater.index(entity));
         } finally {
             this.context.getGate().exit();
         }
@@ -251,14 +340,21 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
 
     @Override
     public <Value> void set(final EntityType entity, final Property<EntityType, Value> property, final Value value) {
+        this.requirePersistent(property);
         this.authorize();
 
         this.context.getGate().enter();
 
         try {
-            this.writer.set(entity, property, value);
+            this.writer.set(entity, property, value, this.context.isPostgresFirst());
 
-            this.updater.index(entity, property);
+            this.afterWrite(entity.getId(), () -> this.updater.index(entity, property));
+        } catch (final VersionConflictException exception) {
+            if (this.context.isPostgresFirst() && this.holds(entity.getId())) {
+                this.refetch(entity.getId());
+            }
+
+            throw exception;
         } finally {
             this.context.getGate().exit();
         }
@@ -266,6 +362,7 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
 
     @Override
     public long increment(final EntityType entity, final Property<EntityType, Long> property, final long delta) {
+        this.requirePersistent(property);
         this.authorize();
 
         this.context.getGate().enter();
@@ -273,7 +370,7 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
         try {
             final long value = this.writer.increment(entity, property, delta);
 
-            this.updater.index(entity, property);
+            this.afterWrite(entity.getId(), () -> this.updater.index(entity, property));
 
             return value;
         } finally {
@@ -287,7 +384,27 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
     }
 
     @Override
+    public boolean incrementBuffered(final UUID id, final Property<EntityType, Long> property, final long delta) {
+        if (this.bufferedCounters == null) {
+            return Holder.super.incrementBuffered(id, property, delta);
+        }
+
+        this.context.getGate().enter();
+
+        try {
+            return this.bufferedCounters.add(id, property, delta);
+        } finally {
+            this.context.getGate().exit();
+        }
+    }
+
+    public boolean hasBufferedCounters() {
+        return this.bufferedCounters != null;
+    }
+
+    @Override
     public boolean decrementIfAtLeast(final EntityType entity, final Property<EntityType, Long> property, final long delta, final long floor) {
+        this.requirePersistent(property);
         this.authorize();
 
         this.context.getGate().enter();
@@ -296,7 +413,7 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
             final boolean decremented = this.writer.decrementIfAtLeast(entity, property, delta, floor);
 
             if (decremented) {
-                this.updater.index(entity, property);
+                this.afterWrite(entity.getId(), () -> this.updater.index(entity, property));
             }
 
             return decremented;
@@ -314,7 +431,7 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
         try {
             this.writer.delete(entity);
 
-            this.release(entity.getId());
+            this.afterWrite(entity.getId(), () -> this.release(entity.getId()));
         } finally {
             this.context.getGate().exit();
         }
@@ -331,30 +448,80 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
         }
     }
 
+    public void start() {
+        this.refresher.start();
+
+        if (this.bufferedCounters != null) {
+            this.bufferedCounters.start();
+        }
+    }
+
     public void close() {
         this.refresher.stop();
 
-        this.events.shutdown();
+        if (this.bufferedCounters != null) {
+            this.bufferedCounters.stop();
+        }
 
+        this.events.shutdown();
         this.executor.shutdown();
 
-        this.settle(this.events);
+        final long deadline = System.nanoTime() + CLOSE_TIMEOUT.toNanos();
+        this.settle(this.events, deadline);
+        this.settle(this.executor, deadline);
+    }
 
-        this.settle(this.executor);
+    private void requirePersistent(final Property<?, ?> property) {
+        if (this.context.isPostgresFirst() && !property.isPersistent()) {
+            throw new SchemaException("PostgreSQL-first writes require a persistent property, %s is memory-only".formatted(property.getColumn()));
+        }
+    }
+
+    private void afterWrite(final UUID id, final Runnable localUpdate) {
+        if (!this.context.isPostgresFirst()) {
+            localUpdate.run();
+            return;
+        }
+
+        try {
+            localUpdate.run();
+        } catch (final RuntimeException exception) {
+            LOGGER.error("Could not finish local synchronization after committing {}", id, exception);
+            this.refetch(id);
+        }
+
+        this.context.getReplication().accept(id);
     }
 
     private List<EntityType> collect(final Collection<UUID> ids) {
-        final List<EntityType> entities = new ArrayList<>();
+        final List<EntityType> entityList = new ArrayList<>(ids.size());
+        final List<UUID> missingIdList = new ArrayList<>();
+        final Storage<UUID, EntityType> storage = this.context.getStorageMap().get(Tier.LOCAL);
 
-        final List<UUID> missing = new ArrayList<>();
+        for (final UUID id : ids) {
+            final EntityType entity = storage == null ? null : storage.get(id).orElse(null);
+            if (entity == null) {
+                missingIdList.add(id);
+            } else {
+                entityList.add(entity);
+            }
+        }
 
-        ids.forEach(id -> this.local(id).ifPresentOrElse(entities::add, () -> missing.add(id)));
+        if (missingIdList.isEmpty()) {
+            return entityList;
+        }
 
-        final Map<UUID, VersionedEntity<EntityType>> snapshots = this.context.getSnapshots().apply(missing);
+        final Map<UUID, VersionedEntity<EntityType>> snapshotMap = this.context.getSnapshots().apply(missingIdList);
+        for (final UUID id : missingIdList) {
+            final VersionedEntity<EntityType> snapshot = snapshotMap.get(id);
+            if (snapshot == null) {
+                this.get(id).ifPresent(entityList::add);
+            } else {
+                entityList.add(snapshot.getEntity());
+            }
+        }
 
-        missing.forEach(id -> this.resolve(id, snapshots.get(id)).ifPresent(entities::add));
-
-        return entities;
+        return entityList;
     }
 
     private void member(final UUID id, final List<EntityType> entities) {
@@ -370,10 +537,6 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
 
     private Optional<EntityType> local(final UUID id) {
         return Optional.ofNullable(this.context.getStorageMap().get(Tier.LOCAL)).flatMap(storage -> storage.get(id));
-    }
-
-    private Optional<EntityType> resolve(final UUID id, final VersionedEntity<EntityType> snapshot) {
-        return snapshot == null ? this.get(id) : Optional.of(snapshot.getEntity());
     }
 
     private void take(final EntityType entity, final long version) {
@@ -397,13 +560,23 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
     private boolean store(final EntityType entity, final long version, final boolean index) {
         try {
             synchronized (this.writer.state(entity.getId())) {
-                if (!this.writer.install(entity.getId(), version)) {
+                if (this.bufferedCounters != null && this.holds(entity.getId())) {
+                    return false;
+                }
+
+                if (this.context.isPostgresFirst() && !this.holds(entity.getId())) {
+                    this.writer.setVersion(entity.getId(), version);
+                } else if (!this.writer.install(entity.getId(), version)) {
                     return false;
                 }
 
                 final Storage<UUID, EntityType> storage = this.context.getStorageMap().get(Tier.LOCAL);
 
                 if (storage != null) {
+                    if (this.bufferedCounters != null) {
+                        this.bufferedCounters.overlay(entity);
+                    }
+
                     storage.put(entity.getId(), entity);
 
                     if (!storage.contains(entity.getId())) {
@@ -430,7 +603,7 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
 
     private void store(final VersionedEntity<EntityType> snapshot, final EntityType entity, final List<EntityType> held) {
         if (snapshot == null) {
-            if (this.store(entity, 0L, false)) {
+            if (!this.context.isPostgresFirst() && this.store(entity, 0L, false)) {
                 held.add(entity);
             }
             return;
@@ -453,7 +626,14 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
 
     private void apply(final ChangeEvent event) {
         try {
-            this.applier.apply(event);
+            if (this.context.isPostgresFirst()) {
+                this.reloadCommitted(event.getKey().getId());
+            } else if (this.bufferedCounters != null && event.getKind() != WriteKind.DELETE
+                    && event.getChanges().stream().anyMatch(change -> change.getType() != ChangeType.INCREMENT)) {
+                this.reload(event.getKey().getId());
+            } else {
+                this.applier.apply(event);
+            }
         } catch (final RuntimeException exception) {
             if (LOGGER.isErrorEnabled()) {
                 LOGGER.error("Failed to apply event for {}", event.getKey().getId(), exception);
@@ -483,28 +663,46 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
         }
     }
 
-    private void settle(final ExecutorService service) {
-        long waited = 0L;
+    private void settle(final ExecutorService service, final long deadline) {
+        while (!service.isTerminated()) {
+            final long remaining = deadline - System.nanoTime();
+            if (remaining <= 0L) {
+                final int cancelled = service.shutdownNow().size();
+                LOGGER.warn("Stopped waiting for {} holder worker after {} seconds, cancelled {} queued tasks", this.context.getTable(), CLOSE_TIMEOUT.toSeconds(), cancelled);
+                return;
+            }
 
-        while (!this.await(service)) {
-            waited += CLOSE_INTERVAL.toSeconds();
-
-            if (LOGGER.isWarnEnabled()) {
-                LOGGER.warn("Waiting on {} queued events for {} after {} seconds of close", this.mailbox.getPending(), this.context.getTable(), waited);
+            try {
+                service.awaitTermination(remaining, TimeUnit.NANOSECONDS);
+            } catch (final InterruptedException exception) {
+                this.interrupted = true;
             }
         }
     }
 
-    private boolean await(final ExecutorService service) {
+    private void reload(final UUID id) {
+        if (this.context.isPostgresFirst()) {
+            this.reloadCommitted(id);
+            return;
+        }
+
+        if (this.bufferedCounters == null) {
+            this.reloadRedis(id);
+            return;
+        }
+
+        final Lock lock = this.writer.lock(id).writeLock();
+        lock.lock();
+
         try {
-            return service.awaitTermination(CLOSE_INTERVAL.toMillis(), TimeUnit.MILLISECONDS);
-        } catch (final InterruptedException exception) {
-            return false;
+            this.reloadRedis(id);
+        } finally {
+            lock.unlock();
         }
     }
 
-    private void reload(final UUID id) {
-        for (int attempt = 0; attempt < RELOAD_ATTEMPTS; attempt++) {
+    private void reloadRedis(final UUID id) {
+        for (final int ignored : IntStream.range(0, RELOAD_ATTEMPTS).toArray()) {
             if (!this.holds(id)) {
                 return;
             }
@@ -525,16 +723,45 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
         }
     }
 
+    private void reloadCommitted(final UUID id) {
+        if (!this.holds(id)) {
+            return;
+        }
+
+        final Lock lock = this.writer.lock(id).writeLock();
+        lock.lock();
+
+        try {
+            final VersionedEntity<EntityType> snapshot = this.context.getSnapshot().apply(id).orElse(null);
+            if (snapshot == null) {
+                this.release(id);
+                return;
+            }
+
+            synchronized (this.writer.state(id)) {
+                this.local(id).ifPresent(entity -> {
+                    this.writer.refresh(entity, snapshot);
+                    this.updater.index(entity);
+                });
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
     private boolean recover(final UUID id, final long tracked) {
         if (!this.context.getTiers().contains(Tier.REDIS)) {
             return this.fallback(id).map(snapshot -> this.install(id, snapshot, tracked)).orElse(true);
         }
 
-        this.release(id);
-
-        if (LOGGER.isWarnEnabled()) {
-            LOGGER.warn("Released {} on {} after the authority reported no row, the next read reloads it", id, this.context.getTable());
+        if (tracked >= 0L || this.bufferedCounters != null && tracked == BufferedCounters.UNKNOWN_VERSION) {
+            final Optional<VersionedEntity<EntityType>> snapshot = this.context.getRecovery().apply(id, Math.max(tracked, 0L));
+            if (snapshot.isPresent()) {
+                return this.install(id, snapshot.get(), tracked);
+            }
         }
+
+        this.release(id, tracked);
 
         return true;
     }
@@ -557,6 +784,17 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
                     return false;
                 }
 
+                if (this.bufferedCounters != null) {
+                    this.bufferedCounters.overlay(snapshot.getEntity());
+                    this.writer.setVersion(id, snapshot.getVersion());
+                    this.local(id).ifPresent(entity -> {
+                        this.writer.refresh(entity, snapshot);
+                        this.updater.index(entity);
+                    });
+
+                    return true;
+                }
+
                 if (storage != null) {
                     storage.put(id, snapshot.getEntity());
                 }
@@ -577,6 +815,14 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
     }
 
     private void refreshAll(final List<EntityType> entities) {
+        if (this.context.isPostgresFirst()) {
+            this.refreshCommitted(entities);
+            this.context.getRefresher().accept(entities.stream().filter(entity -> this.holds(entity.getId())).toList());
+            this.drain();
+            this.revalidate();
+            return;
+        }
+
         this.context.getRefresher().accept(entities);
 
         this.sweep(entities);
@@ -584,6 +830,18 @@ public abstract class EntityHolder<EntityType extends Entity, RepositoryType ext
         this.drain();
 
         this.revalidate();
+    }
+
+    private void refreshCommitted(final List<EntityType> entities) {
+        final List<UUID> idList = entities.stream().map(Entity::getId).toList();
+        final Map<UUID, VersionedEntity<EntityType>> snapshotMap = this.context.getSnapshots().apply(idList);
+
+        entities.forEach(entity -> {
+            final VersionedEntity<EntityType> snapshot = snapshotMap.get(entity.getId());
+            if (snapshot == null || !this.writer.matches(entity, snapshot)) {
+                this.reloadCommitted(entity.getId());
+            }
+        });
     }
 
     private void revalidate() {

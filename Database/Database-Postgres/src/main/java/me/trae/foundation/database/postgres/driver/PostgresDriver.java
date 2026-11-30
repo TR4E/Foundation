@@ -19,11 +19,14 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import java.util.concurrent.ConcurrentHashMap;
 
 @CustomLog
 @RequiredArgsConstructor
 public final class PostgresDriver {
+
+    private static final Duration CONNECTION_TIMEOUT = Duration.ofSeconds(30L);
 
     private static final int CREATION_ATTEMPTS = 10;
     private static final long CREATION_RETRY_DELAY = 250L;
@@ -43,13 +46,17 @@ public final class PostgresDriver {
     private volatile DSLContext dslContext;
     private volatile Connection ownership;
 
-    public synchronized void connect() {
+    public void connect() {
+        this.connect(CONNECTION_TIMEOUT);
+    }
+
+    public synchronized void connect(final Duration connectionTimeout) {
         if (this.isConnected()) {
             return;
         }
 
         try {
-            this.connectToConfiguredDatabase();
+            this.connectToConfiguredDatabase(connectionTimeout);
         } catch (final RuntimeException exception) {
             if (!this.isDatabaseMissing(exception)) {
                 this.disconnect();
@@ -61,7 +68,7 @@ public final class PostgresDriver {
 
             try {
                 this.createDatabaseIfMissing();
-                this.connectToConfiguredDatabase();
+                this.connectToConfiguredDatabase(connectionTimeout);
             } catch (final RuntimeException creationException) {
                 this.disconnect();
                 if (LOGGER.isErrorEnabled()) {
@@ -227,7 +234,7 @@ public final class PostgresDriver {
         }
     }
 
-    private void connectToConfiguredDatabase() {
+    private void connectToConfiguredDatabase(final Duration connectionTimeout) {
         final HikariConfig hikariConfig = new HikariConfig();
 
         hikariConfig.setDriverClassName("org.postgresql.Driver");
@@ -235,6 +242,7 @@ public final class PostgresDriver {
         hikariConfig.setUsername(this.postgresSettings.getUsername());
         hikariConfig.setPassword(this.postgresSettings.getPassword());
         hikariConfig.setMaximumPoolSize(this.postgresSettings.getMaximumPoolSize());
+        hikariConfig.setConnectionTimeout(connectionTimeout.toMillis());
         hikariConfig.setPoolName("foundation-database");
 
         this.dataSource = new HikariDataSource(hikariConfig);

@@ -67,7 +67,7 @@ public final class DeepRuntimeTest extends RuntimeFixture {
     }
 
     @Test
-    void writePayloadIsVersionOriginChanges() throws Exception {
+    void writeNotificationCarriesCommittedVersionAndOrigin() throws Exception {
         try (final Node node = new Node(AllBean.class, Duration.ofSeconds(30))) {
             final Item item = node.seed();
 
@@ -78,9 +78,10 @@ public final class DeepRuntimeTest extends RuntimeFixture {
 
                 final String payload = payloadProbe.next();
 
-                assertEquals("1", payload.split("\n")[0]);
+                assertEquals(Long.toString(node.getItemRepository().snapshot(item.getId()).orElseThrow().getVersion()), payload.split("\n")[0]);
                 assertEquals(node.getRedisDriver().getInstanceId(), payload.split("\n")[1]);
-                assertEquals("payload", RedisEvents.decode(new EntityKey("deep_items", null, item.getId()), payload).getChanges().getFirst().getValue());
+                assertTrue(RedisEvents.decode(new EntityKey("deep_items", null, item.getId()), payload).getChanges().isEmpty());
+                assertEquals("payload", node.getRedisDriver().getCommands().hget(path(item.getId()), "value"));
             }
         }
     }
@@ -126,7 +127,7 @@ public final class DeepRuntimeTest extends RuntimeFixture {
         try (final Node node = new Node(AllBean.class, Duration.ofSeconds(30))) {
             final Item item = node.seed();
 
-            node.getItemHolder().hold(item.getId());
+            node.getItemHolder().get(item.getId()).orElseThrow();
 
             try (final PayloadProbe payloadProbe = new PayloadProbe(item.getId())) {
                 for (final String value : new String[]{null, "", null}) {
@@ -281,7 +282,7 @@ public final class DeepRuntimeTest extends RuntimeFixture {
         try (final Node node = new Node(RedisBean.class, Duration.ofSeconds(30))) {
             final Item item = node.seed();
 
-            node.getItemHolder().hold(item.getId());
+            node.getItemHolder().get(item.getId()).orElseThrow();
 
             try (final var executorService = Executors.newFixedThreadPool(8)) {
                 final List<java.util.concurrent.Future<?>> futureList = IntStream.range(0, 8)
@@ -305,7 +306,7 @@ public final class DeepRuntimeTest extends RuntimeFixture {
         try (final Node node = new Node(RedisBean.class, Duration.ofSeconds(30))) {
             final Item item = node.seed();
 
-            node.getItemHolder().hold(item.getId());
+            node.getItemHolder().get(item.getId()).orElseThrow();
             this.writer(node).apply(
                     path(item.getId()),
                     channel(item.getId()),
@@ -395,20 +396,20 @@ public final class DeepRuntimeTest extends RuntimeFixture {
     }
 
     @Test
-    void refresherKeepsHeldRedisEntityAlive() throws Exception {
+    void committedRedisCacheExpiresWhileLocalHoldRemains() throws Exception {
         try (final Node node = new Node(AllBean.class, Duration.ofMillis(500))) {
             final Item item = node.seed();
 
+            assertTrue(node.getItemHolder().get(item.getId()).isPresent());
             node.getItemHolder().hold(item.getId());
-            Thread.sleep(1400L);
+            await(() -> node.getRedisDriver().getCommands().exists(path(item.getId())) == 0L);
 
-            assertTrue(node.getRedisDriver().getCommands().exists(path(item.getId())) > 0);
-            assertTrue(node.getRedisDriver().getCommands().pttl(path(item.getId())) > 0L);
+            assertTrue(node.getItemHolder().holds(item.getId()));
         }
     }
 
     @Test
-    void batchedIncrementsPersistAllAcceptedWrites() {
+    void ordinaryIncrementsPersistBeforeReturning() {
         try (final Node node = new Node(RedisBean.class, Duration.ofSeconds(30))) {
             final Item item = node.seed();
 
@@ -419,9 +420,7 @@ public final class DeepRuntimeTest extends RuntimeFixture {
             node.getItemHolder().increment(loadedItem, ItemProperty.COUNTER, 1L);
             node.getItemHolder().increment(loadedItem, ItemProperty.COUNTER, 1L);
             node.getItemHolder().increment(loadedItem, ItemProperty.COUNTER, 1L);
-            node.flush();
-
-            assertEquals(0, node.getCoreDatabase().getBatchQueue().size(), "Accepted increments must not remain queued after flush");
+            assertEquals(0, node.getCoreDatabase().getBatchQueue().size(), "Ordinary increments must bypass the batch queue");
             assertEquals(3L, node.getItemRepository().findById(item.getId()).orElseThrow().getCounter());
         }
     }
@@ -432,11 +431,12 @@ public final class DeepRuntimeTest extends RuntimeFixture {
             final Item item = node.seed();
 
             node.getItemHolder().hold(item.getId());
-            node.getRedisDriver().getCommands().hset(path(item.getId()), "version", "5");
+            final long version = node.getItemRepository().apply(write(item.getId(), WriteKind.UPDATE, 0L, increment(1L))).getVersion();
+            node.getRedisDriver().getCommands().hset(path(item.getId()), "version", "999");
             node.getItemHolder().release(item.getId());
             node.getItemHolder().hold(item.getId());
 
-            assertEquals(5L, node.getItemHolder().getWriter().getVersion(item.getId()), "Refetch must retain backend version for optimistic writes");
+            assertEquals(version, node.getItemHolder().getWriter().getVersion(item.getId()));
         }
     }
 

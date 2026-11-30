@@ -59,23 +59,29 @@ getByIndex and getAllByIndex have no SQL fallback. Grouped results omit IDs whos
 
 ## Writing entities
 
-On a Redis hit, hold(id) reads the entity and version in one snapshot. holdAll reads the repository, obtains versions for the loaded IDs and submits their subscriptions as one collection. With bounded LOCAL storage, Core wires eviction to release the ID.
+Ordinary Core holders load the entity and its tracked version from PostgreSQL on `hold(id)`. Dedicated stats holders use a Redis snapshot when available. With POSTGRES enabled, `holdAll` reads the repository, obtains versions for the loaded IDs and submits their subscriptions as one collection. With bounded LOCAL storage, Core wires eviction to release the ID.
 
-`save` produces SET changes for persistent properties. `set` writes one property. The writer uses 1,024 stripes and calls the authority before assigning a local property and uses the returned version to decide whether to apply the result. With Redis and POSTGRES, Core submits successful writes to the PostgreSQL queue. Holders update affected runtime indexes and request a reload when a write uses a different object from the held copy.
+`save` produces SET changes for persistent properties. `set` and `update` write one property. The writer uses 256 stripes, calls the authority before assigning a local property and uses the returned version to decide whether to apply the result. Ordinary Core holders with POSTGRES commit there before updating the held entity, indexes and any Redis cache.
+
+With [PostgreSQL-first operation](../Database-Core/README.md#postgresql-first-operation), pass the property and its new value to `update` without editing the held entity first. The setter runs after PostgreSQL commits, then Core updates Redis and publishes the refresh notification. The optional success and error callbacks run on the calling thread.
+
+The [buffered stats holder constructor](../README.md#buffered-gameplay-counters) enables `incrementBuffered(id, property, delta)` for registered persistent, unconverted `Long` properties. The row must be held. The caller gets an immediate local update when the delta is accepted. Pending deltas from a released row can still flush. A delete discards pending deltas when the holder observes it, and the SQL batch updates existing rows only.
 
 Use unconverted `Long` properties for counters. `increment` and `decrement` return the new value. `decrementIfAtLeast(entity, property, delta, floor)` returns whether the authority accepted the debit. It accepts a result equal to the floor. A refusal keeps the Java property unchanged and produces no persistence write. In the Redis path, an accepted debit publishes and persists as a negative increment.
 
-Hold and reload read the Redis hash version when that storage is available. A plain `get` leaves tracking alone. An ordinary write with no tracked version can fall through to PostgreSQL when the hash is absent. A guarded decrement requires a Redis hash when Redis is the authority. A delete marker rejects later writes on the deleted entity. A successful SAVE can recreate it.
+A plain `get` leaves tracking alone. On dedicated stats holders, hold and reload read the Redis hash version when available. If the hash is missing, Core can recover a locally held entity from PostgreSQL and retry the Redis write. Writes to entities that cannot be recovered produce a version conflict. A stats-holder delete marker rejects later writes on the deleted entity. A successful SAVE can recreate it.
 
 `delete` calls the authority and releases the ID. `reindex` updates runtime keys. Use direct setters to construct values before a full save.
 
 ## Remote events and refresh
 
-Core filters own-origin messages. The holder dispatches events on a single FIFO executor. For held entities, the next version applies its SET and INCREMENT changes and refreshes runtime index keys. Duplicate UPDATE versions are ignored. DELETE evicts the held object, unindexes the ID and leaves a delete marker before version checks for other write kinds.
+Core filters own-origin messages. The holder processes events per UUID and can process different UUIDs in parallel. On dedicated stats holders, the next version applies SET and INCREMENT changes and refreshes runtime index keys. Duplicate UPDATE versions are ignored. DELETE evicts the held object, unindexes the ID and leaves a delete marker before version checks for other write kinds.
 
-A version gap, a failed event application or a SAVE at or below the tracked version queues a reload on the holder's refetch executor. A reload checks that the ID is still held. It reads the Redis entity and version from one hash snapshot and falls back through the Redis/POSTGRES lookup on a miss. Under the state lock it installs the result only if the tracked version has stayed the same. This also lets a SAVE that recreated a hash at a lower version refresh the held copy.
+On stats holders, a version gap, a failed event application or a SAVE at or below the tracked version queues a reload. The reload checks that the ID is still held and reads the Redis entity and version in one snapshot. On a miss, it attempts recovery and releases the ID if recovery finds no entity. It installs the result only if the tracked version has stayed the same.
 
-`HoldRefresher` uses a daemon scheduler to refresh Redis entity and unique-index TTLs for held IDs. Each tick passes the held list to the refresher callback. The Core callback batches entity expiry and refreshes unique indexes by collection. `close()` stops the refresher and shuts down both event and refetch executors. Core closes its registered holders during shutdown.
+`HoldRefresher` runs on a daemon scheduler. For stats holders it batches Redis entity expiry refreshes. `close()` stops the refresher and shuts down both event and refetch executors. Core closes its registered holders during shutdown.
+
+In PostgreSQL-first mode, Redis events trigger a PostgreSQL refresh of the held object. The refresher also checks held entities against PostgreSQL to catch missed notifications. Redis entity keys retain their own expiry.
 
 ## Installation and build
 

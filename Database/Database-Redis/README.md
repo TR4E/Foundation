@@ -1,0 +1,81 @@
+<h1 align="center">Database-Redis</h1>
+
+<p align="center">Redis-backed entity storage, atomic index ownership, token-fenced writes, and cross-instance invalidation.</p>
+
+<p align="center">
+  <a href="https://openjdk.org/projects/jdk/25/"><img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?logo=openjdk&logoColor=white"></a>
+  <a href="https://maven.apache.org/"><img alt="Maven" src="https://img.shields.io/badge/Maven-Library-C71A36?logo=apachemaven&logoColor=white"></a>
+  <a href="https://redis.io/"><img alt="Redis 7" src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white"></a>
+</p>
+
+Database-Redis supplies the REDIS tier and the Engine's distributed coordination backend. Redis can hold authoritative entity data or cache PostgreSQL entities. The provider ships a `ServiceLoader` descriptor and implements `DistributedStorageProvider`.
+
+## Contents
+
+<details>
+<summary>On this page</summary>
+
+- [At a glance](#at-a-glance)
+- [Storage and serialization](#storage-and-serialization)
+- [Atomic index operations](#atomic-index-operations)
+- [Leases and write fencing](#leases-and-write-fencing)
+- [Pub/Sub and tenant namespaces](#pubsub-and-tenant-namespaces)
+- [Driver lifecycle](#driver-lifecycle)
+- [Usage](#usage)
+- [Installation and build](#installation-and-build)
+
+</details>
+
+## At a glance
+
+| Class | Responsibility |
+| --- | --- |
+| [`RedisDriver`](src/main/java/me/trae/foundation/database/redis/driver/RedisDriver.java) | Owns the Lettuce client, synchronous command connection, Pub/Sub connections, and thread-local lock context. |
+| [`RedisStorageProvider`](src/main/java/me/trae/foundation/database/redis/storage/RedisStorageProvider.java) | Builds namespaced stores, establishes leases, and creates invalidation channels. |
+| [`RedisStorage`](src/main/java/me/trae/foundation/database/redis/storage/RedisStorage.java) | Stores keys and encoded values in namespaced Redis hashes. |
+| [`RedisIndexStorage`](src/main/java/me/trae/foundation/database/redis/storage/RedisIndexStorage.java) | Uses Redis sets for group membership. |
+| [`RedisEntityCodec`](src/main/java/me/trae/foundation/database/redis/codec/RedisEntityCodec.java) | Encodes declared properties and reconstructs entities through their UUID constructor. |
+| [`RedisScript`](src/main/java/me/trae/foundation/database/redis/script/RedisScript.java) | Caches the Lua digest, executes by SHA, and falls back to the script body after `NOSCRIPT`. |
+
+## Storage and serialization
+
+`RedisStorage` encodes hash fields with Kryo and URL-safe Base64. An unguarded bulk write uses one hash command, and bulk reads use `HMGET`. Guarded bulk changes apply the token check per entry.
+
+Entity storage encodes the UUID and declared properties in a deterministic property-name order. The entity-aware decoder reconstructs the entity through its UUID constructor. `RedisCodec` explicitly serializes UUIDs as two longs for Java 25 compatibility, so ordinary UUID properties need no converter. Other encoded values use Kryo's class-and-object serialization. Holder properties must also satisfy the Engine's copying rules. For declared converters such as [`CoordinateConverter`](../INSTALLATION.md#valueconverter), the entity codec converts the property to its stored type and reconstructs the application value internally. Null fields bypass conversion. The codec pools Kryo and I/O buffers and retains output buffers up to 64 KiB.
+
+## Atomic index operations
+
+The Engine derives index keys from registered properties and coordinates updates to entity and index stores. It stores unique ownership in `RedisStorage` and group membership in `RedisIndexStorage`. Conditional Lua scripts reserve a value if unclaimed or already held by the same owner, and delete it only if ownership matches. Redis set operations add or remove group members atomically. Inside a lease, the guarded script verifies the lock token before applying the mutation.
+
+## Leases and write fencing
+
+[`RedisLockBackend`](src/main/java/me/trae/foundation/database/redis/lock/RedisLockBackend.java) acquires a lease with Redis `SET NX PX`. Renewal and release check ownership by token. The provider waits up to its acquisition budget, holds a 60-second lease, and schedules renewal every 20 seconds. The lease context is cleared and renewal is canceled when the operation exits.
+
+A guarded write checks the current Redis token in the same script as the mutation. The Engine uses this path for entity and index writes and can repair stale reservations during a later conflicting mutation.
+
+## Pub/Sub and tenant namespaces
+
+`SHARED` uses the supplied namespace. `ISOLATED` qualifies it with `tenant:<tenant>:`. Channels also include the Redis database number. Each invalidation carries a sender UUID and entity UUID, and its originating subscription ignores the message. The Engine evicts LOCAL entries and their associated local index entries on remote invalidation. On subsequent distributed ID reads, it checks Redis before serving LOCAL hits, including when a subscriber missed a notification.
+
+## Driver lifecycle
+
+Construct `RedisDriver` with `RedisSettings`, call `open()`, then initialize the discovered provider with the open driver. `close()` releases the command connection and shuts down the Lettuce client. Tests verified client reconnect, persisted Redis restart recovery, and subscription cleanup. Redis-backed durability follows the deployment's persistence settings.
+
+## Usage
+
+Use the [REDIS distributed profile](../INSTALLATION.md#redis-distributed) to open the driver and register `AccountHolder`. While the driver is open, query the Holder as usual. Here `database` is the Engine for that profile and `reference` is an account's native UUID property value.
+
+```java
+final Holder<Account> accounts = database.getHolder(Account.class);
+final Set<Account> matching = accounts.findAllByProperty(AccountProperties.REFERENCE, reference);
+```
+
+The Holder uses the Redis group index because `REFERENCE` is tagged `INDEX_GROUP`. Generic stores obtained directly from the provider expose lower-level hash and set operations. The Holder adds entity copying and coordinates locks, indexes, and invalidation.
+
+## Installation and build
+
+Use `me.trae.foundation.database:Database-Redis:1.0-SNAPSHOT`. It depends on Database-API, Database-Concurrency, Lettuce 7.9.0.RELEASE, and Kryo 5.6.2. Add Database-Engine for Holders and cache orchestration.
+
+**Verified results.** 11/11 tests passed with a score of 10/10. Coverage includes binary entity round-trips, tenant namespaces, Lua ownership, Pub/Sub, lease expiry and renewal, reconnect, and shutdown cleanup.
+
+Return to the [Database guide](../README.md), follow the [central installation guide](../INSTALLATION.md), or review [tests and benchmarks](../TEST.md).

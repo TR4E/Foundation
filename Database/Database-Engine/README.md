@@ -1,0 +1,108 @@
+<h1 align="center">Database-Engine</h1>
+
+<p align="center">The orchestration layer for typed Holders, cache coherence, property indexes, and write recovery.</p>
+
+<p align="center">
+  <a href="https://openjdk.org/projects/jdk/25/"><img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?logo=openjdk&logoColor=white"></a>
+  <a href="https://maven.apache.org/"><img alt="Maven" src="https://img.shields.io/badge/Maven-Library-C71A36?logo=apachemaven&logoColor=white"></a>
+</p>
+
+Database-Engine turns the Database-API contracts into a working entity lifecycle. It selects authoritative storage, coordinates caches and indexes, and applies the concurrency and persistence guarantees supplied by each backend.
+
+## Contents
+
+<details>
+<summary>On this page</summary>
+
+- [At a glance](#at-a-glance)
+- [Storage orchestration](#storage-orchestration)
+- [Coherence and concurrency](#coherence-and-concurrency)
+- [Properties and indexes](#properties-and-indexes)
+- [Recovery](#recovery)
+- [Usage](#usage)
+- [Benchmark results](#benchmark-results)
+- [Installation and build](#installation-and-build)
+
+</details>
+
+## At a glance
+
+| Class | Responsibility |
+| --- | --- |
+| [`DatabaseEngine`](src/main/java/me/trae/foundation/database/engine/DatabaseEngine.java) | Owns tenant identity and registers one Holder per entity class and namespace. |
+| [`EntityHolder<E>`](src/main/java/me/trae/foundation/database/engine/holder/EntityHolder.java) | Implements entity mutations, reads, index lookup, cache population, and recovery. |
+| [`StorageRegistry`](src/main/java/me/trae/foundation/database/engine/registry/StorageRegistry.java) | Discovers one `StorageProvider` per tier through `ServiceLoader`. |
+| [`PropertyRegistry<E>`](src/main/java/me/trae/foundation/database/engine/registry/PropertyRegistry.java) | Validates static property declarations, constructs copies, and computes changes. |
+| [`IndexRegistry<E>`](src/main/java/me/trae/foundation/database/engine/registry/IndexRegistry.java) | Coordinates LOCAL and REDIS group membership, unique ownership, rollback, and Redis reservation repair. |
+
+## Storage orchestration
+
+| Operation | Ordering and behavior |
+| --- | --- |
+| Select authority | POSTGRES, then REDIS, then LOCAL, choosing the first assigned tier. |
+| Read by ID | LOCAL, then REDIS, then POSTGRES, within the requested tiers. The fetch path populates earlier requested tiers after a hit. Distributed LOCAL hits also check Redis. |
+| Find one by property | Check eligible tiers in read order and verify a returned entity against the queried value. |
+| Find all by property | Query PostgreSQL directly when it is requested and the property is persistent. For cache index searches, combine matching entities by UUID and verify candidates. |
+| Save, update, delete | Reserve new unique ownership where applicable, mutate the authoritative store, then reconcile assigned caches. Before a PostgreSQL insert, persistent update, or delete, evict cached entity state and publish invalidation when enabled. |
+
+An ID lookup that misses all requested tiers can return empty after checking the authoritative tier. A cache-only miss raises an error when it cannot establish absence. Provider discovery happens at Engine construction. Register the Holder after initializing its remote providers.
+
+## Coherence and concurrency
+
+`STANDALONE` serves a LOCAL hit directly. `DISTRIBUTED` requires REDIS and subscribes to namespaced invalidations. A distributed LOCAL ID hit validates entity state against Redis, evicts a stale entry, and returns a copy of the Redis value when present. If Redis has no entity, the Holder continues through the requested tiers. This read path recovers the tested missed Pub/Sub notifications. Peer invalidation removes the cached entity and its LOCAL index entries.
+
+`InFlight` coalesces overlapping ID fetches by ID and requested tiers. `KeyLock` serializes coordinated work per entity ID within a Holder. These operations acquire a Redis lease when REDIS is assigned. With POSTGRES also assigned, the advisory lock wraps the Redis operation. Tenant configuration is passed to the stores, indexes, and Redis namespace used by distributed coordination.
+
+## Properties and indexes
+
+The Engine reads accessible static property definitions and requires an entity constructor accepting `UUID`. It copies supported arrays and nested collections recursively and uses converter round-trips for declared converted fields. Change detection compares nested contents and converter output. Reads return copies of registered state. PostgreSQL receives only changed persistent properties, and its revision guards reject conflicting modifications.
+
+`IndexRegistry` coordinates unique and group cache indexes using converter-derived keys and content-based LOCAL binary keys. These are Engine-level guarantees layered over provider operations. PostgreSQL builds its own indexes from `IndexType`. `MEMORY` fields remain in the assigned cache tiers. For a PostgreSQL-backed mutation, the Engine overlays available cache values before invoking the update, favoring Redis and checking LOCAL only in standalone mode when no Redis copy is available.
+
+## Recovery
+
+When a persistent insert or update fails, the Engine attempts to release newly reserved unique values. When a recoverable Redis reservation conflict occurs, the Engine releases the requesting entity's operation, locks the recorded owner, and checks current data before conditionally releasing stale ownership. A valid owner keeps the reservation. A persistent owner whose cached `MEMORY` value cannot be verified keeps its reservation.
+
+Mutation retries are bounded by the number of indexed properties. A prepared update carries the application's changes across recovery, and its snapshot and revision are checked before reuse. This preserves single execution of the mutation consumer even when the Engine retries reservation recovery. A changed snapshot or revision ends recovery with a conflict. In the crash test, PostgreSQL committed the updated entity before the writer halted. A second engine read the committed data, repopulated Redis, and reclaimed the stale unique value.
+
+## Usage
+
+The [distributed profile](../INSTALLATION.md#local-redis-and-postgres-distributed) opens the drivers and registers `AccountHolder` with `database`. While the drivers are open, create an entity with ordinary setters and make later changes inside `update()`.
+
+```java
+final Holder<Account> accounts = database.getHolder(Account.class);
+final Account account = new Account(UUID.randomUUID());
+
+account.setEmail("alice@example.com");
+account.setDisplayName("Alice");
+account.setReference(UUID.randomUUID());
+
+accounts.save(account, () -> System.out.println("Account created"), Throwable::printStackTrace);
+
+accounts.update(account, entity -> entity.setCoordinate(new Coordinate(100.0, 64.0, 200.0)), () -> System.out.println("Coordinate updated"), Throwable::printStackTrace);
+```
+
+Here `update()` uses the UUID to load the current authoritative snapshot after acquiring the applicable locks. The consumer changes a working copy. The Engine detects the delta, applies converters internally, checks the PostgreSQL revision, and reconciles indexes and caches. Use the success callback for actions that depend on the update completing. The working copy needs no caller rollback on failure. Application side effects in the consumer are outside the Engine's rollback scope, and a PostgreSQL commit can precede a reported Redis failure. See [entity operations](../INSTALLATION.md#entity-operations) for the callback contract.
+
+## Benchmark results
+
+Round-four distributed profiles used two engines over loopback, with eight pooled PostgreSQL connections in total. The following results are from the 1,000-worker phases.
+
+| Workload | Operations/sec | P99 latency |
+| --- | ---: | ---: |
+| Warm ID read | 70,016 | 22.4 ms |
+| Cold ID read | 871 | 1,991.7 ms |
+| Redis index lookup | 1,753 | 646.2 ms |
+| Indexed update | 371 | 2,664.1 ms |
+| Create | 377 | 2,609.1 ms |
+| Delete | 515 | 1,925.3 ms |
+
+The [evidence guide](../TEST.md#benchmark-results) shows all worker counts and pool utilization.
+
+## Installation and build
+
+Use `me.trae.foundation.database:Database-Engine:1.0-SNAPSHOT`. It pulls in Database-API and Database-Concurrency. Add the LOCAL, REDIS, and POSTGRES libraries for the assigned tiers.
+
+**Verified results.** 52/52 tests passed with a score of 10/10, including 44 cross-module integration cases. Coverage includes tier combinations, concurrent writes, missed notifications, reservation repair, backend restarts, and the two converter regressions.
+
+Return to the [Database guide](../README.md), follow the [central installation guide](../INSTALLATION.md), or review [tests and benchmarks](../TEST.md).

@@ -1,0 +1,502 @@
+<h1 align="center">Database</h1>
+
+<p align="center">Install the Database framework, initialize its storage providers, and register a typed Holder.</p>
+
+<p align="center">
+  <a href="https://openjdk.org/projects/jdk/25/"><img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?logo=openjdk&logoColor=white"></a>
+  <a href="https://maven.apache.org/"><img alt="Maven" src="https://img.shields.io/badge/Maven-Multi--module-C71A36?logo=apachemaven&logoColor=white"></a>
+  <a href="https://www.postgresql.org/"><img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white"></a>
+  <a href="https://redis.io/"><img alt="Redis 7" src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white"></a>
+</p>
+
+Use the same entity and property definitions across all four profiles below. The [README](README.md) explains the architecture, and [TEST.md](TEST.md) covers verification and benchmarks.
+
+## Contents
+
+<details>
+<summary>On this page</summary>
+
+- [Requirements](#requirements)
+- [Dependency](#dependency)
+- [Engine and storage providers](#engine-and-storage-providers)
+- [Driver settings](#driver-settings)
+- [Entities and properties](#entities-and-properties)
+- [Holder registration](#holder-registration)
+- [Storage profiles](#storage-profiles)
+- [Entity operations](#entity-operations)
+- [Shutdown](#shutdown)
+- [Troubleshooting](#troubleshooting)
+
+</details>
+
+## Requirements
+
+| Requirement | Use |
+| --- | --- |
+| JDK 25 and Maven | Compile and run Foundation. Check the JVM selected by Maven with `mvn -version`. |
+| Foundation artifacts | Install from this repository or resolve the same coordinates from your artifact repository. |
+| Redis | Required for any Holder that assigns `Tier.REDIS`. The suite verified Redis 7.4.12. |
+| PostgreSQL | Required for any Holder that assigns `Tier.POSTGRES`. The suite verified PostgreSQL 17.11. |
+| Lombok annotation processing | Required in your application when copying the annotated examples below. Foundation's provided Lombok dependency stays out of the application runtime. |
+
+## Dependency
+
+Install all six libraries from the Foundation repository root.
+
+```shell
+mvn -f Database/pom.xml install
+```
+
+| Artifact | Add when |
+| --- | --- |
+| `Database-Engine` | You want `DatabaseEngine` and `EntityHolder`. It brings API and Concurrency transitively. |
+| `Database-API` | A separate library needs only the contracts or implements a provider. |
+| `Database-Concurrency` | An application uses the concurrency primitives independently of the Engine. |
+| `Database-Local` | A Holder assigns LOCAL for in-process storage or caching. |
+| `Database-Redis` | A Holder assigns REDIS for authoritative remote storage, caching, or distributed coordination. |
+| `Database-Postgres` | A Holder assigns POSTGRES for durable entity storage. |
+
+Add the dependencies for your selected profile. All six use group ID `me.trae.foundation.database` and version `1.0-SNAPSHOT`.
+
+```xml
+<dependencies>
+    <!-- Database Engine -->
+    <dependency>
+        <groupId>me.trae.foundation.database</groupId>
+        <artifactId>Database-Engine</artifactId>
+        <version>1.0-SNAPSHOT</version>
+    </dependency>
+
+    <!-- LOCAL storage -->
+    <dependency>
+        <groupId>me.trae.foundation.database</groupId>
+        <artifactId>Database-Local</artifactId>
+        <version>1.0-SNAPSHOT</version>
+    </dependency>
+
+    <!-- PostgreSQL storage -->
+    <dependency>
+        <groupId>me.trae.foundation.database</groupId>
+        <artifactId>Database-Postgres</artifactId>
+        <version>1.0-SNAPSHOT</version>
+    </dependency>
+
+    <!-- Redis storage -->
+    <dependency>
+        <groupId>me.trae.foundation.database</groupId>
+        <artifactId>Database-Redis</artifactId>
+        <version>1.0-SNAPSHOT</version>
+    </dependency>
+
+    <!-- Lombok -->
+    <dependency>
+        <groupId>org.projectlombok</groupId>
+        <artifactId>lombok</artifactId>
+        <version>1.18.46</version>
+        <scope>provided</scope>
+    </dependency>
+</dependencies>
+```
+
+Set the application's compiler release to 25 and add Lombok to its annotation processors when using the sample types.
+
+```xml
+<build>
+    <plugins>
+        <!-- Java compilation -->
+        <plugin>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <version>3.16.0</version>
+            <configuration>
+                <release>25</release>
+                <annotationProcessorPaths>
+                    <path>
+                        <groupId>org.projectlombok</groupId>
+                        <artifactId>lombok</artifactId>
+                        <version>1.18.46</version>
+                    </path>
+                </annotationProcessorPaths>
+            </configuration>
+        </plugin>
+    </plugins>
+</build>
+```
+
+## Engine and storage providers
+
+1. Create a `DatabaseEngine` with the application's tenant identifier. Use `new DatabaseEngine(classLoader, tenant)` when the providers are visible through a specific class loader.
+2. Keep each selected provider on the runtime classpath. The Engine discovers its `META-INF/services/me.trae.foundation.database.api.storage.StorageProvider` entry through `ServiceLoader`. Preserve these descriptors if you package a combined JAR.
+3. For REDIS or POSTGRES, open the concrete driver and initialize the discovered provider with `initialize(database, driver)`. The concrete provider exposes this method. Initialize it once per Engine, before constructing the Holder.
+4. Construct and register the Holder. Its constructor creates the stores and indexes and opens the invalidation channel for distributed coherence.
+
+`database.getAvailableTiers()` and `database.isAvailable(tier)` report provider discovery. LOCAL needs only `Database-Local` on the classpath. The provider creates in-process stores for each Holder.
+
+## Driver settings
+
+Place each example public type in its own file under `com.example.shop`. The settings classes implement the existing interfaces and use Lombok to supply the getters and constructors.
+
+### PostgreSQL
+
+```java
+package com.example.shop;
+
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import me.trae.foundation.database.postgres.PostgresSettings;
+
+@AllArgsConstructor
+@Getter
+public final class ApplicationPostgresSettings implements PostgresSettings {
+
+    private final String host;
+    private final int port;
+    private final String username, password, databaseName;
+    private final int maximumPoolSize;
+    private final long timeout;
+}
+```
+
+```java
+final PostgresSettings postgresSettings = new ApplicationPostgresSettings("127.0.0.1", 5432, System.getenv("POSTGRES_USER"), System.getenv("POSTGRES_PASSWORD"), "shop", 4, 3_000L);
+```
+
+Provide an existing database and credentials with the permissions needed for the module's schema, table, column, index, and data operations. The provider uses the `public` schema. The driver applies `getMaximumPoolSize()` to HikariCP and `getTimeout()` in milliseconds to pool acquisition. jOOQ query timeout uses that duration rounded up to whole seconds.
+
+### Redis
+
+```java
+package com.example.shop;
+
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import me.trae.foundation.database.redis.RedisSettings;
+
+@AllArgsConstructor
+@Getter
+public final class ApplicationRedisSettings implements RedisSettings {
+
+    private final String host;
+    private final int port;
+    private final String username, password;
+    private final int database;
+    private final long timeout;
+}
+```
+
+```java
+final RedisSettings redisSettings = new ApplicationRedisSettings("127.0.0.1", 6379, System.getenv("REDIS_USERNAME"), System.getenv("REDIS_PASSWORD"), 0, 3_000L);
+```
+
+`getTimeout()` is a positive duration in milliseconds. A supplied username requires a password. A password with an empty or absent username authenticates as `default`. Set matching Redis database numbers and namespaces on cooperating instances.
+
+## Entities and properties
+
+### Entity
+
+Declare an entity constructor taking exactly one `UUID`. The Engine, Redis, and PostgreSQL use it to construct copies or decode stored data. Use ordinary getters and setters for the entity's fields. `reference` is a native UUID field across all three tiers.
+
+```java
+package com.example.shop;
+
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.Setter;
+import me.trae.foundation.database.api.entity.Entity;
+
+import java.util.UUID;
+
+@EqualsAndHashCode(onlyExplicitlyIncluded = true, callSuper = false)
+@Getter
+@Setter
+public final class Account extends Entity {
+
+    private String email, displayName, sessionNote;
+    private UUID reference;
+    private Coordinate coordinate;
+
+    public Account(final UUID id) {
+        super(id);
+    }
+
+    @EqualsAndHashCode.Include
+    @Override
+    public UUID getId() {
+        return super.getId();
+    }
+}
+```
+
+### ValueConverter
+
+`Coordinate` groups three numeric values in an application type. Its converter stores them as deterministic, semicolon-delimited text using `String`, a type supported by both PostgreSQL and Redis.
+
+```java
+package com.example.shop;
+
+public record Coordinate(double x, double y, double z) {
+}
+```
+
+```java
+package com.example.shop;
+
+import me.trae.foundation.database.api.converter.ValueConverter;
+
+public final class CoordinateConverter implements ValueConverter<Coordinate, String> {
+
+    @Override
+    public Class<Coordinate> getValueType() {
+        return Coordinate.class;
+    }
+
+    @Override
+    public Class<String> getStoredType() {
+        return String.class;
+    }
+
+    @Override
+    public String serialize(final Coordinate value) {
+        return "%s;%s;%s".formatted(value.x(), value.y(), value.z());
+    }
+
+    @Override
+    public Coordinate deserialize(final String stored) {
+        final String[] parts = stored.split(";");
+
+        return new Coordinate(Double.parseDouble(parts[0]), Double.parseDouble(parts[1]), Double.parseDouble(parts[2]));
+    }
+}
+```
+
+Attach the converter to the property. Assign `Coordinate` instances through `setCoordinate()` and read them back through `getCoordinate()`. The Holder and backends invoke `serialize()` and `deserialize()` internally. The Engine round-trips converted values when copying entities and compares their stored representations during change detection. If you index a converted property, the stored representation also determines key equality.
+
+### Property declarations
+
+Declare each property as an accessible static field on the property class passed to the Holder. Reuse that `Property` instance for lookups. `REFERENCE` needs no converter. `COORDINATE` attaches its converter directly.
+
+```java
+package com.example.shop;
+
+import me.trae.foundation.database.api.index.IndexType;
+import me.trae.foundation.database.api.property.Property;
+import me.trae.foundation.database.api.property.PropertyTag;
+
+import java.util.Set;
+import java.util.UUID;
+
+public final class AccountProperties {
+
+    public static final Property<Account, String> EMAIL = Property.create(
+            Account.class,
+            String.class,
+            "email",
+            Account::getEmail,
+            Account::setEmail,
+            Set.of(PropertyTag.INDEX_UNIQUE),
+            IndexType.UNIQUE
+    );
+
+    public static final Property<Account, String> DISPLAY_NAME = Property.create(
+            Account.class,
+            String.class,
+            "display_name",
+            Account::getDisplayName,
+            Account::setDisplayName,
+            Set.of(PropertyTag.INDEX_GROUP),
+            IndexType.BTREE
+    );
+
+    public static final Property<Account, String> SESSION_NOTE = Property.create(
+            Account.class,
+            String.class,
+            "session_note",
+            Account::getSessionNote,
+            Account::setSessionNote,
+            Set.of(PropertyTag.MEMORY)
+    );
+
+    public static final Property<Account, UUID> REFERENCE = Property.create(
+            Account.class,
+            UUID.class,
+            "reference",
+            Account::getReference,
+            Account::setReference,
+            Set.of(PropertyTag.INDEX_GROUP)
+    );
+
+    public static final Property<Account, Coordinate> COORDINATE = Property.create(
+            Account.class,
+            Coordinate.class,
+            "coordinate",
+            Account::getCoordinate,
+            Account::setCoordinate,
+            Set.of(),
+            new CoordinateConverter()
+    );
+}
+```
+
+| Setting | Effect |
+| --- | --- |
+| `INDEX_UNIQUE` | One owner per non-null indexed value in LOCAL and REDIS. |
+| `INDEX_GROUP` | Multiple entity IDs per non-null indexed value in LOCAL and REDIS. |
+| `MEMORY` | Include the property in cache tiers and omit it from the PostgreSQL schema and deltas. |
+| `IndexType` | Create the requested PostgreSQL index. Available values are `BTREE`, `HASH`, `GIN`, `GIST`, `BRIN`, and `UNIQUE`. PostgreSQL checks type and operator-class compatibility. |
+
+Use one cache index tag per property. Set `IndexType.UNIQUE` as well when PostgreSQL should enforce the same uniqueness. Give PostgreSQL properties names distinct from the reserved `id`, `revision`, and `tenant` columns. Keep SQL index metadata off `MEMORY` properties.
+
+## Holder registration
+
+```java
+package com.example.shop;
+
+import me.trae.foundation.database.api.Database;
+import me.trae.foundation.database.api.coherence.CoherenceScope;
+import me.trae.foundation.database.api.tenant.TenantScope;
+import me.trae.foundation.database.api.tier.Tier;
+import me.trae.foundation.database.engine.holder.EntityHolder;
+
+import java.util.Set;
+
+public final class AccountHolder extends EntityHolder<Account> {
+
+    public AccountHolder(final Database database, final Set<Tier> tiers, final TenantScope tenantScope, final CoherenceScope coherenceScope) {
+        super(database, Account.class, AccountProperties.class, "accounts", "accounts", tiers, tenantScope, coherenceScope);
+    }
+}
+```
+
+The first `"accounts"` is the cache namespace. The second is the PostgreSQL table name. Each Engine accepts one Holder per entity type, and every registered Holder uses a distinct namespace. Choose tiers and scopes at construction.
+
+| Choice | Use |
+| --- | --- |
+| `SHARED` | Cooperating instances work with the same backend data through matching namespaces and PostgreSQL table names. |
+| `ISOLATED` | Use a nonblank tenant identifier to partition Redis keys and PostgreSQL rows. Redis tenant identifiers exclude colons. |
+| `STANDALONE` | LOCAL hits use the JVM's cached state. |
+| `DISTRIBUTED` | Assign REDIS for Pub/Sub invalidation and Redis-backed validation of LOCAL hits. |
+
+## Storage profiles
+
+Choose one profile and use the same entity and Holder definitions. The examples use `Database` from `me.trae.foundation.database.api`, `DatabaseEngine` from `me.trae.foundation.database.engine`, and the tier and scope imports in `AccountHolder`. For remote profiles, use the settings from [Driver settings](#driver-settings). Run the code in [Entity operations](#entity-operations) after registration. For the remote profiles below, it belongs inside the try-with-resources block so the drivers remain open while the Holder serves requests.
+
+### LOCAL only
+
+```java
+final Database database = new DatabaseEngine("shop");
+
+database.registerHolder(new AccountHolder(database, Set.of(Tier.LOCAL), TenantScope.SHARED, CoherenceScope.STANDALONE));
+```
+
+### LOCAL and POSTGRES standalone
+
+```java
+final Database database = new DatabaseEngine("shop");
+
+try (final PostgresDriver postgres = new PostgresDriver(postgresSettings)) {
+    postgres.open();
+
+    PostgresStorageProvider.class.cast(database.getStorageProvider(Tier.POSTGRES)).initialize(database, postgres);
+
+    database.registerHolder(new AccountHolder(database, Set.of(Tier.LOCAL, Tier.POSTGRES), TenantScope.ISOLATED, CoherenceScope.STANDALONE));
+}
+```
+
+### REDIS distributed
+
+Redis is the authoritative tier in this profile. The deployment's Redis persistence policy governs durability.
+
+```java
+final Database database = new DatabaseEngine("shop");
+
+try (final RedisDriver redis = new RedisDriver(redisSettings)) {
+    redis.open();
+
+    RedisStorageProvider.class.cast(database.getStorageProvider(Tier.REDIS)).initialize(database, redis);
+
+    database.registerHolder(new AccountHolder(database, Set.of(Tier.REDIS), TenantScope.ISOLATED, CoherenceScope.DISTRIBUTED));
+}
+```
+
+### LOCAL, REDIS, and POSTGRES distributed
+
+PostgreSQL holds persistent state. Redis supplies the distributed lease and remote cache. LOCAL holds process-local copies.
+
+```java
+final Database database = new DatabaseEngine("shop");
+
+try (final PostgresDriver postgres = new PostgresDriver(postgresSettings); final RedisDriver redis = new RedisDriver(redisSettings)) {
+    postgres.open();
+    redis.open();
+
+    PostgresStorageProvider.class.cast(database.getStorageProvider(Tier.POSTGRES)).initialize(database, postgres);
+    RedisStorageProvider.class.cast(database.getStorageProvider(Tier.REDIS)).initialize(database, redis);
+
+    database.registerHolder(new AccountHolder(database, Set.of(Tier.LOCAL, Tier.REDIS, Tier.POSTGRES), TenantScope.ISOLATED, CoherenceScope.DISTRIBUTED));
+}
+```
+
+Import `PostgresDriver` from `me.trae.foundation.database.postgres.driver` and `PostgresStorageProvider` from `me.trae.foundation.database.postgres.storage`. The Redis counterparts are in `me.trae.foundation.database.redis.driver` and `me.trae.foundation.database.redis.storage`.
+
+## Entity operations
+
+Get the registered Holder and initialize a new entity with its normal setters. The following sequence shows successful calls; handle each failure before continuing with dependent work. Import `Holder` from `me.trae.foundation.database.api.holder` and `Optional`, `Set`, and `UUID` from `java.util`.
+
+```java
+final Holder<Account> accounts = database.getHolder(Account.class);
+final Account account = new Account(UUID.randomUUID());
+final String email = "%s@example.com".formatted(account.getId());
+
+account.setEmail(email);
+account.setDisplayName("Alice");
+account.setReference(UUID.randomUUID());
+account.setSessionNote("Signed in");
+account.setCoordinate(new Coordinate(100.0, 64.0, 200.0));
+
+accounts.save(account, () -> System.out.println("Account created"), Throwable::printStackTrace);
+
+final Optional<Account> saved = accounts.findById(account.getId());
+final Optional<Account> byEmail = accounts.findByProperty(AccountProperties.EMAIL, email);
+
+accounts.update(account, entity -> {
+    entity.setDisplayName("Alice Chen");
+    entity.setReference(UUID.randomUUID());
+    entity.setCoordinate(new Coordinate(101.0, 64.0, 200.0));
+}, () -> System.out.println("Account updated"), Throwable::printStackTrace);
+
+final Set<Account> matches = accounts.findAllByProperty(AccountProperties.DISPLAY_NAME, "Alice Chen");
+
+accounts.delete(account, () -> System.out.println("Account deleted"), Throwable::printStackTrace);
+```
+
+| Operation | Use |
+| --- | --- |
+| `save()` | Create a new entity initialized with ordinary setters. |
+| `update()` | Change an existing entity through the supplied mutation consumer. Its UUID identifies the target. |
+| `delete()` | Remove the entity identified by its UUID. |
+| `findById()` | Retrieve an entity by UUID. |
+| `findByProperty()` | Retrieve one matching entity using a registered property and its typed value. |
+| `findAllByProperty()` | Retrieve matching entities as a set. |
+
+Holder reads return isolated copies of registered entity state. To persist changes, put every setter call for an existing entity inside the `update()` consumer. The Engine acquires the applicable locks and retrieves the authoritative snapshot. The consumer receives an isolated working copy. The Engine detects changes against the snapshot, applies converters internally, and uses property deltas and revision checks for PostgreSQL updates. It coordinates unique and group indexes and cache synchronization. Reservation recovery reuses the prepared changes so it can retry without executing the consumer again.
+
+An operation can fail because of a PostgreSQL connection issue, a revision conflict, or a constraint violation. You do not need to manually revert the framework's working copy. PostgreSQL and Redis commit independently. A write to PostgreSQL can succeed before a Redis write or publication fails and invokes the failure callback. Keep application side effects out of the mutation consumer because the framework cannot roll them back. Put success-dependent actions in `onSuccess`, and handle reported failures in `onFailure`. Both callbacks run synchronously.
+
+Lookup overloads accept one tier or a set of assigned tiers. A cache-only ID miss raises an exception when the authoritative tier was excluded and absence cannot be confirmed. Cache property lookups require an index tag and index only non-null values. PostgreSQL supports equality and null matching for searchable persistent properties and converts lookup values internally. For bulk access, see the lower-level [`Storage` contract](Database-API/README.md#storage-contracts).
+
+## Shutdown
+
+Stop accepting storage work and let outstanding operations finish before closing the drivers. Concrete drivers implement `AutoCloseable`, so try-with-resources closes the PostgreSQL pool and the Redis client and its connections. Closing a driver ends its lifecycle. To start again after shutdown, construct a new Engine and drivers. Redis provider operations release their leases, cancel renewal, and clear thread-local lease state when they finish. LOCAL storage follows the lifecycle of the Holder and its JVM.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Storage provider unavailable | Add the provider artifact to the runtime classpath and preserve its service descriptor. |
+| Provider is uninitialized | Open its driver and initialize the discovered provider before constructing the Holder. |
+| Property could not be registered | Use an accessible public static field, a unique property name, the matching entity class, and one cache index tag. |
+| Distributed Holder rejected | Include `Tier.REDIS` and initialize its provider. |
+| PostgreSQL tenant scope mismatch | Use the same scope as the existing table or select a table configured for the intended scope. |
+| Property cannot be searched using the selected tiers | Use the registered property, select an assigned tier, and verify that the tier can search the property's value. |
+| Redis tenant or namespace rejected | Use a nonblank isolated tenant without colons and reserve the `tenant:` prefix for generated namespaces. |
+
+Return to the [Database guide](README.md) or review [tests and benchmarks](TEST.md).

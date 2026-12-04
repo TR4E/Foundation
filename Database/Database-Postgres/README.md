@@ -1,0 +1,112 @@
+<h1 align="center">Database-Postgres</h1>
+
+<p align="center">Revisioned PostgreSQL persistence with generated schema, tenant-aware queries, and pooled connections.</p>
+
+<p align="center">
+  <a href="https://openjdk.org/projects/jdk/25/"><img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?logo=openjdk&logoColor=white"></a>
+  <a href="https://maven.apache.org/"><img alt="Maven" src="https://img.shields.io/badge/Maven-Library-C71A36?logo=apachemaven&logoColor=white"></a>
+  <a href="https://www.postgresql.org/"><img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white"></a>
+</p>
+
+Database-Postgres supplies the POSTGRES tier. When a Holder assigns it, PostgreSQL is authoritative for persistent fields. jOOQ builds SQL and decodes records, the PostgreSQL JDBC driver connects to the server, and HikariCP manages the connection pool.
+
+## Contents
+
+<details>
+<summary>On this page</summary>
+
+- [At a glance](#at-a-glance)
+- [Schema and indexes](#schema-and-indexes)
+- [Property mapping](#property-mapping)
+- [Persistence and concurrency](#persistence-and-concurrency)
+- [Driver lifecycle](#driver-lifecycle)
+- [Usage](#usage)
+- [Benchmark results](#benchmark-results)
+- [Installation and build](#installation-and-build)
+
+</details>
+
+## At a glance
+
+| Class | Responsibility |
+| --- | --- |
+| [`PostgresDriver`](src/main/java/me/trae/foundation/database/postgres/driver/PostgresDriver.java) | Configures HikariCP and exposes the jOOQ context. |
+| [`PostgresStorageProvider`](src/main/java/me/trae/foundation/database/postgres/storage/PostgresStorageProvider.java) | Creates `PersistentStorage` using the configured database, tenant, and entity metadata. |
+| [`PostgresSchema`](src/main/java/me/trae/foundation/database/postgres/schema/PostgresSchema.java) | Builds schema metadata, table and index DDL, and entity encoding and decoding. |
+| [`PostgresStorage`](src/main/java/me/trae/foundation/database/postgres/storage/PostgresStorage.java) | Implements CRUD, transactional batch inserts, property searches, and revision-checked writes. |
+| [`PostgresType`](src/main/java/me/trae/foundation/database/postgres/type/PostgresType.java) | Maps stored Java types to SQL field types and encodes supported collections. |
+
+## Schema and indexes
+
+The provider uses the `public` schema and lowercases the configured table name. Initialization runs in a transaction under a schema advisory lock. It creates the table, verifies the tenancy layout and primary key, adds missing property columns, and creates requested indexes with deterministic names.
+
+| Tenant scope | Layout |
+| --- | --- |
+| `SHARED` | Primary key `id` and no tenant column. |
+| `ISOLATED` | Primary key `(tenant, id)` and tenant filters on reads, writes, and searches. |
+
+SQL index types are `BTREE`, `HASH`, `GIN`, `GIST`, `BRIN`, and `UNIQUE`. In isolated tables, B-tree and unique indexes include the tenant column. PostgreSQL validates the access method and the field's operator class. The schema uses `id`, `revision`, and, when applicable, `tenant` as reserved fields.
+
+## Property mapping
+
+The schema resolves the declared stored Java type through `PostgresType`.
+
+| Java type | SQL mapping |
+| --- | --- |
+| `UUID` | Native `UUID` |
+| `String`, enums | `VARCHAR`, with enums stored by name |
+| `boolean`, `Boolean` | `BOOLEAN` |
+| `byte`, `short`, and their wrappers | `SMALLINT` |
+| `int`, `long`, and their wrappers | `INTEGER`, `BIGINT` |
+| `float`, `double`, and their wrappers | `REAL`, `DOUBLE PRECISION` |
+| `BigDecimal`, `BigInteger` | `DECIMAL` |
+| `Instant`, `OffsetDateTime` | `TIMESTAMP WITH TIME ZONE` |
+| `LocalDate`, `LocalTime`, `LocalDateTime` | `DATE`, `TIME`, `TIMESTAMP` |
+| `byte[]`, supported `List`, `Set`, and `Map` types | `BYTEA`, with collections encoded using Kryo |
+
+Supported collection declarations must accept the corresponding decoded `ArrayList`, `LinkedHashSet`, or `LinkedHashMap`. Searches use equality and SQL null matching for supported scalar stored types. Collection-valued stored fields support persistence and are excluded from property searches.
+
+The schema chooses the converter's stored type when a property has a `ValueConverter` and applies it in both directions. For example, the [Coordinate property](../INSTALLATION.md#property-declarations) uses `VARCHAR` via its converter, while `REFERENCE` uses native `UUID`. `MEMORY` fields stay outside the schema and persistent changes.
+
+## Persistence and concurrency
+
+`save` issues an insert. `saveAll` executes the insert batch in one transaction, while `deleteAll` submits one scoped delete. Revision snapshots pair a decoded entity with its revision, starting at 1. Revision-checked updates send the named field changes, advance the revision, and report whether the expected row matched. Deletes can also check the expected revision.
+
+`PersistentStorage.execute` acquires a session advisory lock keyed by schema, table, tenant scope, and entity UUID. It reuses the leased connection within the operation and releases the lock before returning the connection to the pool. The Engine uses this lock around Redis-coordinated operations when both tiers are present. PostgreSQL supplies transaction and revision guarantees for its own writes. The Engine reconciles caches and reservations across backends. A Redis failure can follow a committed PostgreSQL write because the backends commit independently.
+
+## Driver lifecycle
+
+Create a `PostgresDriver` with `PostgresSettings`, call `open()`, then initialize the discovered provider. The driver closes its HikariCP pool at shutdown. The tests verify connection replacement, pool exhaustion and recovery, and successful reads and writes after a PostgreSQL restart.
+
+## Usage
+
+After [configuring a PostgreSQL-backed Holder](../INSTALLATION.md#local-and-postgres-standalone), use the registered `database` and the UUID of an existing account as `accountId`. This example reads from POSTGRES explicitly and updates through the Holder.
+
+```java
+final Holder<Account> accounts = database.getHolder(Account.class);
+final Account persisted = accounts.findById(accountId, Tier.POSTGRES).orElseThrow();
+
+accounts.update(persisted, entity -> entity.setDisplayName("Alice Chen"), () -> System.out.println("Account updated"), Throwable::printStackTrace);
+```
+
+The consumer receives the latest authoritative state as a working copy. The Engine sends the persistent delta and expected revision to this module. Use the success callback for actions that depend on the completed mutation.
+
+## Benchmark results
+
+Round-four ID reads used one four-connection pool. The direct bulk phases used two such pools and processed eight entities per batch. Each workload cell shows **successful calls/sec / P99 ms**.
+
+| Workload | 1 worker | 10 workers | 100 workers | 1,000 workers |
+| --- | ---: | ---: | ---: | ---: |
+| PostgreSQL ID read | 1,367 / 1.3 | 3,780 / 14.2 | 5,878 / 55.5 | 6,538 / 272.7 |
+| Batch insert | 150 / 21.5 | 830 / 31.8 | 985 / 362.6 | 980 / 1,000.0 |
+| Batch delete | 195 / 20.1 | 990 / 28.0 | 974 / 391.5 | 988 / 1,004.0 |
+
+[Benchmark methodology and connection pool measurements](../TEST.md#benchmark-results).
+
+## Installation and build
+
+Use `me.trae.foundation.database:Database-Postgres:1.0-SNAPSHOT`. It depends on Database-API, PostgreSQL JDBC 42.7.9, HikariCP 7.0.2, jOOQ 3.21.10, and Kryo 5.6.2. Add Database-Engine for tier selection and Holder lifecycle integration.
+
+**Verified results.** 9/9 tests passed with a score of 10/10. Coverage includes type mapping, converter round-trips, batch rollback, optimistic revisions, advisory locks, tenant isolation, pool recovery, and resource cleanup.
+
+Return to the [Database guide](../README.md), follow the [central installation guide](../INSTALLATION.md), or review [tests and benchmarks](../TEST.md).

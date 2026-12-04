@@ -19,7 +19,7 @@ public final class PostgresStorageProvider implements StorageProvider {
 
     private volatile PostgresDriver postgresDriver;
 
-    private String tenant;
+    private Database database;
 
     @Override
     public Tier getTier() {
@@ -42,7 +42,9 @@ public final class PostgresStorageProvider implements StorageProvider {
             throw new IllegalArgumentException("Invalid tenant scope");
         }
 
-        if (tenantScope == TenantScope.ISOLATED && (this.tenant == null || this.tenant.isBlank())) {
+        final String tenant = this.database.getTenant();
+
+        if (tenantScope == TenantScope.ISOLATED && (tenant == null || tenant.isBlank())) {
             throw new IllegalArgumentException("Invalid Postgres tenant");
         }
 
@@ -50,7 +52,7 @@ public final class PostgresStorageProvider implements StorageProvider {
 
         schema.initialize(postgresDriver);
 
-        return new PostgresStorage<>(postgresDriver, schema, this.tenant);
+        return new PostgresStorage<>(postgresDriver, schema, tenant);
     }
 
     public synchronized void initialize(final Database database, final PostgresDriver postgresDriver) {
@@ -58,7 +60,7 @@ public final class PostgresStorageProvider implements StorageProvider {
             throw new IllegalStateException("PostgresStorageProvider is already initialized");
         }
 
-        this.tenant = database.getTenant();
+        this.database = database;
 
         this.postgresDriver = postgresDriver;
     }

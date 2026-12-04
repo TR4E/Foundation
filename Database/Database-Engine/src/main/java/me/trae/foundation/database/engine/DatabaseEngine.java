@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class DatabaseEngine implements Database {
 
     private final ConcurrentHashMap<Class<? extends Entity>, Holder<?>> holderMap = new ConcurrentHashMap<>();
+
     private final ConcurrentHashMap<String, Class<? extends Entity>> namespaceMap = new ConcurrentHashMap<>();
 
     private final StorageRegistry storageRegistry;

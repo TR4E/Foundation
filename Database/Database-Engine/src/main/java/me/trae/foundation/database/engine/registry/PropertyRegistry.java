@@ -1,6 +1,7 @@
 package me.trae.foundation.database.engine.registry;
 
 import lombok.Getter;
+import me.trae.foundation.database.api.converter.ValueConverter;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.property.Property;
 import me.trae.foundation.database.api.property.PropertyTag;
@@ -156,7 +157,19 @@ public final class PropertyRegistry<E extends Entity> {
     }
 
     private <Value> void copyProperty(final E source, final E target, final Property<E, Value> property) {
-        property.set(target, this.copyValue(property.get(source)));
+        final Value value = property.get(source);
+
+        if (value != null && property.getValueConverter() != null) {
+            property.set(target, this.copyConvertedValue(property.getValueConverter(), value));
+
+            return;
+        }
+
+        property.set(target, this.copyValue(value));
+    }
+
+    private <Value, Stored> Value copyConvertedValue(final ValueConverter<Value, Stored> converter, final Value value) {
+        return converter.deserialize(converter.serialize(value));
     }
 
     @SuppressWarnings("unchecked")
@@ -165,28 +178,32 @@ public final class PropertyRegistry<E extends Entity> {
             return null;
         }
 
-        if (value instanceof final List<?> list) {
-            final List<Object> copy = new ArrayList<>(list.size());
+        switch (value) {
+            case final List<?> list -> {
+                final List<Object> copy = new ArrayList<>(list.size());
 
-            list.forEach(element -> copy.add(this.copyValue(element)));
+                list.forEach(element -> copy.add(this.copyValue(element)));
 
-            return (Value) copy;
-        }
+                return (Value) copy;
+            }
 
-        if (value instanceof final Set<?> set) {
-            final LinkedHashSet<Object> copy = new LinkedHashSet<>();
+            case final Set<?> set -> {
+                final LinkedHashSet<Object> copy = new LinkedHashSet<>();
 
-            set.forEach(element -> copy.add(this.copyValue(element)));
+                set.forEach(element -> copy.add(this.copyValue(element)));
 
-            return (Value) copy;
-        }
+                return (Value) copy;
+            }
 
-        if (value instanceof final Map<?, ?> map) {
-            final LinkedHashMap<Object, Object> copy = new LinkedHashMap<>();
+            case final Map<?, ?> map -> {
+                final LinkedHashMap<Object, Object> copy = new LinkedHashMap<>();
 
-            map.forEach((key, element) -> copy.put(this.copyValue(key), this.copyValue(element)));
+                map.forEach((key, element) -> copy.put(this.copyValue(key), this.copyValue(element)));
 
-            return (Value) copy;
+                return (Value) copy;
+            }
+
+            default -> {}
         }
 
         if (value.getClass().isArray()) {

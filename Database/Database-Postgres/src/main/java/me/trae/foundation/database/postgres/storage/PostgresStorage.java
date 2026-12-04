@@ -221,16 +221,16 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
 
     @Override
     public Optional<E> findBy(final String property, final Object value) {
-        final Field<?> field = this.schema.getPropertyFields().get(property);
+        final Field<?> field = this.schema.getPropertyFieldMap().get(property);
         if (field == null) {
             throw new IllegalArgumentException("Unknown persistent property %s".formatted(property));
         }
 
-        if (value != null && PostgresType.isCollection(value.getClass())) {
+        if (PostgresType.isCollection(this.schema.getPropertyMap().get(property).getStoredType())) {
             throw new IllegalArgumentException("Collection property lookups are not supported by Postgres");
         }
 
-        final Object encoded = PostgresType.encode(value);
+        final Object encoded = this.schema.encodeValue(property, value);
 
         final Record record = this.getContext()
                 .select(this.schema.getFields())
@@ -249,16 +249,16 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
 
     @Override
     public List<E> findAllBy(final String property, final Object value) {
-        final Field<?> field = this.schema.getPropertyFields().get(property);
+        final Field<?> field = this.schema.getPropertyFieldMap().get(property);
         if (field == null) {
             throw new IllegalArgumentException("Unknown persistent property %s".formatted(property));
         }
 
-        if (value != null && PostgresType.isCollection(value.getClass())) {
+        if (PostgresType.isCollection(this.schema.getPropertyMap().get(property).getStoredType())) {
             throw new IllegalArgumentException("Collection property lookups are not supported by Postgres");
         }
 
-        final Object encoded = PostgresType.encode(value);
+        final Object encoded = this.schema.encodeValue(property, value);
 
         return this.getContext()
                 .select(this.schema.getFields())

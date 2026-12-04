@@ -33,11 +33,11 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
 
     private final ThreadLocal<Runnable> leaseGuard = new ThreadLocal<>();
 
-    private volatile RedisDriver redisDriver;
-
     private DistributedLock distributedLock;
 
     private String tenant;
+
+    private volatile RedisDriver redisDriver;
 
     @Override
     public IndexStorage createIndex(final String namespace, final TenantScope tenantScope) {
@@ -51,9 +51,7 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
 
     @Override
     public <Key, Value> Storage<Key, Value> create(final String namespace, final TenantScope tenantScope) {
-        final RedisDriver redisDriver = this.getRedisDriver();
-
-        return new RedisStorage<>(redisDriver, this.resolveNamespace(namespace, tenantScope));
+        return new RedisStorage<>(this.getRedisDriver(), this.resolveNamespace(namespace, tenantScope));
     }
 
     @Override

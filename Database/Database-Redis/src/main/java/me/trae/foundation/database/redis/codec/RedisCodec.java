@@ -1,10 +1,13 @@
 package me.trae.foundation.database.redis.codec;
 
 import com.esotericsoftware.kryo.Kryo;
+import com.esotericsoftware.kryo.Serializer;
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
 import com.esotericsoftware.kryo.util.Pool;
 import lombok.experimental.UtilityClass;
+
+import java.util.UUID;
 
 @UtilityClass
 public final class RedisCodec {
@@ -18,6 +21,20 @@ public final class RedisCodec {
             kryo.setRegistrationRequired(false);
             kryo.setReferences(true);
             kryo.setClassLoader(RedisCodec.class.getClassLoader());
+
+            kryo.addDefaultSerializer(UUID.class, new Serializer<UUID>() {
+
+                @Override
+                public void write(final Kryo kryo, final Output output, final UUID value) {
+                    output.writeLong(value.getMostSignificantBits());
+                    output.writeLong(value.getLeastSignificantBits());
+                }
+
+                @Override
+                public UUID read(final Kryo kryo, final Input input, final Class<? extends UUID> type) {
+                    return new UUID(input.readLong(), input.readLong());
+                }
+            });
 
             return kryo;
         }

@@ -3,6 +3,7 @@ package me.trae.foundation.database.engine.holder;
 import lombok.Getter;
 import me.trae.foundation.database.api.Database;
 import me.trae.foundation.database.api.coherence.CoherenceScope;
+import me.trae.foundation.database.api.converter.ValueConverter;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.holder.Holder;
 import me.trae.foundation.database.api.property.Property;
@@ -28,6 +29,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -194,8 +196,7 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
                 final UUID id = result.get().getId();
 
-                final Optional<E> verified = this.execute(id, () -> this.persistentStorage.get(id)
-                        .filter(entity -> Objects.deepEquals(property.get(entity), value)));
+                final Optional<E> verified = this.execute(id, () -> this.persistentStorage.get(id).filter(entity -> this.matchesValue(property, property.get(entity), value)));
 
                 if (verified.isPresent()) {
                     return verified.map(this.propertyRegistry::copy);
@@ -211,8 +212,7 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
             searchable = true;
 
             for (final UUID id : this.indexRegistry.find(tier, property, value)) {
-                final Optional<E> entity = this.execute(id, () -> this.read(tier, id)
-                        .filter(entry -> Objects.deepEquals(property.get(entry), value)));
+                final Optional<E> entity = this.execute(id, () -> this.read(tier, id).filter(entry -> this.matchesValue(property, property.get(entry), value)));
 
                 if (entity.isPresent()) {
                     return entity.map(this.propertyRegistry::copy);
@@ -259,7 +259,7 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
                     continue;
                 }
 
-                this.execute(id, () -> this.read(tier, id)).filter(entity -> Objects.deepEquals(property.get(entity), value)).ifPresent(entity -> entities.put(id, this.propertyRegistry.copy(entity)));
+                this.execute(id, () -> this.read(tier, id)).filter(entity -> this.matchesValue(property, property.get(entity), value)).ifPresent(entity -> entities.put(id, this.propertyRegistry.copy(entity)));
             }
         }
 
@@ -276,7 +276,7 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
             final Storage<UUID, E> authoritativeStorage = this.storages.get(this.authoritativeTier);
 
             if (authoritativeStorage.contains(entity.getId())) {
-                throw new IllegalStateException("Entity %s already exists".formatted(entity.getId()));
+                throw new DuplicateEntityException(entity.getId());
             }
 
             final E copy = this.propertyRegistry.copy(entity);
@@ -354,15 +354,32 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
     @Override
     public final void update(final E entity, final Consumer<E> update, final Runnable onSuccess, final Consumer<Throwable> onFailure) {
+        final AtomicReference<PreparedUpdate<E>> preparedUpdate = new AtomicReference<>();
+
         this.mutate(entity.getId(), () -> {
             final UUID id = entity.getId();
 
             final MutationSnapshot<E> snapshot = this.getMutationSnapshot(id).orElseThrow();
 
             final E previous = snapshot.entity();
-            final E updated = this.propertyRegistry.copy(previous);
 
-            update.accept(updated);
+            final PreparedUpdate<E> prepared = preparedUpdate.get();
+
+            final E updated;
+
+            if (prepared == null) {
+                updated = this.propertyRegistry.copy(previous);
+
+                update.accept(updated);
+
+                preparedUpdate.set(new PreparedUpdate<>(snapshot, updated));
+            } else {
+                if (snapshot.revision() != prepared.snapshot().revision() || !this.propertyRegistry.changes(prepared.snapshot().entity(), previous, false).isEmpty()) {
+                    throw new ConcurrentModificationException("Entity %s changed during reservation recovery".formatted(id));
+                }
+
+                updated = prepared.updated();
+            }
 
             if (!previous.getId().equals(updated.getId())) {
                 throw new IllegalArgumentException("Entity ID cannot be modified");
@@ -597,32 +614,62 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
     }
 
     private void mutate(final UUID id, final Runnable operation, final Runnable onSuccess, final Consumer<Throwable> onFailure) {
-        try {
-            this.execute(id, () -> {
-                try {
-                    operation.run();
-                } catch (final RuntimeException exception) {
-                    if (this.authoritativeTier != Tier.LOCAL) {
-                        this.invalidateLocal(id);
-                    }
+        int attempts = 0;
 
+        while (true) {
+            try {
+                this.execute(id, () -> {
                     try {
-                        this.publish(id);
-                    } catch (final RuntimeException suppressed) {
-                        exception.addSuppressed(suppressed);
+                        operation.run();
+                    } catch (final DuplicateEntityException | IndexRegistry.UniqueReservationException exception) {
+                        throw exception;
+                    } catch (final RuntimeException exception) {
+                        if (this.authoritativeTier != Tier.LOCAL) {
+                            this.invalidateLocal(id);
+                        }
+
+                        try {
+                            this.publish(id);
+                        } catch (final RuntimeException suppressed) {
+                            exception.addSuppressed(suppressed);
+                        }
+
+                        throw exception;
                     }
 
-                    throw exception;
+                    this.publish(id);
+
+                    return null;
+                });
+
+                break;
+            } catch (final IndexRegistry.UniqueReservationException exception) {
+                if (attempts++ >= this.propertyRegistry.getIndexedPropertyMap().size()) {
+                    onFailure.accept(exception);
+                    return;
                 }
 
-                this.publish(id);
+                final boolean recovered;
 
-                return null;
-            });
-        } catch (final Exception exception) {
-            onFailure.accept(exception);
+                try {
+                    recovered = this.recoverUniqueReservation(exception);
+                } catch (final RuntimeException suppressed) {
+                    exception.addSuppressed(suppressed);
 
-            return;
+                    onFailure.accept(exception);
+
+                    return;
+                }
+
+                if (!recovered) {
+                    onFailure.accept(exception);
+                    return;
+                }
+            } catch (final Exception exception) {
+                onFailure.accept(exception);
+
+                return;
+            }
         }
 
         onSuccess.run();
@@ -716,9 +763,61 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         }
     }
 
+    private <Value> boolean matchesValue(final Property<E, Value> property, final Value first, final Value second) {
+        if (first == second) {
+            return true;
+        }
+
+        if (first == null || second == null) {
+            return false;
+        }
+
+        final ValueConverter<Value, ?> valueConverter = property.getValueConverter();
+
+        if (valueConverter != null) {
+            return Objects.deepEquals(valueConverter.serialize(first), valueConverter.serialize(second));
+        }
+
+        return Objects.deepEquals(first, second);
+    }
+
+    private boolean recoverUniqueReservation(final IndexRegistry.UniqueReservationException exception) {
+        return this.execute(exception.getOwner(), () -> {
+            final Property<E, ?> property = this.propertyRegistry.getProperty(exception.getPropertyName());
+
+            final Optional<E> current;
+
+            if (this.persistentStorage != null && property.hasTag(PropertyTag.MEMORY)) {
+                if (!this.persistentStorage.contains(exception.getOwner())) {
+                    current = Optional.empty();
+                } else {
+                    current = this.storages.get(Tier.REDIS).get(exception.getOwner());
+
+                    if (current.isEmpty()) {
+                        return false;
+                    }
+                }
+            } else {
+                current = this.storages.get(this.authoritativeTier).get(exception.getOwner());
+            }
+
+            return this.indexRegistry.repairUniqueReservation(property, exception, current.orElse(null));
+        });
+    }
+
     private record Lookup(UUID id, Set<Tier> tiers) {
     }
 
     private record MutationSnapshot<E extends Entity>(E entity, long revision) {
+    }
+
+    private record PreparedUpdate<E extends Entity>(MutationSnapshot<E> snapshot, E updated) {
+    }
+
+    private static final class DuplicateEntityException extends IllegalStateException {
+
+        private DuplicateEntityException(final UUID id) {
+            super("Entity %s already exists".formatted(id));
+        }
     }
 }

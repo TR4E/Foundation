@@ -13,7 +13,9 @@ import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -128,7 +130,7 @@ public final class PropertyRegistry<E extends Entity> {
             final Object oldValue = property.get(previous);
             final Object newValue = property.get(updated);
 
-            if (Objects.deepEquals(oldValue, newValue)) {
+            if (this.deepEquals(oldValue, newValue)) {
                 return;
             }
 
@@ -228,5 +230,98 @@ public final class PropertyRegistry<E extends Entity> {
     @SuppressWarnings("unchecked")
     private <Value> void apply(final E entity, final Property<E, Value> property, final Object value) {
         property.set(entity, (Value) value);
+    }
+
+    private boolean deepEquals(final Object first, final Object second) {
+        if (first == second) {
+            return true;
+        }
+
+        if (first == null || second == null) {
+            return false;
+        }
+
+        switch (first) {
+            case final List<?> firstList when second instanceof final List<?> secondList -> {
+                if (firstList.size() != secondList.size()) {
+                    return false;
+                }
+
+                final Iterator<?> firstIterator = firstList.iterator();
+                final Iterator<?> secondIterator = secondList.iterator();
+
+                while (firstIterator.hasNext()) {
+                    if (!this.deepEquals(firstIterator.next(), secondIterator.next())) {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            case final Set<?> firstSet when second instanceof final Set<?> secondSet -> {
+                return this.deepEqualsUnordered(firstSet, secondSet);
+            }
+
+            case final Map<?, ?> firstMap when second instanceof final Map<?, ?> secondMap -> {
+                return this.deepEqualsUnordered(firstMap.entrySet(), secondMap.entrySet());
+            }
+
+            case final Map.Entry<?, ?> firstEntry when second instanceof final Map.Entry<?, ?> secondEntry -> {
+                return this.deepEquals(firstEntry.getKey(), secondEntry.getKey()) && this.deepEquals(firstEntry.getValue(), secondEntry.getValue());
+            }
+
+            case final Object[] firstArray when second instanceof final Object[] secondArray -> {
+                if (firstArray.length != secondArray.length) {
+                    return false;
+                }
+
+                for (int index = 0; index < firstArray.length; index++) {
+                    if (!this.deepEquals(firstArray[index], secondArray[index])) {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            default -> {}
+        }
+
+        return Objects.deepEquals(first, second);
+    }
+
+    private boolean deepEqualsUnordered(final Collection<?> first, final Collection<?> second) {
+        if (first.size() != second.size()) {
+            return false;
+        }
+
+        if (first.equals(second)) {
+            return true;
+        }
+
+        final List<?> remaining = new ArrayList<>(second);
+
+        for (final Object value : first) {
+            boolean matched = false;
+
+            final Iterator<?> iterator = remaining.iterator();
+
+            while (iterator.hasNext()) {
+                if (this.deepEquals(value, iterator.next())) {
+                    iterator.remove();
+
+                    matched = true;
+
+                    break;
+                }
+            }
+
+            if (!matched) {
+                return false;
+            }
+        }
+
+        return remaining.isEmpty();
     }
 }

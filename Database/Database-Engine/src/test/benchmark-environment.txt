@@ -1,0 +1,21 @@
+Host: Windows 10 Pro 19045, Intel Core i7-9700K at 3.60 GHz, 8 cores and 8 logical processors, about 64 GiB RAM
+Container backend: Docker Desktop Engine 29.9.3, 4 CPUs and 7.76 GiB RAM assigned
+Java: Oracle JDK 25.0.5.0.3+1-LTS-2, Java process on the host with 8 available processors
+JVM flags: -Xms256m -Xmx1g -XX:+UseG1GC
+PostgreSQL: 17.11, postgres:17-alpine, sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
+Redis: 7.4.12, redis:7-alpine, sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f
+Redis settings: appendonly yes, appendfsync everysec
+Connections: host loopback. Four Hikari connections per Engine instance with a 3-second connection timeout. Distributed and direct bulk phases use two independent instances.
+
+Reproduce with PowerShell from the repository root. Point JAVA_HOME at JDK 25 and make the two Docker images and Maven artifacts available locally.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File Database/Database-Engine/src/test/run-database-docker.ps1 -Offline -Benchmarks
+
+Benchmark phases are fixed-work closed-loop bursts. Workers are Java virtual threads. Each worker issues its next operation when its previous operation finishes. Each phase reports actual wall duration in seconds. Seeding, thread startup, warm-up, data assertions performed after a phase, and teardown are outside the measured duration. Percentiles use nearest rank. Throughput counts successful operations per second. Latency includes all attempts. JVM memory and pool counters are observed by the driver at approximately 5 ms intervals.
+
+benchmark-results.csv
+Each worker count starts with a fresh 2,000-entity dataset. The LOCAL phase measures 128,000 warm ID reads. The PostgreSQL phase measures 2,000 ID reads without a holder cache. The distributed cold phase reads 2,000 unique IDs from a PostgreSQL-seeded dataset with empty LOCAL and Redis caches. The distributed warm phase reads 4,000 IDs after priming the corresponding reader. The remaining distributed phases measure 2,000 Redis unique-index lookups and 1,000 updates of an indexed group and a counter, respectively.
+
+benchmark-mutations.csv
+Each worker count measures 1,000 distributed creates and 1,000 deletes of those entities. The direct PostgreSQL and Redis storage phases each measure 1,000 batch insert calls and 1,000 batch delete calls with 8 entities per call. Throughput for those rows is expressed in batches per second. Fixtures use fresh namespaces for every worker count and tier.
+
+The CSVs describe short local runs on the listed setup. A heap-retention assessment requires a separate soak study. The cold phase starts with empty application caches and uses the database and filesystem caches left by seeding.

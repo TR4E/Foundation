@@ -3,16 +3,20 @@ package me.trae.foundation.database.redis.storage;
 import io.lettuce.core.pubsub.RedisPubSubAdapter;
 import io.lettuce.core.pubsub.StatefulRedisPubSubConnection;
 import me.trae.foundation.database.api.Database;
+import me.trae.foundation.database.api.entity.Entity;
+import me.trae.foundation.database.api.property.Property;
 import me.trae.foundation.database.api.storage.DistributedStorageProvider;
 import me.trae.foundation.database.api.storage.IndexStorage;
 import me.trae.foundation.database.api.storage.Storage;
 import me.trae.foundation.database.api.tenant.TenantScope;
 import me.trae.foundation.database.api.tier.Tier;
 import me.trae.foundation.database.concurrency.DistributedLock;
+import me.trae.foundation.database.redis.codec.RedisEntityCodec;
 import me.trae.foundation.database.redis.driver.RedisDriver;
 import me.trae.foundation.database.redis.lock.RedisLockBackend;
 
 import java.nio.ByteBuffer;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executors;
@@ -40,11 +44,6 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
     private volatile RedisDriver redisDriver;
 
     @Override
-    public IndexStorage createIndex(final String namespace, final TenantScope tenantScope) {
-        return new RedisIndexStorage(this.getRedisDriver(), this.resolveNamespace(namespace, tenantScope));
-    }
-
-    @Override
     public Tier getTier() {
         return Tier.REDIS;
     }
@@ -52,6 +51,22 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
     @Override
     public <Key, Value> Storage<Key, Value> create(final String namespace, final TenantScope tenantScope) {
         return new RedisStorage<>(this.getRedisDriver(), this.resolveNamespace(namespace, tenantScope));
+    }
+
+    @Override
+    public IndexStorage createIndex(final String namespace, final TenantScope tenantScope) {
+        return new RedisIndexStorage(this.getRedisDriver(), this.resolveNamespace(namespace, tenantScope));
+    }
+
+    @Override
+    public <E extends Entity> Storage<UUID, E> createEntityStorage(final Class<E> entityType, final String namespace, final Map<String, Property<E, ?>> properties, final TenantScope tenantScope) {
+        if (properties.values().stream().noneMatch(property -> property.getValueConverter() != null)) {
+            return this.create(namespace, tenantScope);
+        }
+
+        final RedisEntityCodec<E> redisEntityCodec = new RedisEntityCodec<>(entityType, properties);
+
+        return new RedisStorage<>(this.getRedisDriver(), this.resolveNamespace(namespace, tenantScope), redisEntityCodec::encode, redisEntityCodec::decode);
     }
 
     @Override

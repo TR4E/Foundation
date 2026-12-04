@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 @AllArgsConstructor
 public final class RedisStorage<Key, Value> implements Storage<Key, Value> {
@@ -58,19 +59,26 @@ public final class RedisStorage<Key, Value> implements Storage<Key, Value> {
     @Getter
     private final String namespace;
 
+    private final Function<Value, byte[]> encoder;
+    private final Function<byte[], Value> decoder;
+
+    public RedisStorage(final RedisDriver redisDriver, final String namespace) {
+        this(redisDriver, namespace, RedisCodec::encode, RedisCodec::decode);
+    }
+
     @Override
     public void save(final Key key, final Value value) {
         if (this.redisDriver.getLockContext() == null) {
-            this.redisDriver.getCommands().hset(this.namespace, this.encodeKey(key), RedisCodec.encode(value));
+            this.redisDriver.getCommands().hset(this.namespace, this.encodeKey(key), this.encoder.apply(value));
             return;
         }
 
-        SAVE.executeGuarded(this.redisDriver, ScriptOutputType.INTEGER, new String[]{this.namespace}, this.encodeKey(key).getBytes(StandardCharsets.US_ASCII), RedisCodec.encode(value));
+        SAVE.executeGuarded(this.redisDriver, ScriptOutputType.INTEGER, new String[]{this.namespace}, this.encodeKey(key).getBytes(StandardCharsets.US_ASCII), this.encoder.apply(value));
     }
 
     @Override
     public boolean saveIfAbsentOrEqual(final Key key, final Value value) {
-        final Long result = SAVE_IF_ABSENT_OR_EQUAL.executeGuarded(this.redisDriver, ScriptOutputType.INTEGER, new String[]{this.namespace}, this.encodeKey(key).getBytes(StandardCharsets.US_ASCII), RedisCodec.encode(value));
+        final Long result = SAVE_IF_ABSENT_OR_EQUAL.executeGuarded(this.redisDriver, ScriptOutputType.INTEGER, new String[]{this.namespace}, this.encodeKey(key).getBytes(StandardCharsets.US_ASCII), this.encoder.apply(value));
 
         return result == 1L;
     }
@@ -88,7 +96,7 @@ public final class RedisStorage<Key, Value> implements Storage<Key, Value> {
 
         final Map<String, byte[]> fieldMap = new HashMap<>(map.size());
 
-        map.forEach((key, value) -> fieldMap.put(this.encodeKey(key), RedisCodec.encode(value)));
+        map.forEach((key, value) -> fieldMap.put(this.encodeKey(key), this.encoder.apply(value)));
 
         this.redisDriver.getCommands().hset(this.namespace, fieldMap);
     }
@@ -105,7 +113,7 @@ public final class RedisStorage<Key, Value> implements Storage<Key, Value> {
 
     @Override
     public boolean deleteIfEqual(final Key key, final Value value) {
-        final Long result = DELETE_IF_EQUAL.executeGuarded(this.redisDriver, ScriptOutputType.INTEGER, new String[]{this.namespace}, this.encodeKey(key).getBytes(StandardCharsets.US_ASCII), RedisCodec.encode(value));
+        final Long result = DELETE_IF_EQUAL.executeGuarded(this.redisDriver, ScriptOutputType.INTEGER, new String[]{this.namespace}, this.encodeKey(key).getBytes(StandardCharsets.US_ASCII), this.encoder.apply(value));
 
         return result == 1L;
     }
@@ -131,7 +139,7 @@ public final class RedisStorage<Key, Value> implements Storage<Key, Value> {
             return Optional.empty();
         }
 
-        return Optional.of(RedisCodec.decode(bytes));
+        return Optional.of(this.decoder.apply(bytes));
     }
 
     @Override
@@ -155,7 +163,7 @@ public final class RedisStorage<Key, Value> implements Storage<Key, Value> {
                 continue;
             }
 
-            entryMap.put(fieldMap.get(keyValue.getKey()), RedisCodec.decode(keyValue.getValue()));
+            entryMap.put(fieldMap.get(keyValue.getKey()), this.decoder.apply(keyValue.getValue()));
         }
 
         return entryMap;

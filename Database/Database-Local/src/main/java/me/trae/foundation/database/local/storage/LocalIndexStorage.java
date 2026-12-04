@@ -2,6 +2,7 @@ package me.trae.foundation.database.local.storage;
 
 import me.trae.foundation.database.api.storage.IndexStorage;
 
+import java.util.Collections;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -32,6 +33,6 @@ public final class LocalIndexStorage implements IndexStorage {
 
     @Override
     public Set<UUID> get(final Object key) {
-        return Set.copyOf(this.map.getOrDefault(key, Set.of()));
+        return Set.copyOf(this.map.getOrDefault(key, Collections.emptySet()));
     }
 }

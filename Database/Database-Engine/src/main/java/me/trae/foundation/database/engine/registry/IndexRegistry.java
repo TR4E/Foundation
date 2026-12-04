@@ -1,6 +1,7 @@
 package me.trae.foundation.database.engine.registry;
 
 import me.trae.foundation.database.api.Database;
+import me.trae.foundation.database.api.converter.ValueConverter;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.property.Property;
 import me.trae.foundation.database.api.property.PropertyTag;
@@ -10,6 +11,7 @@ import me.trae.foundation.database.api.tenant.TenantScope;
 import me.trae.foundation.database.api.tier.Tier;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -61,22 +63,22 @@ public final class IndexRegistry<E extends Entity> {
     }
 
     public boolean contains(final Tier tier, final Property<E, ?> property) {
-        return this.uniqueIndexMap.getOrDefault(tier, Map.of()).containsKey(property) || this.groupIndexMap.getOrDefault(tier, Map.of()).containsKey(property);
+        return this.uniqueIndexMap.getOrDefault(tier, Collections.emptyMap()).containsKey(property) || this.groupIndexMap.getOrDefault(tier, Collections.emptyMap()).containsKey(property);
     }
 
     public <Value> Set<UUID> find(final Tier tier, final Property<E, Value> property, final Value value) {
         if (value == null) {
-            return Set.of();
+            return Collections.emptySet();
         }
 
-        final Storage<Object, UUID> uniqueStorage = this.uniqueIndexMap.getOrDefault(tier, Map.of()).get(property);
+        final Storage<Object, UUID> uniqueStorage = this.uniqueIndexMap.getOrDefault(tier, Collections.emptyMap()).get(property);
         if (uniqueStorage != null) {
-            return uniqueStorage.get(value).map(Set::of).orElseGet(Set::of);
+            return uniqueStorage.get(this.encodeIndexValue(tier, property, value)).map(Set::of).orElseGet(Set::of);
         }
 
-        final IndexStorage groupStorage = this.groupIndexMap.getOrDefault(tier, Map.of()).get(property);
+        final IndexStorage groupStorage = this.groupIndexMap.getOrDefault(tier, Collections.emptyMap()).get(property);
         if (groupStorage != null) {
-            return groupStorage.get(value);
+            return groupStorage.get(this.encodeIndexValue(tier, property, value));
         }
 
         throw new IllegalArgumentException("Property is not indexed");
@@ -95,9 +97,10 @@ public final class IndexRegistry<E extends Entity> {
 
         try {
             for (final Tier tier : tiers) {
-                this.uniqueIndexMap.getOrDefault(tier, Map.of()).forEach((property, storage) -> {
-                    final Object value = property.get(updated);
-                    if (value == null || (previous != null && Objects.equals(property.get(previous), value))) {
+                this.uniqueIndexMap.getOrDefault(tier, Collections.emptyMap()).forEach((property, storage) -> {
+                    final Object value = this.encodeIndexValue(tier, property, property.get(updated));
+
+                    if (value == null || (previous != null && Objects.equals(this.encodeIndexValue(tier, property, property.get(previous)), value))) {
                         return;
                     }
 
@@ -137,8 +140,8 @@ public final class IndexRegistry<E extends Entity> {
     }
 
     public void save(final Tier tier, final E entity) {
-        this.uniqueIndexMap.getOrDefault(tier, Map.of()).forEach((property, storage) -> {
-            final Object value = property.get(entity);
+        this.uniqueIndexMap.getOrDefault(tier, Collections.emptyMap()).forEach((property, storage) -> {
+            final Object value = this.encodeIndexValue(tier, property, property.get(entity));
             if (value == null) {
                 return;
             }
@@ -146,8 +149,8 @@ public final class IndexRegistry<E extends Entity> {
             this.saveUnique(storage, value, entity.getId());
         });
 
-        this.groupIndexMap.getOrDefault(tier, Map.of()).forEach((property, storage) -> {
-            final Object value = property.get(entity);
+        this.groupIndexMap.getOrDefault(tier, Collections.emptyMap()).forEach((property, storage) -> {
+            final Object value = this.encodeIndexValue(tier, property, property.get(entity));
             if (value == null) {
                 return;
             }
@@ -157,8 +160,8 @@ public final class IndexRegistry<E extends Entity> {
     }
 
     public void delete(final Tier tier, final E entity) {
-        this.uniqueIndexMap.getOrDefault(tier, Map.of()).forEach((property, storage) -> {
-            final Object value = property.get(entity);
+        this.uniqueIndexMap.getOrDefault(tier, Collections.emptyMap()).forEach((property, storage) -> {
+            final Object value = this.encodeIndexValue(tier, property, property.get(entity));
             if (value == null) {
                 return;
             }
@@ -166,8 +169,8 @@ public final class IndexRegistry<E extends Entity> {
             storage.deleteIfEqual(value, entity.getId());
         });
 
-        this.groupIndexMap.getOrDefault(tier, Map.of()).forEach((property, storage) -> {
-            final Object value = property.get(entity);
+        this.groupIndexMap.getOrDefault(tier, Collections.emptyMap()).forEach((property, storage) -> {
+            final Object value = this.encodeIndexValue(tier, property, property.get(entity));
             if (value == null) {
                 return;
             }
@@ -177,9 +180,9 @@ public final class IndexRegistry<E extends Entity> {
     }
 
     public void update(final Tier tier, final E previous, final E updated) {
-        this.uniqueIndexMap.getOrDefault(tier, Map.of()).forEach((property, storage) -> {
-            final Object oldValue = property.get(previous);
-            final Object newValue = property.get(updated);
+        this.uniqueIndexMap.getOrDefault(tier, Collections.emptyMap()).forEach((property, storage) -> {
+            final Object oldValue = this.encodeIndexValue(tier, property, property.get(previous));
+            final Object newValue = this.encodeIndexValue(tier, property, property.get(updated));
 
             if (Objects.equals(oldValue, newValue)) {
                 return;
@@ -194,9 +197,9 @@ public final class IndexRegistry<E extends Entity> {
             }
         });
 
-        this.groupIndexMap.getOrDefault(tier, Map.of()).forEach((property, storage) -> {
-            final Object oldValue = property.get(previous);
-            final Object newValue = property.get(updated);
+        this.groupIndexMap.getOrDefault(tier, Collections.emptyMap()).forEach((property, storage) -> {
+            final Object oldValue = this.encodeIndexValue(tier, property, property.get(previous));
+            final Object newValue = this.encodeIndexValue(tier, property, property.get(updated));
 
             if (Objects.equals(oldValue, newValue)) {
                 return;
@@ -210,6 +213,19 @@ public final class IndexRegistry<E extends Entity> {
                 storage.remove(oldValue, previous.getId());
             }
         });
+    }
+
+    private <Value> Object encodeIndexValue(final Tier tier, final Property<E, Value> property, final Object value) {
+        if (value == null || tier != Tier.REDIS) {
+            return value;
+        }
+
+        final ValueConverter<Value, ?> valueConverter = property.getValueConverter();
+        if (valueConverter == null) {
+            return value;
+        }
+
+        return valueConverter.serialize(property.getValueType().cast(value));
     }
 
     private void saveUnique(final Storage<Object, UUID> storage, final Object value, final UUID id) {

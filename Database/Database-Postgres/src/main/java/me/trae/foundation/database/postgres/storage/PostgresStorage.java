@@ -6,6 +6,7 @@ import me.trae.foundation.database.api.storage.PersistentStorage;
 import me.trae.foundation.database.api.tenant.TenantScope;
 import me.trae.foundation.database.postgres.driver.PostgresDriver;
 import me.trae.foundation.database.postgres.schema.PostgresSchema;
+import me.trae.foundation.database.postgres.type.PostgresType;
 import org.jooq.Condition;
 import org.jooq.Field;
 import org.jooq.Query;
@@ -49,7 +50,9 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
 
         map.forEach((id, entity) -> queryList.add(this.insertQuery(id, entity)));
 
-        this.postgresDriver.getContext().batch(queryList).execute();
+        this.postgresDriver.getContext().transaction(configuration -> {
+            DSL.using(configuration).batch(queryList).execute();
+        });
     }
 
     @Override
@@ -171,12 +174,18 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
             throw new IllegalArgumentException("Unknown persistent property %s".formatted(property));
         }
 
-        final Object encoded = value instanceof final Enum<?> enumValue ? enumValue.name() : value;
+        if (value != null && PostgresType.isCollection(value.getClass())) {
+            throw new IllegalArgumentException("Collection property lookups are not supported by Postgres");
+        }
+
+        final Object encoded = PostgresType.encode(value);
 
         final Record record = this.postgresDriver.getContext()
                 .select(this.schema.getFields())
                 .from(this.schema.getTable())
                 .where(this.tenantCondition().and(this.propertyCondition(field, encoded)))
+                .orderBy(this.schema.getKeyField())
+                .limit(1)
                 .fetchOne();
 
         if (record == null) {

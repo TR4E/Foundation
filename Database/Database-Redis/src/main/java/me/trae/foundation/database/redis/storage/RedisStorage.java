@@ -1,12 +1,15 @@
 package me.trae.foundation.database.redis.storage;
 
 import io.lettuce.core.KeyValue;
+import io.lettuce.core.ScriptOutputType;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import me.trae.foundation.database.api.storage.Storage;
 import me.trae.foundation.database.redis.codec.RedisCodec;
 import me.trae.foundation.database.redis.driver.RedisDriver;
+import me.trae.foundation.database.redis.script.RedisScript;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Collections;
@@ -18,6 +21,33 @@ import java.util.Optional;
 @AllArgsConstructor
 public final class RedisStorage<Key, Value> implements Storage<Key, Value> {
 
+    private static final RedisScript SAVE_IF_ABSENT_OR_EQUAL = new RedisScript(
+            """
+                    local previous = redis.call('HGET', KEYS[1], ARGV[1])
+                    
+                    if not previous then
+                        redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+                        return 1
+                    end
+                    
+                    if previous == ARGV[2] then
+                        return 1
+                    end
+                    
+                    return 0
+                    """
+    );
+
+    private static final RedisScript DELETE_IF_EQUAL = new RedisScript(
+            """
+                    if redis.call('HGET', KEYS[1], ARGV[1]) == ARGV[2] then
+                        return redis.call('HDEL', KEYS[1], ARGV[1])
+                    end
+                    
+                    return 0
+                    """
+    );
+
     private static final Base64.Encoder BASE64_ENCODER = Base64.getUrlEncoder().withoutPadding();
 
     private final RedisDriver redisDriver;
@@ -28,6 +58,13 @@ public final class RedisStorage<Key, Value> implements Storage<Key, Value> {
     @Override
     public void save(final Key key, final Value value) {
         this.redisDriver.getCommands().hset(this.namespace, this.encodeKey(key), RedisCodec.encode(value));
+    }
+
+    @Override
+    public boolean saveIfAbsentOrEqual(final Key key, final Value value) {
+        final Long result = SAVE_IF_ABSENT_OR_EQUAL.execute(this.redisDriver, ScriptOutputType.INTEGER, new String[]{this.namespace}, this.encodeKey(key).getBytes(StandardCharsets.US_ASCII), RedisCodec.encode(value));
+
+        return result == 1L;
     }
 
     @Override
@@ -46,6 +83,13 @@ public final class RedisStorage<Key, Value> implements Storage<Key, Value> {
     @Override
     public void delete(final Key key) {
         this.redisDriver.getCommands().hdel(this.namespace, this.encodeKey(key));
+    }
+
+    @Override
+    public boolean deleteIfEqual(final Key key, final Value value) {
+        final Long result = DELETE_IF_EQUAL.execute(this.redisDriver, ScriptOutputType.INTEGER, new String[]{this.namespace}, this.encodeKey(key).getBytes(StandardCharsets.US_ASCII), RedisCodec.encode(value));
+
+        return result == 1L;
     }
 
     @Override

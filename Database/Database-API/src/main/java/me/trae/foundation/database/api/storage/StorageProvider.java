@@ -14,6 +14,10 @@ public interface StorageProvider {
 
     <Key, Value> Storage<Key, Value> create(final String namespace, final TenantScope tenantScope);
 
+    default IndexStorage createIndex(final String namespace, final TenantScope tenantScope) {
+        throw new UnsupportedOperationException("Index storage is unavailable");
+    }
+
     default <E extends Entity> Storage<UUID, E> createEntityStorage(final Class<E> entityType, final String namespace, final Map<String, Property<E, ?>> properties, final TenantScope tenantScope) {
         return this.create(namespace, tenantScope);
     }

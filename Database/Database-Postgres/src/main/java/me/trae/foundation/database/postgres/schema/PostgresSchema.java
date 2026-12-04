@@ -205,7 +205,7 @@ public final class PostgresSchema<E extends Entity> {
         final Map<Field<?>, Object> values = new HashMap<>();
 
         this.properties.forEach((name, property) -> {
-            values.put(this.propertyFields.get(name), this.encodeValue(property.get(entity)));
+            values.put(this.propertyFields.get(name), PostgresType.encode(property.get(entity)));
         });
 
         return values;
@@ -220,7 +220,7 @@ public final class PostgresSchema<E extends Entity> {
                 return;
             }
 
-            values.put(field, this.encodeValue(value));
+            values.put(field, PostgresType.encode(value));
         });
 
         return values;
@@ -240,15 +240,13 @@ public final class PostgresSchema<E extends Entity> {
         }
     }
 
-    private Object encodeValue(final Object value) {
-        if (value instanceof final Enum<?> enumValue) {
-            return enumValue.name();
+    private <Value> void decodeProperty(final E entity, final Property<E, Value> property, final Record record, final Field<?> field) {
+        if (PostgresType.isCollection(property.getValueType())) {
+            property.set(entity, PostgresType.decode(record.get(field.getQualifiedName(), byte[].class), property.getValueType()));
+
+            return;
         }
 
-        return value;
-    }
-
-    private <Value> void decodeProperty(final E entity, final Property<E, Value> property, final Record record, final Field<?> field) {
         property.set(entity, record.get(field.getQualifiedName(), property.getValueType()));
     }
 }

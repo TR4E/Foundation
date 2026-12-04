@@ -25,6 +25,13 @@ public final class LocalStorage<Key, Value> implements Storage<Key, Value> {
     }
 
     @Override
+    public boolean saveIfAbsentOrEqual(final Key key, final Value value) {
+        final Value previous = this.map.putIfAbsent(key, value);
+
+        return previous == null || previous.equals(value);
+    }
+
+    @Override
     public void saveAll(final Map<Key, Value> map) {
         this.map.putAll(map);
     }
@@ -32,6 +39,11 @@ public final class LocalStorage<Key, Value> implements Storage<Key, Value> {
     @Override
     public void delete(final Key key) {
         this.map.remove(key);
+    }
+
+    @Override
+    public boolean deleteIfEqual(final Key key, final Value value) {
+        return this.map.remove(key, value);
     }
 
     @Override

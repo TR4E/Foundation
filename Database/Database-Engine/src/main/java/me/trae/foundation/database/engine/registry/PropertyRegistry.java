@@ -16,7 +16,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -51,9 +50,9 @@ public final class PropertyRegistry<E extends Entity> {
             try {
                 final Property<E, ?> property = (Property<E, ?>) field.get(null);
 
-                final String name = field.getName().toLowerCase(Locale.ROOT);
+                final String name = property == null ? null : property.getFieldName();
 
-                if (property == null || property.getEntityType() != entityType) {
+                if (property == null || name == null || name.isBlank() || property.getEntityType() != entityType) {
                     throw new IllegalArgumentException("Invalid property %s for %s".formatted(name, entityType.getSimpleName()));
                 }
 
@@ -61,7 +60,11 @@ public final class PropertyRegistry<E extends Entity> {
                     throw new IllegalStateException("Duplicate property %s".formatted(name));
                 }
 
-                if (property.hasTag(PropertyTag.INDEXED)) {
+                if (property.hasTag(PropertyTag.INDEX_GROUP) && property.hasTag(PropertyTag.INDEX_UNIQUE)) {
+                    throw new IllegalArgumentException("Property %s cannot have multiple index tags".formatted(name));
+                }
+
+                if (property.hasTag(PropertyTag.INDEX_GROUP) || property.hasTag(PropertyTag.INDEX_UNIQUE)) {
                     indexedProperties.put(name, property);
                 }
 
@@ -198,7 +201,7 @@ public final class PropertyRegistry<E extends Entity> {
             return (Value) copy;
         }
 
-        if (value instanceof String || value instanceof UUID || value instanceof Enum<?> || value instanceof Boolean || value instanceof Character || value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long || value instanceof Float || value instanceof Double || value instanceof BigInteger || value instanceof BigDecimal) {
+        if (value instanceof String || value instanceof UUID || value instanceof Enum<?> || value instanceof Boolean || value instanceof Character || value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long || value instanceof Float || value instanceof Double || value instanceof BigInteger || value instanceof BigDecimal || value instanceof java.time.Instant || value instanceof java.time.LocalDate || value instanceof java.time.LocalDateTime || value instanceof java.time.LocalTime || value instanceof java.time.OffsetDateTime) {
             return value;
         }
 

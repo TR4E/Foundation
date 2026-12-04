@@ -130,7 +130,7 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
         this.validateTiers(requestedTiers);
 
-        if (this.coherenceScope == CoherenceScope.STANDALONE && requestedTiers.contains(Tier.LOCAL)) {
+        if (requestedTiers.contains(Tier.LOCAL)) {
             final Optional<E> result = this.storages.get(Tier.LOCAL).get(id);
 
             if (result.isPresent()) {
@@ -195,19 +195,13 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
             searchable = true;
 
-            final Optional<UUID> result = this.indexRegistry.find(tier, property, value);
+            for (final UUID id : this.indexRegistry.find(tier, property, value)) {
+                final Optional<E> entity = this.read(tier, id)
+                        .filter(entry -> Objects.deepEquals(property.get(entry), value));
 
-            if (result.isEmpty()) {
-                continue;
-            }
-
-            final UUID id = result.get();
-
-            final Optional<E> entity = this.execute(id, () -> this.read(tier, id)
-                    .filter(entry -> Objects.deepEquals(property.get(entry), value)));
-
-            if (entity.isPresent()) {
-                return entity.map(this.propertyRegistry::copy);
+                if (entity.isPresent()) {
+                    return entity.map(this.propertyRegistry::copy);
+                }
             }
         }
 
@@ -230,6 +224,8 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
             final E copy = this.propertyRegistry.copy(entity);
 
             if (this.authoritativeTier == Tier.POSTGRES) {
+                this.preparePersistentMutation(copy.getId());
+
                 authoritativeStorage.save(copy.getId(), copy);
             } else {
                 this.write(this.authoritativeTier, copy);
@@ -267,6 +263,8 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
             final MutationSnapshot<E> snapshot = result.get();
 
             if (this.persistentStorage != null) {
+                this.preparePersistentMutation(id);
+
                 if (!this.persistentStorage.delete(id, snapshot.revision())) {
                     throw new ConcurrentModificationException("Entity %s revision has changed".formatted(id));
                 }
@@ -309,8 +307,12 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
             if (this.persistentStorage != null) {
                 final Map<String, Object> persistentChanges = this.propertyRegistry.changes(previous, updated, true);
 
-                if (!persistentChanges.isEmpty() && !this.persistentStorage.update(id, snapshot.revision(), persistentChanges)) {
-                    throw new ConcurrentModificationException("Entity %s revision has changed".formatted(id));
+                if (!persistentChanges.isEmpty()) {
+                    this.preparePersistentMutation(id);
+
+                    if (!this.persistentStorage.update(id, snapshot.revision(), persistentChanges)) {
+                        throw new ConcurrentModificationException("Entity %s revision has changed".formatted(id));
+                    }
                 }
             } else {
                 this.write(this.authoritativeTier, updated);
@@ -404,29 +406,15 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
     }
 
     private Optional<E> read(final Tier tier, final UUID id) {
-        final Storage<UUID, E> storage = this.storages.get(tier);
+        return this.storages.get(tier).get(id);
+    }
 
-        final Optional<E> result = storage.get(id);
+    private void preparePersistentMutation(final UUID id) {
+        this.remove(Tier.REDIS, id);
 
-        if (tier != Tier.LOCAL || this.coherenceScope != CoherenceScope.DISTRIBUTED || result.isEmpty()) {
-            return result;
-        }
+        this.invalidateLocal(id);
 
-        final Optional<E> remote = this.storages.get(Tier.REDIS).get(id);
-
-        if (remote.isEmpty()) {
-            this.invalidateLocal(id);
-
-            return Optional.empty();
-        }
-
-        final Map<String, Object> changes = this.propertyRegistry.changes(result.get(), remote.get(), false);
-
-        if (!changes.isEmpty()) {
-            this.write(Tier.LOCAL, remote.get());
-        }
-
-        return remote;
+        this.publish(id);
     }
 
     private void populate(final Tier source, final E entity, final Set<Tier> tiers) {
@@ -458,13 +446,11 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
         final E copy = this.propertyRegistry.copy(entity);
 
-        storage.save(copy.getId(), copy);
+        previous.ifPresent(e -> this.indexRegistry.update(tier, e, copy));
 
-        if (previous.isPresent()) {
-            this.indexRegistry.update(tier, previous.get(), copy);
-        } else {
-            this.indexRegistry.save(tier, copy);
-        }
+        this.indexRegistry.save(tier, copy);
+
+        storage.save(copy.getId(), copy);
     }
 
     private void remove(final Tier tier, final UUID id) {

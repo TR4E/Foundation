@@ -4,6 +4,7 @@ import io.lettuce.core.pubsub.RedisPubSubAdapter;
 import io.lettuce.core.pubsub.StatefulRedisPubSubConnection;
 import me.trae.foundation.database.api.Database;
 import me.trae.foundation.database.api.storage.DistributedStorageProvider;
+import me.trae.foundation.database.api.storage.IndexStorage;
 import me.trae.foundation.database.api.storage.Storage;
 import me.trae.foundation.database.api.tenant.TenantScope;
 import me.trae.foundation.database.api.tier.Tier;
@@ -14,7 +15,11 @@ import me.trae.foundation.database.redis.lock.RedisLockBackend;
 import java.nio.ByteBuffer;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -24,11 +29,18 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
     private static final long LOCK_TIMEOUT = 10_000L;
     private static final long LOCK_LEASE = 60_000L;
 
+    private static final ScheduledExecutorService RENEWER = Executors.newScheduledThreadPool(4, Thread.ofPlatform().daemon().name("foundation-redis-lease-", 0L).factory());
+
     private volatile RedisDriver redisDriver;
 
     private DistributedLock distributedLock;
 
     private String tenant;
+
+    @Override
+    public IndexStorage createIndex(final String namespace, final TenantScope tenantScope) {
+        return new RedisIndexStorage(this.getRedisDriver(), this.resolveNamespace(namespace, tenantScope));
+    }
 
     @Override
     public Tier getTier() {
@@ -59,13 +71,28 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
 
             if (result.isPresent()) {
                 try (final DistributedLock.Lease lease = result.get()) {
-                    final Value value = supplier.get();
+                    final AtomicBoolean lost = new AtomicBoolean();
+                    final ScheduledFuture<?> renewal = RENEWER.scheduleWithFixedDelay(() -> {
+                        try {
+                            if (!lease.renew(LOCK_LEASE)) {
+                                lost.set(true);
+                            }
+                        } catch (final RuntimeException exception) {
+                            lost.set(true);
+                        }
+                    }, LOCK_LEASE / 3L, LOCK_LEASE / 3L, TimeUnit.MILLISECONDS);
 
-                    if (!lease.renew(LOCK_LEASE)) {
-                        throw new IllegalStateException("Distributed lock lease lost for %s".formatted(key));
+                    try {
+                        final Value value = supplier.get();
+
+                        if (lost.get() || !lease.renew(LOCK_LEASE)) {
+                            throw new IllegalStateException("Distributed lock lease lost for %s".formatted(key));
+                        }
+
+                        return value;
+                    } finally {
+                        renewal.cancel(false);
                     }
-
-                    return value;
                 }
             }
 
@@ -162,6 +189,10 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
             }
 
             return "tenant:%s:%s".formatted(this.tenant, namespace);
+        }
+
+        if (namespace.startsWith("tenant:")) {
+            throw new IllegalArgumentException("Reserved Redis namespace");
         }
 
         return namespace;

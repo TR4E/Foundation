@@ -20,6 +20,13 @@
             <version>1.0-SNAPSHOT</version>
         </dependency>
 
+        <!-- Database Concurrency -->
+        <dependency>
+            <groupId>me.trae.foundation.database</groupId>
+            <artifactId>Database-Concurrency</artifactId>
+            <version>1.0-SNAPSHOT</version>
+        </dependency>
+
         <!-- Lettuce -->
         <dependency>
             <groupId>io.lettuce</groupId>

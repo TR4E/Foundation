@@ -60,10 +60,6 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
 
     @Override
     public <E extends Entity> Storage<UUID, E> createEntityStorage(final Class<E> entityType, final String namespace, final Map<String, Property<E, ?>> properties, final TenantScope tenantScope) {
-        if (properties.values().stream().noneMatch(property -> property.getValueConverter() != null)) {
-            return this.create(namespace, tenantScope);
-        }
-
         final RedisEntityCodec<E> redisEntityCodec = new RedisEntityCodec<>(entityType, properties);
 
         return new RedisStorage<>(this.getRedisDriver(), this.resolveNamespace(namespace, tenantScope), redisEntityCodec::encode, redisEntityCodec::decode);

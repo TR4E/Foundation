@@ -1,7 +1,7 @@
 package me.trae.foundation.database.engine.registry;
 
+import lombok.Getter;
 import me.trae.foundation.database.api.Database;
-import me.trae.foundation.database.api.converter.ValueConverter;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.property.Property;
 import me.trae.foundation.database.api.property.PropertyTag;
@@ -10,6 +10,7 @@ import me.trae.foundation.database.api.storage.Storage;
 import me.trae.foundation.database.api.tenant.TenantScope;
 import me.trae.foundation.database.api.tier.Tier;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -17,6 +18,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -84,17 +86,34 @@ public final class IndexRegistry<E extends Entity> {
         throw new IllegalArgumentException("Property is not indexed");
     }
 
+    public boolean repairUniqueReservation(final Property<E, ?> property, final UniqueReservationException exception, final E current) {
+        final Storage<Object, UUID> storage = this.uniqueIndexMap.getOrDefault(Tier.REDIS, Collections.emptyMap()).get(property);
+
+        if (storage == null) {
+            return false;
+        }
+
+        if (current != null && Objects.deepEquals(this.encodeIndexValue(Tier.REDIS, property, property.get(current)), exception.getValue())) {
+            return false;
+        }
+
+        if (storage.deleteIfEqual(exception.getValue(), exception.getOwner())) {
+            return true;
+        }
+
+        return storage.get(exception.getValue()).filter(exception.getOwner()::equals).isEmpty();
+    }
+
     public Runnable reserveUnique(final E previous, final E updated) {
-        return this.reserveUnique(new Tier[]{Tier.REDIS, Tier.LOCAL}, previous, updated);
+        return this.reserveUnique(new Tier[]{Tier.REDIS, Tier.LOCAL}, previous, updated, true);
     }
 
     public Runnable reserveUnique(final Tier tier, final E previous, final E updated) {
-        return this.reserveUnique(new Tier[]{tier}, previous, updated);
+        return this.reserveUnique(new Tier[]{tier}, previous, updated, false);
     }
 
-    private Runnable reserveUnique(final Tier[] tiers, final E previous, final E updated) {
+    private Runnable reserveUnique(final Tier[] tiers, final E previous, final E updated, final boolean recoverable) {
         final List<Runnable> rollback = new ArrayList<>();
-
         try {
             for (final Tier tier : tiers) {
                 this.uniqueIndexMap.getOrDefault(tier, Collections.emptyMap()).forEach((property, storage) -> {
@@ -106,7 +125,17 @@ public final class IndexRegistry<E extends Entity> {
 
                     final boolean existed = storage.get(value).filter(updated.getId()::equals).isPresent();
 
-                    this.saveUnique(storage, value, updated.getId());
+                    if (!storage.saveIfAbsentOrEqual(value, updated.getId())) {
+                        if (recoverable && tier == Tier.REDIS) {
+                            final Optional<UUID> owner = storage.get(value);
+
+                            if (owner.isPresent() && !owner.get().equals(updated.getId())) {
+                                throw new UniqueReservationException(property.getFieldName(), value, owner.get(), storage.getNamespace());
+                            }
+                        }
+
+                        throw new IllegalStateException("Duplicate unique index value in %s".formatted(storage.getNamespace()));
+                    }
 
                     if (!existed) {
                         rollback.add(() -> storage.deleteIfEqual(value, updated.getId()));
@@ -216,16 +245,19 @@ public final class IndexRegistry<E extends Entity> {
     }
 
     private <Value> Object encodeIndexValue(final Tier tier, final Property<E, Value> property, final Object value) {
-        if (value == null || tier != Tier.REDIS) {
-            return value;
+        if (value == null) {
+            return null;
         }
 
-        final ValueConverter<Value, ?> valueConverter = property.getValueConverter();
-        if (valueConverter == null) {
-            return value;
+        if (tier == Tier.REDIS && property.getValueConverter() != null) {
+            return property.getValueConverter().serialize(property.getValueType().cast(value));
         }
 
-        return valueConverter.serialize(property.getValueType().cast(value));
+        if (tier == Tier.LOCAL && value instanceof final byte[] bytes) {
+            return ByteBuffer.wrap(bytes.clone()).asReadOnlyBuffer();
+        }
+
+        return value;
     }
 
     private void saveUnique(final Storage<Object, UUID> storage, final Object value, final UUID id) {
@@ -234,5 +266,23 @@ public final class IndexRegistry<E extends Entity> {
         }
 
         throw new IllegalStateException("Duplicate unique index value in %s".formatted(storage.getNamespace()));
+    }
+
+    @Getter
+    public static final class UniqueReservationException extends IllegalStateException {
+
+        private final String propertyName;
+
+        private final Object value;
+
+        private final UUID owner;
+
+        private UniqueReservationException(final String propertyName, final Object value, final UUID owner, final String namespace) {
+            super("Duplicate unique index value in %s".formatted(namespace));
+
+            this.propertyName = propertyName;
+            this.value = value;
+            this.owner = owner;
+        }
     }
 }

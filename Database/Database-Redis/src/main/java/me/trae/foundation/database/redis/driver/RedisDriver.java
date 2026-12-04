@@ -13,10 +13,14 @@ import lombok.RequiredArgsConstructor;
 import me.trae.foundation.database.api.driver.Driver;
 import me.trae.foundation.database.redis.RedisSettings;
 
+import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.util.UUID;
 
 @RequiredArgsConstructor
 public final class RedisDriver implements Driver {
+
+    private final ThreadLocal<LockContext> lockContext = new ThreadLocal<>();
 
     @Getter
     private final RedisSettings settings;
@@ -84,6 +88,18 @@ public final class RedisDriver implements Driver {
         return this.client.connectPubSub(RedisCodec.of(StringCodec.UTF8, ByteArrayCodec.INSTANCE));
     }
 
+    public void setLockContext(final String key, final UUID token) {
+        this.lockContext.set(new LockContext(key, ByteBuffer.allocate(16).putLong(token.getMostSignificantBits()).putLong(token.getLeastSignificantBits()).array()));
+    }
+
+    public LockContext getLockContext() {
+        return this.lockContext.get();
+    }
+
+    public void clearLockContext() {
+        this.lockContext.remove();
+    }
+
     private RedisURI createURI() {
         if (this.settings.getTimeout() <= 0L) {
             throw new IllegalArgumentException("Redis timeout must be positive");
@@ -129,5 +145,8 @@ public final class RedisDriver implements Driver {
                 }
             }
         }
+    }
+
+    public record LockContext(String key, byte[] token) {
     }
 }

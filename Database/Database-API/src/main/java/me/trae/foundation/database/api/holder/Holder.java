@@ -54,4 +54,14 @@ public interface Holder<E extends Entity> {
     default <Value> Optional<E> findByProperty(final Property<E, Value> property, final Value value) {
         return this.findByProperty(property, value, this.getAssignedTiers());
     }
+
+    <Value> Set<E> findAllByProperty(final Property<E, Value> property, final Value value, final Set<Tier> tiers);
+
+    default <Value> Set<E> findAllByProperty(final Property<E, Value> property, final Value value, final Tier tier) {
+        return this.findAllByProperty(property, value, Collections.singleton(tier));
+    }
+
+    default <Value> Set<E> findAllByProperty(final Property<E, Value> property, final Value value) {
+        return this.findAllByProperty(property, value, this.getAssignedTiers());
+    }
 }

@@ -8,11 +8,13 @@ import me.trae.foundation.database.postgres.driver.PostgresDriver;
 import me.trae.foundation.database.postgres.schema.PostgresSchema;
 import me.trae.foundation.database.postgres.type.PostgresType;
 import org.jooq.Condition;
+import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Query;
 import org.jooq.Record;
 import org.jooq.impl.DSL;
 
+import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -21,9 +23,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 @AllArgsConstructor
 public final class PostgresStorage<E extends Entity> implements PersistentStorage<E> {
+
+    private final ThreadLocal<DSLContext> lockedContext = new ThreadLocal<>();
 
     private final PostgresDriver postgresDriver;
 
@@ -50,14 +55,14 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
 
         map.forEach((id, entity) -> queryList.add(this.insertQuery(id, entity)));
 
-        this.postgresDriver.getContext().transaction(configuration -> {
+        this.getContext().transaction(configuration -> {
             DSL.using(configuration).batch(queryList).execute();
         });
     }
 
     @Override
     public void delete(final UUID id) {
-        this.postgresDriver.getContext()
+        this.getContext()
                 .deleteFrom(this.schema.getTable())
                 .where(this.condition(id))
                 .execute();
@@ -69,7 +74,7 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
             return;
         }
 
-        this.postgresDriver.getContext()
+        this.getContext()
                 .deleteFrom(this.schema.getTable())
                 .where(this.condition(keys))
                 .execute();
@@ -82,7 +87,7 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
 
     @Override
     public Optional<Snapshot<E>> getSnapshot(final UUID id) {
-        final Record record = this.postgresDriver.getContext()
+        final Record record = this.getContext()
                 .select(this.schema.getFields())
                 .from(this.schema.getTable())
                 .where(this.condition(id))
@@ -103,7 +108,7 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
 
         final Map<UUID, E> entityMap = new HashMap<>(keys.size());
 
-        for (final Record record : this.postgresDriver.getContext()
+        for (final Record record : this.getContext()
                 .select(this.schema.getFields())
                 .from(this.schema.getTable())
                 .where(this.condition(keys))
@@ -118,8 +123,8 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
 
     @Override
     public boolean contains(final UUID id) {
-        return this.postgresDriver.getContext()
-                .fetchExists(this.postgresDriver.getContext()
+        return this.getContext()
+                .fetchExists(this.getContext()
                         .selectOne()
                         .from(this.schema.getTable())
                         .where(this.condition(id)));
@@ -127,7 +132,7 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
 
     @Override
     public long size() {
-        return this.postgresDriver.getContext()
+        return this.getContext()
                 .select(DSL.count().cast(Long.class))
                 .from(this.schema.getTable())
                 .where(this.tenantCondition())
@@ -143,7 +148,7 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
             return false;
         }
 
-        return this.postgresDriver.getContext()
+        return this.getContext()
                 .update(this.schema.getTable())
                 .set(values)
                 .set(this.schema.getRevisionField(), this.schema.getRevisionField().plus(1L))
@@ -153,14 +158,61 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
 
     @Override
     public boolean delete(final UUID id, final long expectedRevision) {
-        return this.postgresDriver.getContext()
+        return this.getContext()
                 .deleteFrom(this.schema.getTable())
                 .where(this.condition(id).and(this.schema.getRevisionField().eq(expectedRevision)))
                 .execute() == 1;
     }
 
+    @Override
+    public <Value> Value execute(final UUID id, final Supplier<Value> supplier) {
+        if (this.lockedContext.get() != null) {
+            throw new IllegalStateException("Nested Postgres storage operation");
+        }
+
+        final String tenant = this.schema.getTenantScope() == TenantScope.ISOLATED ? this.tenant : "";
+
+        final String key = "%s:%s:%s:%s".formatted(this.schema.getSchema(), this.schema.getTableName(), tenant, id);
+
+        final DSLContext context = this.postgresDriver.getContext();
+
+        return context.connectionResult(connection -> {
+            final DSLContext lockedContext = DSL.using(connection, context.dialect(), context.settings());
+
+            try {
+                lockedContext.execute("SELECT pg_advisory_lock(hashtextextended(?, 0))", key);
+            } catch (final RuntimeException exception) {
+                this.postgresDriver.evictConnection(connection);
+
+                throw exception;
+            }
+
+            this.lockedContext.set(lockedContext);
+
+            final Value value;
+
+            try {
+                value = supplier.get();
+            } catch (final RuntimeException | Error exception) {
+                try {
+                    this.releaseLock(connection, lockedContext, key);
+                } catch (final RuntimeException suppressed) {
+                    exception.addSuppressed(suppressed);
+                }
+
+                throw exception;
+            } finally {
+                this.lockedContext.remove();
+            }
+
+            this.releaseLock(connection, lockedContext, key);
+
+            return value;
+        });
+    }
+
     public Optional<Long> getRevision(final UUID id) {
-        return this.postgresDriver.getContext()
+        return this.getContext()
                 .select(this.schema.getRevisionField())
                 .from(this.schema.getTable())
                 .where(this.condition(id))
@@ -180,7 +232,7 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
 
         final Object encoded = PostgresType.encode(value);
 
-        final Record record = this.postgresDriver.getContext()
+        final Record record = this.getContext()
                 .select(this.schema.getFields())
                 .from(this.schema.getTable())
                 .where(this.tenantCondition().and(this.propertyCondition(field, encoded)))
@@ -193,6 +245,47 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
         }
 
         return Optional.of(this.schema.decode(record));
+    }
+
+    @Override
+    public List<E> findAllBy(final String property, final Object value) {
+        final Field<?> field = this.schema.getPropertyFields().get(property);
+        if (field == null) {
+            throw new IllegalArgumentException("Unknown persistent property %s".formatted(property));
+        }
+
+        if (value != null && PostgresType.isCollection(value.getClass())) {
+            throw new IllegalArgumentException("Collection property lookups are not supported by Postgres");
+        }
+
+        final Object encoded = PostgresType.encode(value);
+
+        return this.getContext()
+                .select(this.schema.getFields())
+                .from(this.schema.getTable())
+                .where(this.tenantCondition().and(this.propertyCondition(field, encoded)))
+                .orderBy(this.schema.getKeyField())
+                .fetch(this.schema::decode);
+    }
+
+    private void releaseLock(final Connection connection, final DSLContext context, final String key) {
+        try {
+            final Boolean released = context.fetchSingle("SELECT pg_advisory_unlock(hashtextextended(?, 0))", key).get(0, Boolean.class);
+
+            if (!Boolean.TRUE.equals(released)) {
+                throw new IllegalStateException("Failed to release Postgres advisory lock");
+            }
+        } catch (final RuntimeException exception) {
+            this.postgresDriver.evictConnection(connection);
+
+            throw exception;
+        }
+    }
+
+    private DSLContext getContext() {
+        final DSLContext context = this.lockedContext.get();
+
+        return context != null ? context : this.postgresDriver.getContext();
     }
 
     private Query insertQuery(final UUID id, final E entity) {
@@ -208,7 +301,7 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
             values.put(this.schema.getTenantField(), this.tenant);
         }
 
-        return this.postgresDriver.getContext()
+        return this.getContext()
                 .insertInto(this.schema.getTable())
                 .set(values);
     }

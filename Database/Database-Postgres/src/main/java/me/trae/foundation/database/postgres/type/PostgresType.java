@@ -160,7 +160,7 @@ public final class PostgresType {
         }
 
         if (type.isEnum()) {
-            return SQLDataType.CLOB;
+            return SQLDataType.VARCHAR;
         }
 
         throw new IllegalArgumentException("Unsupported Postgres property type %s".formatted(type.getName()));

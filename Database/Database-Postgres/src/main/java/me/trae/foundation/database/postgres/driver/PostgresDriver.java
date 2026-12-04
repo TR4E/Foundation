@@ -12,6 +12,8 @@ import org.jooq.conf.Settings;
 import org.jooq.impl.DSL;
 import org.postgresql.ds.PGSimpleDataSource;
 
+import java.sql.Connection;
+
 @RequiredArgsConstructor
 public final class PostgresDriver implements Driver {
 
@@ -70,6 +72,15 @@ public final class PostgresDriver implements Driver {
                 this.dataSource = null;
             }
         }
+    }
+
+    public void evictConnection(final Connection connection) {
+        final HikariDataSource dataSource = this.dataSource;
+        if (dataSource == null) {
+            return;
+        }
+
+        dataSource.evictConnection(connection);
     }
 
     public DSLContext getContext() {

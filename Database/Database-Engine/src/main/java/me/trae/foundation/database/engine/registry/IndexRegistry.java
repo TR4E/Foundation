@@ -9,8 +9,10 @@ import me.trae.foundation.database.api.storage.Storage;
 import me.trae.foundation.database.api.tenant.TenantScope;
 import me.trae.foundation.database.api.tier.Tier;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -78,6 +80,60 @@ public final class IndexRegistry<E extends Entity> {
         }
 
         throw new IllegalArgumentException("Property is not indexed");
+    }
+
+    public Runnable reserveUnique(final E previous, final E updated) {
+        return this.reserveUnique(new Tier[]{Tier.REDIS, Tier.LOCAL}, previous, updated);
+    }
+
+    public Runnable reserveUnique(final Tier tier, final E previous, final E updated) {
+        return this.reserveUnique(new Tier[]{tier}, previous, updated);
+    }
+
+    private Runnable reserveUnique(final Tier[] tiers, final E previous, final E updated) {
+        final List<Runnable> rollback = new ArrayList<>();
+
+        try {
+            for (final Tier tier : tiers) {
+                this.uniqueIndexMap.getOrDefault(tier, Map.of()).forEach((property, storage) -> {
+                    final Object value = property.get(updated);
+                    if (value == null || (previous != null && Objects.equals(property.get(previous), value))) {
+                        return;
+                    }
+
+                    final boolean existed = storage.get(value).filter(updated.getId()::equals).isPresent();
+
+                    this.saveUnique(storage, value, updated.getId());
+
+                    if (!existed) {
+                        rollback.add(() -> storage.deleteIfEqual(value, updated.getId()));
+                    }
+                });
+            }
+        } catch (final RuntimeException exception) {
+            this.rollback(rollback, exception);
+
+            throw exception;
+        }
+
+        return () -> {
+            final IllegalStateException exception = new IllegalStateException("Failed to roll back unique index reservations");
+            this.rollback(rollback, exception);
+
+            if (exception.getSuppressed().length != 0) {
+                throw exception;
+            }
+        };
+    }
+
+    private void rollback(final List<Runnable> rollback, final RuntimeException exception) {
+        for (final Runnable operation : rollback.reversed()) {
+            try {
+                operation.run();
+            } catch (final RuntimeException suppressed) {
+                exception.addSuppressed(suppressed);
+            }
+        }
     }
 
     public void save(final Tier tier, final E entity) {

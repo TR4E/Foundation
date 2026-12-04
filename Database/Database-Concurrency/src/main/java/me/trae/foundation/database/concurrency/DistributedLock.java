@@ -1,6 +1,7 @@
 package me.trae.foundation.database.concurrency;
 
 import lombok.AllArgsConstructor;
+import lombok.Getter;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -38,6 +39,7 @@ public final class DistributedLock {
 
         private final Backend backend;
         private final String key;
+        @Getter
         private final UUID token;
 
         public boolean renew(final long leaseMillis) {

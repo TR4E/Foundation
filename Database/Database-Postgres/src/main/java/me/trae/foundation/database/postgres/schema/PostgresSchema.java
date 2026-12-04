@@ -114,7 +114,7 @@ public final class PostgresSchema<E extends Entity> {
         postgresDriver.getContext().transaction(configuration -> {
             final DSLContext context = DSL.using(configuration);
 
-            context.execute("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "foundation:schema:%s".formatted(this.schema));
+            context.execute("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "schema:%s".formatted(this.schema));
 
             context.createSchemaIfNotExists(DSL.name(this.schema)).execute();
 

@@ -29,7 +29,9 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
     private static final long LOCK_TIMEOUT = 10_000L;
     private static final long LOCK_LEASE = 60_000L;
 
-    private static final ScheduledExecutorService RENEWER = Executors.newScheduledThreadPool(4, Thread.ofPlatform().daemon().name("foundation-redis-lease-", 0L).factory());
+    private static final ScheduledExecutorService RENEWER = Executors.newScheduledThreadPool(4, Thread.ofPlatform().daemon().name("redis-lease-", 0L).factory());
+
+    private final ThreadLocal<Runnable> leaseGuard = new ThreadLocal<>();
 
     private volatile RedisDriver redisDriver;
 
@@ -58,7 +60,7 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
     public <Value> Value execute(final String namespace, final UUID id, final Supplier<Value> supplier) {
         this.getRedisDriver();
 
-        final String key = "foundation:lock:%s:%s".formatted(namespace, id);
+        final String key = "%s:lock:%s".formatted(namespace, id);
 
         final long started = System.nanoTime();
 
@@ -82,6 +84,14 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
                         }
                     }, LOCK_LEASE / 3L, LOCK_LEASE / 3L, TimeUnit.MILLISECONDS);
 
+                    this.redisDriver.setLockContext(key, lease.getToken());
+
+                    this.leaseGuard.set(() -> {
+                        if (lost.get() || !lease.renew(LOCK_LEASE)) {
+                            throw new IllegalStateException("Distributed lock lease lost for %s".formatted(key));
+                        }
+                    });
+
                     try {
                         final Value value = supplier.get();
 
@@ -91,6 +101,8 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
 
                         return value;
                     } finally {
+                        this.redisDriver.clearLockContext();
+                        this.leaseGuard.remove();
                         renewal.cancel(false);
                     }
                 }
@@ -105,10 +117,20 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
     }
 
     @Override
+    public void verifyLease() {
+        final Runnable guard = this.leaseGuard.get();
+        if (guard == null) {
+            throw new IllegalStateException("Distributed lock is not held");
+        }
+
+        guard.run();
+    }
+
+    @Override
     public Consumer<UUID> openChannel(final String namespace, final Consumer<UUID> listener) {
         final RedisDriver redisDriver = this.getRedisDriver();
 
-        final String channel = "foundation:coherence:%d:%s".formatted(redisDriver.getSettings().getDatabase(), namespace);
+        final String channel = "%s:coherence:%d".formatted(namespace, redisDriver.getSettings().getDatabase());
 
         final UUID instanceId = UUID.randomUUID();
 

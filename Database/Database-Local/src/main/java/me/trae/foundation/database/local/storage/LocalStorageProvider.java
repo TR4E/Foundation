@@ -1,7 +1,8 @@
-package me.trae.foundation.database.local;
+package me.trae.foundation.database.local.storage;
 
 import me.trae.foundation.database.api.storage.Storage;
 import me.trae.foundation.database.api.storage.StorageProvider;
+import me.trae.foundation.database.api.tenant.TenantScope;
 import me.trae.foundation.database.api.tier.Tier;
 
 public final class LocalStorageProvider implements StorageProvider {
@@ -12,7 +13,7 @@ public final class LocalStorageProvider implements StorageProvider {
     }
 
     @Override
-    public <Key, Value> Storage<Key, Value> create(final String namespace) {
+    public <Key, Value> Storage<Key, Value> create(final String namespace, final TenantScope tenantScope) {
         return new LocalStorage<>(namespace);
     }
 }

@@ -1,0 +1,606 @@
+package me.trae.foundation.database.engine.holder;
+
+import lombok.Getter;
+import me.trae.foundation.database.api.Database;
+import me.trae.foundation.database.api.coherence.CoherenceScope;
+import me.trae.foundation.database.api.entity.Entity;
+import me.trae.foundation.database.api.holder.Holder;
+import me.trae.foundation.database.api.property.Property;
+import me.trae.foundation.database.api.property.PropertyTag;
+import me.trae.foundation.database.api.storage.DistributedStorageProvider;
+import me.trae.foundation.database.api.storage.PersistentStorage;
+import me.trae.foundation.database.api.storage.Storage;
+import me.trae.foundation.database.api.tenant.TenantScope;
+import me.trae.foundation.database.api.tier.Tier;
+import me.trae.foundation.database.concurrency.InFlight;
+import me.trae.foundation.database.concurrency.KeyLock;
+import me.trae.foundation.database.engine.registry.IndexRegistry;
+import me.trae.foundation.database.engine.registry.PropertyRegistry;
+
+import java.util.ConcurrentModificationException;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+public abstract class EntityHolder<E extends Entity> implements Holder<E> {
+
+    private static final long TIMEOUT = 10_000L;
+
+    private static final Tier[] READ_ORDER = {Tier.LOCAL, Tier.REDIS, Tier.POSTGRES};
+
+    private static final Tier[] WRITE_ORDER = {Tier.POSTGRES, Tier.REDIS, Tier.LOCAL};
+
+    private final InFlight<Lookup, Optional<E>> inFlight = new InFlight<>();
+
+    private final KeyLock<UUID> keyLock = new KeyLock<>();
+
+    @Getter
+    private final Database database;
+
+    @Getter
+    private final Class<E> entityType;
+
+    @Getter
+    private final String namespace, tableName;
+
+    @Getter
+    private final Set<Tier> assignedTiers;
+
+    @Getter
+    private final TenantScope tenantScope;
+
+    @Getter
+    private final CoherenceScope coherenceScope;
+
+    private final Tier authoritativeTier;
+
+    private final PropertyRegistry<E> propertyRegistry;
+    private final IndexRegistry<E> indexRegistry;
+
+    private final Map<Tier, Storage<UUID, E>> storages;
+
+    private final PersistentStorage<E> persistentStorage;
+
+    private final DistributedStorageProvider distributedStorageProvider;
+
+    private final String distributedNamespace;
+
+    private final Consumer<UUID> publisher;
+
+    protected EntityHolder(final Database database, final Class<E> entityType, final Class<?> propertyType, final String namespace, final String tableName, final Set<Tier> assignedTiers, final TenantScope tenantScope, final CoherenceScope coherenceScope) {
+        if (assignedTiers.isEmpty()) {
+            throw new IllegalArgumentException("Holder must have at least one assigned tier");
+        }
+
+        if (tenantScope == null) {
+            throw new IllegalArgumentException("Invalid tenant scope");
+        }
+
+        if (coherenceScope == null) {
+            throw new IllegalArgumentException("Invalid coherence scope");
+        }
+
+        if (coherenceScope == CoherenceScope.DISTRIBUTED && !assignedTiers.contains(Tier.REDIS)) {
+            throw new IllegalArgumentException("Distributed coherence requires Redis");
+        }
+
+        this.database = database;
+        this.entityType = entityType;
+        this.namespace = namespace;
+        this.tableName = tableName;
+        this.assignedTiers = Set.copyOf(assignedTiers);
+        this.tenantScope = tenantScope;
+        this.coherenceScope = coherenceScope;
+
+        this.authoritativeTier = this.resolveAuthoritativeTier();
+
+        this.propertyRegistry = new PropertyRegistry<>(entityType, propertyType);
+
+        final Map<Tier, Storage<UUID, E>> storages = new EnumMap<>(Tier.class);
+
+        for (final Tier tier : this.assignedTiers) {
+            final String name = tier == Tier.POSTGRES ? this.tableName : this.namespace;
+
+            storages.put(tier, database.getStorageProvider(tier).createEntityStorage(entityType, name, this.propertyRegistry.getPropertyMap(), this.tenantScope));
+        }
+
+        this.storages = Map.copyOf(storages);
+
+        this.indexRegistry = new IndexRegistry<>(database, this.propertyRegistry, namespace, this.assignedTiers, this.tenantScope);
+
+        this.persistentStorage = this.resolvePersistentStorage();
+
+        this.distributedStorageProvider = this.resolveDistributedStorageProvider();
+
+        this.distributedNamespace = this.distributedStorageProvider != null ? this.storages.get(Tier.REDIS).getNamespace() : null;
+
+        this.publisher = this.coherenceScope == CoherenceScope.DISTRIBUTED ? this.distributedStorageProvider.openChannel(this.distributedNamespace, this::invalidateLocal) : null;
+    }
+
+    @Override
+    public final Optional<E> findById(final UUID id, final Set<Tier> tiers) {
+        final Set<Tier> requestedTiers = Set.copyOf(tiers);
+
+        this.validateTiers(requestedTiers);
+
+        if (this.coherenceScope == CoherenceScope.STANDALONE && requestedTiers.contains(Tier.LOCAL)) {
+            final Optional<E> result = this.storages.get(Tier.LOCAL).get(id);
+
+            if (result.isPresent()) {
+                return result.map(this.propertyRegistry::copy);
+            }
+        }
+
+        try {
+            return this.inFlight.execute(new Lookup(id, requestedTiers), () -> this.fetch(id, requestedTiers), TIMEOUT).map(this.propertyRegistry::copy);
+        } catch (final InterruptedException exception) {
+            Thread.currentThread().interrupt();
+
+            throw new IllegalStateException("Entity lookup interrupted", exception);
+        } catch (final TimeoutException exception) {
+            throw new IllegalStateException("Entity lookup timed out", exception);
+        }
+    }
+
+    @Override
+    public final <Value> Optional<E> findByProperty(final Property<E, Value> property, final Value value, final Set<Tier> tiers) {
+        final Set<Tier> requestedTiers = Set.copyOf(tiers);
+
+        this.validateTiers(requestedTiers);
+
+        final String name = this.propertyRegistry.getName(property);
+
+        boolean searchable = false;
+
+        for (final Tier tier : READ_ORDER) {
+            if (!requestedTiers.contains(tier)) {
+                continue;
+            }
+
+            if (tier == Tier.POSTGRES) {
+                if (property.hasTag(PropertyTag.MEMORY)) {
+                    continue;
+                }
+
+                searchable = true;
+
+                final Optional<E> result = this.persistentStorage.findBy(name, value);
+
+                if (result.isEmpty()) {
+                    continue;
+                }
+
+                final UUID id = result.get().getId();
+
+                final Optional<E> verified = this.execute(id, () -> this.persistentStorage.get(id)
+                        .filter(entity -> Objects.deepEquals(property.get(entity), value)));
+
+                if (verified.isPresent()) {
+                    return verified.map(this.propertyRegistry::copy);
+                }
+
+                continue;
+            }
+
+            if (!this.indexRegistry.contains(tier, property) || value == null) {
+                continue;
+            }
+
+            searchable = true;
+
+            final Optional<UUID> result = this.indexRegistry.find(tier, property, value);
+
+            if (result.isEmpty()) {
+                continue;
+            }
+
+            final UUID id = result.get();
+
+            final Optional<E> entity = this.execute(id, () -> this.read(tier, id)
+                    .filter(entry -> Objects.deepEquals(property.get(entry), value)));
+
+            if (entity.isPresent()) {
+                return entity.map(this.propertyRegistry::copy);
+            }
+        }
+
+        if (!searchable) {
+            throw new IllegalArgumentException("Property %s cannot be searched using tiers %s".formatted(name, requestedTiers));
+        }
+
+        return Optional.empty();
+    }
+
+    @Override
+    public final void save(final E entity, final Runnable onSuccess, final Consumer<Throwable> onFailure) {
+        this.mutate(entity.getId(), () -> {
+            final Storage<UUID, E> authoritativeStorage = this.storages.get(this.authoritativeTier);
+
+            if (authoritativeStorage.contains(entity.getId())) {
+                throw new IllegalStateException("Entity %s already exists".formatted(entity.getId()));
+            }
+
+            final E copy = this.propertyRegistry.copy(entity);
+
+            if (this.authoritativeTier == Tier.POSTGRES) {
+                authoritativeStorage.save(copy.getId(), copy);
+            } else {
+                this.write(this.authoritativeTier, copy);
+            }
+
+            for (final Tier tier : WRITE_ORDER) {
+                if (tier == this.authoritativeTier || !this.assignedTiers.contains(tier)) {
+                    continue;
+                }
+
+                this.write(tier, copy);
+            }
+        }, onSuccess, onFailure);
+    }
+
+    @Override
+    public final void delete(final E entity, final Runnable onSuccess, final Consumer<Throwable> onFailure) {
+        this.mutate(entity.getId(), () -> {
+            final UUID id = entity.getId();
+
+            final Optional<MutationSnapshot<E>> result = this.getMutationSnapshot(id);
+
+            if (result.isEmpty()) {
+                for (final Tier tier : WRITE_ORDER) {
+                    if (tier == this.authoritativeTier || !this.assignedTiers.contains(tier)) {
+                        continue;
+                    }
+
+                    this.remove(tier, id);
+                }
+
+                return;
+            }
+
+            final MutationSnapshot<E> snapshot = result.get();
+
+            if (this.persistentStorage != null) {
+                if (!this.persistentStorage.delete(id, snapshot.revision())) {
+                    throw new ConcurrentModificationException("Entity %s revision has changed".formatted(id));
+                }
+            } else {
+                this.remove(this.authoritativeTier, id);
+            }
+
+            for (final Tier tier : WRITE_ORDER) {
+                if (tier == this.authoritativeTier || !this.assignedTiers.contains(tier)) {
+                    continue;
+                }
+
+                this.remove(tier, id);
+            }
+        }, onSuccess, onFailure);
+    }
+
+    @Override
+    public final void update(final E entity, final Consumer<E> update, final Runnable onSuccess, final Consumer<Throwable> onFailure) {
+        this.mutate(entity.getId(), () -> {
+            final UUID id = entity.getId();
+
+            final MutationSnapshot<E> snapshot = this.getMutationSnapshot(id).orElseThrow();
+
+            final E previous = snapshot.entity();
+            final E updated = this.propertyRegistry.copy(previous);
+
+            update.accept(updated);
+
+            if (!previous.getId().equals(updated.getId())) {
+                throw new IllegalArgumentException("Entity ID cannot be modified");
+            }
+
+            final Map<String, Object> changes = this.propertyRegistry.changes(previous, updated, false);
+
+            if (changes.isEmpty()) {
+                return;
+            }
+
+            if (this.persistentStorage != null) {
+                final Map<String, Object> persistentChanges = this.propertyRegistry.changes(previous, updated, true);
+
+                if (!persistentChanges.isEmpty() && !this.persistentStorage.update(id, snapshot.revision(), persistentChanges)) {
+                    throw new ConcurrentModificationException("Entity %s revision has changed".formatted(id));
+                }
+            } else {
+                this.write(this.authoritativeTier, updated);
+            }
+
+            for (final Tier tier : WRITE_ORDER) {
+                if (tier == this.authoritativeTier || !this.assignedTiers.contains(tier)) {
+                    continue;
+                }
+
+                this.write(tier, updated);
+            }
+        }, onSuccess, onFailure);
+    }
+
+    private Optional<MutationSnapshot<E>> getMutationSnapshot(final UUID id) {
+        if (this.persistentStorage == null) {
+            return this.storages.get(this.authoritativeTier).get(id)
+                    .map(entity -> new MutationSnapshot<>(this.propertyRegistry.copy(entity), 0L));
+        }
+
+        final Optional<PersistentStorage.Snapshot<E>> result = this.persistentStorage.getSnapshot(id);
+
+        if (result.isEmpty()) {
+            return Optional.empty();
+        }
+
+        final PersistentStorage.Snapshot<E> snapshot = result.get();
+
+        final E entity = snapshot.entity();
+
+        final Tier[] memoryOrder = {Tier.REDIS, Tier.LOCAL};
+
+        for (final Tier tier : memoryOrder) {
+            if (tier == Tier.LOCAL && this.coherenceScope == CoherenceScope.DISTRIBUTED) {
+                continue;
+            }
+
+            final Storage<UUID, E> storage = this.storages.get(tier);
+
+            if (storage == null) {
+                continue;
+            }
+
+            final Optional<E> cached = storage.get(id);
+
+            if (cached.isEmpty()) {
+                continue;
+            }
+
+            final Map<String, Object> memoryValues = new HashMap<>();
+
+            this.propertyRegistry.getPropertyMap().forEach((name, property) -> {
+                if (property.hasTag(PropertyTag.MEMORY)) {
+                    memoryValues.put(name, property.get(cached.get()));
+                }
+            });
+
+            this.propertyRegistry.apply(entity, memoryValues);
+
+            break;
+        }
+
+        return Optional.of(new MutationSnapshot<>(this.propertyRegistry.copy(entity), snapshot.revision()));
+    }
+
+    private Optional<E> fetch(final UUID id, final Set<Tier> tiers) {
+        return this.execute(id, () -> {
+            for (final Tier tier : READ_ORDER) {
+                if (!tiers.contains(tier)) {
+                    continue;
+                }
+
+                final Optional<E> result = this.read(tier, id);
+
+                if (result.isEmpty()) {
+                    continue;
+                }
+
+                this.populate(tier, result.get(), tiers);
+
+                return result;
+            }
+
+            if (!tiers.contains(this.authoritativeTier)) {
+                throw new IllegalStateException("Entity absence cannot be confirmed from the requested tiers");
+            }
+
+            return Optional.empty();
+        });
+    }
+
+    private Optional<E> read(final Tier tier, final UUID id) {
+        final Storage<UUID, E> storage = this.storages.get(tier);
+
+        final Optional<E> result = storage.get(id);
+
+        if (tier != Tier.LOCAL || this.coherenceScope != CoherenceScope.DISTRIBUTED || result.isEmpty()) {
+            return result;
+        }
+
+        final Optional<E> remote = this.storages.get(Tier.REDIS).get(id);
+
+        if (remote.isEmpty()) {
+            this.invalidateLocal(id);
+
+            return Optional.empty();
+        }
+
+        final Map<String, Object> changes = this.propertyRegistry.changes(result.get(), remote.get(), false);
+
+        if (!changes.isEmpty()) {
+            this.write(Tier.LOCAL, remote.get());
+        }
+
+        return remote;
+    }
+
+    private void populate(final Tier source, final E entity, final Set<Tier> tiers) {
+        for (final Tier tier : WRITE_ORDER) {
+            if (tier.ordinal() >= source.ordinal() || !tiers.contains(tier)) {
+                continue;
+            }
+
+            this.write(tier, entity);
+        }
+    }
+
+    private void write(final Tier tier, final E entity) {
+        final Storage<UUID, E> storage = this.storages.get(tier);
+
+        if (tier == Tier.LOCAL) {
+            synchronized (storage) {
+                this.write(tier, storage, entity);
+            }
+
+            return;
+        }
+
+        this.write(tier, storage, entity);
+    }
+
+    private void write(final Tier tier, final Storage<UUID, E> storage, final E entity) {
+        final Optional<E> previous = storage.get(entity.getId());
+
+        final E copy = this.propertyRegistry.copy(entity);
+
+        storage.save(copy.getId(), copy);
+
+        if (previous.isPresent()) {
+            this.indexRegistry.update(tier, previous.get(), copy);
+        } else {
+            this.indexRegistry.save(tier, copy);
+        }
+    }
+
+    private void remove(final Tier tier, final UUID id) {
+        final Storage<UUID, E> storage = this.storages.get(tier);
+
+        if (storage == null) {
+            return;
+        }
+
+        if (tier == Tier.LOCAL) {
+            synchronized (storage) {
+                this.remove(tier, storage, id);
+            }
+
+            return;
+        }
+
+        this.remove(tier, storage, id);
+    }
+
+    private void remove(final Tier tier, final Storage<UUID, E> storage, final UUID id) {
+        final Optional<E> previous = storage.get(id);
+
+        if (previous.isEmpty()) {
+            return;
+        }
+
+        storage.delete(id);
+
+        this.indexRegistry.delete(tier, previous.get());
+    }
+
+    private void invalidateLocal(final UUID id) {
+        this.remove(Tier.LOCAL, id);
+    }
+
+    private void mutate(final UUID id, final Runnable operation, final Runnable onSuccess, final Consumer<Throwable> onFailure) {
+        try {
+            this.execute(id, () -> {
+                try {
+                    operation.run();
+                } catch (final RuntimeException exception) {
+                    this.invalidateLocal(id);
+
+                    try {
+                        this.publish(id);
+                    } catch (final RuntimeException suppressed) {
+                        exception.addSuppressed(suppressed);
+                    }
+
+                    throw exception;
+                }
+
+                this.publish(id);
+
+                return null;
+            });
+        } catch (final Exception exception) {
+            onFailure.accept(exception);
+
+            return;
+        }
+
+        onSuccess.run();
+    }
+
+    private void publish(final UUID id) {
+        if (this.publisher != null) {
+            this.publisher.accept(id);
+        }
+    }
+
+    private <Value> Value execute(final UUID id, final Supplier<Value> supplier) {
+        try {
+            return this.keyLock.execute(id, () -> {
+                if (this.distributedStorageProvider == null) {
+                    return supplier.get();
+                }
+
+                return this.distributedStorageProvider.execute(this.distributedNamespace, id, supplier);
+            }, TIMEOUT);
+        } catch (final InterruptedException exception) {
+            Thread.currentThread().interrupt();
+
+            throw new IllegalStateException("Entity operation interrupted", exception);
+        } catch (final TimeoutException exception) {
+            throw new IllegalStateException("Entity operation timed out", exception);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private PersistentStorage<E> resolvePersistentStorage() {
+        if (!this.assignedTiers.contains(Tier.POSTGRES)) {
+            return null;
+        }
+
+        final Storage<UUID, E> storage = this.storages.get(Tier.POSTGRES);
+
+        if (!(storage instanceof PersistentStorage<?>)) {
+            throw new IllegalStateException("Postgres storage must implement PersistentStorage");
+        }
+
+        return (PersistentStorage<E>) storage;
+    }
+
+    private DistributedStorageProvider resolveDistributedStorageProvider() {
+        if (!this.assignedTiers.contains(Tier.REDIS)) {
+            return null;
+        }
+
+        if (!(this.database.getStorageProvider(Tier.REDIS) instanceof final DistributedStorageProvider provider)) {
+            throw new IllegalStateException("Redis provider must implement DistributedStorageProvider");
+        }
+
+        return provider;
+    }
+
+    private Tier resolveAuthoritativeTier() {
+        for (final Tier tier : WRITE_ORDER) {
+            if (this.assignedTiers.contains(tier)) {
+                return tier;
+            }
+        }
+
+        throw new IllegalStateException("Holder has no authoritative tier");
+    }
+
+    private void validateTiers(final Set<Tier> tiers) {
+        if (tiers.isEmpty() || !this.assignedTiers.containsAll(tiers)) {
+            throw new IllegalArgumentException("Tiers %s not assigned to %s holder, assigned: %s".formatted(tiers, this.entityType.getSimpleName(), this.assignedTiers));
+        }
+    }
+
+    private record Lookup(UUID id, Set<Tier> tiers) {
+    }
+
+    private record MutationSnapshot<E extends Entity>(E entity, long revision) {
+    }
+}

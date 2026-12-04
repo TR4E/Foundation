@@ -16,7 +16,8 @@
 
     <modules>
         <module>Database-API</module>
-        <!--        <module>Database-Concurrency</module>-->
+        <module>Database-Concurrency</module>
+        <module>Database-Engine</module>
         <module>Database-Local</module>
         <module>Database-Postgres</module>
         <module>Database-Redis</module>

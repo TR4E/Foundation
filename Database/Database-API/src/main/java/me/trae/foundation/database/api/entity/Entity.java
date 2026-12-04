@@ -1,8 +1,13 @@
 package me.trae.foundation.database.api.entity;
 
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+
 import java.util.UUID;
 
-public interface Entity {
+@AllArgsConstructor
+@Getter
+public abstract class Entity {
 
-    UUID getId();
+    private final UUID id;
 }

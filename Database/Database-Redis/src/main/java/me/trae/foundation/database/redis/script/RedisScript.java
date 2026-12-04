@@ -1,9 +1,10 @@
-package me.trae.foundation.database.redis;
+package me.trae.foundation.database.redis.script;
 
 import io.lettuce.core.RedisNoScriptException;
 import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.api.sync.RedisCommands;
 import lombok.RequiredArgsConstructor;
+import me.trae.foundation.database.redis.driver.RedisDriver;
 
 @RequiredArgsConstructor
 public final class RedisScript {

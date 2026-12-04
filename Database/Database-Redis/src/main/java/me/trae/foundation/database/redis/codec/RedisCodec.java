@@ -1,4 +1,4 @@
-package me.trae.foundation.database.redis;
+package me.trae.foundation.database.redis.codec;
 
 import com.esotericsoftware.kryo.Kryo;
 import com.esotericsoftware.kryo.io.Input;

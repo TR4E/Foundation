@@ -1,0 +1,169 @@
+package me.trae.foundation.database.redis.storage;
+
+import io.lettuce.core.pubsub.RedisPubSubAdapter;
+import io.lettuce.core.pubsub.StatefulRedisPubSubConnection;
+import me.trae.foundation.database.api.Database;
+import me.trae.foundation.database.api.storage.DistributedStorageProvider;
+import me.trae.foundation.database.api.storage.Storage;
+import me.trae.foundation.database.api.tenant.TenantScope;
+import me.trae.foundation.database.api.tier.Tier;
+import me.trae.foundation.database.concurrency.DistributedLock;
+import me.trae.foundation.database.redis.driver.RedisDriver;
+import me.trae.foundation.database.redis.lock.RedisLockBackend;
+
+import java.nio.ByteBuffer;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+public final class RedisStorageProvider implements DistributedStorageProvider {
+
+    private static final long LOCK_TIMEOUT = 10_000L;
+    private static final long LOCK_LEASE = 60_000L;
+
+    private volatile RedisDriver redisDriver;
+
+    private DistributedLock distributedLock;
+
+    private String tenant;
+
+    @Override
+    public Tier getTier() {
+        return Tier.REDIS;
+    }
+
+    @Override
+    public <Key, Value> Storage<Key, Value> create(final String namespace, final TenantScope tenantScope) {
+        final RedisDriver redisDriver = this.getRedisDriver();
+
+        return new RedisStorage<>(redisDriver, this.resolveNamespace(namespace, tenantScope));
+    }
+
+    @Override
+    public <Value> Value execute(final String namespace, final UUID id, final Supplier<Value> supplier) {
+        this.getRedisDriver();
+
+        final String key = "foundation:lock:%s:%s".formatted(namespace, id);
+
+        final long started = System.nanoTime();
+
+        while (true) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new IllegalStateException("Distributed lock acquisition interrupted");
+            }
+
+            final Optional<DistributedLock.Lease> result = this.distributedLock.tryAcquire(key, LOCK_LEASE);
+
+            if (result.isPresent()) {
+                try (final DistributedLock.Lease lease = result.get()) {
+                    final Value value = supplier.get();
+
+                    if (!lease.renew(LOCK_LEASE)) {
+                        throw new IllegalStateException("Distributed lock lease lost for %s".formatted(key));
+                    }
+
+                    return value;
+                }
+            }
+
+            if (System.nanoTime() - started >= TimeUnit.MILLISECONDS.toNanos(LOCK_TIMEOUT)) {
+                throw new IllegalStateException("Distributed lock acquisition timed out for %s".formatted(key));
+            }
+
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10L));
+        }
+    }
+
+    @Override
+    public Consumer<UUID> openChannel(final String namespace, final Consumer<UUID> listener) {
+        final RedisDriver redisDriver = this.getRedisDriver();
+
+        final String channel = "foundation:coherence:%d:%s".formatted(redisDriver.getSettings().getDatabase(), namespace);
+
+        final UUID instanceId = UUID.randomUUID();
+
+        final StatefulRedisPubSubConnection<String, byte[]> connection = redisDriver.openPubSub();
+
+        connection.addListener(new RedisPubSubAdapter<>() {
+
+            @Override
+            public void message(final String receivedChannel, final byte[] message) {
+                if (!channel.equals(receivedChannel) || message == null || message.length != 32) {
+                    return;
+                }
+
+                final ByteBuffer buffer = ByteBuffer.wrap(message);
+
+                final UUID sender = new UUID(buffer.getLong(), buffer.getLong());
+
+                if (instanceId.equals(sender)) {
+                    return;
+                }
+
+                final UUID id = new UUID(buffer.getLong(), buffer.getLong());
+
+                listener.accept(id);
+            }
+        });
+
+        try {
+            connection.sync().subscribe(channel);
+        } catch (final RuntimeException exception) {
+            connection.close();
+
+            throw exception;
+        }
+
+        return id -> {
+            final byte[] message = ByteBuffer.allocate(32)
+                    .putLong(instanceId.getMostSignificantBits())
+                    .putLong(instanceId.getLeastSignificantBits())
+                    .putLong(id.getMostSignificantBits())
+                    .putLong(id.getLeastSignificantBits())
+                    .array();
+
+            redisDriver.getCommands().publish(channel, message);
+        };
+    }
+
+    public synchronized void initialize(final Database database, final RedisDriver redisDriver) {
+        if (this.redisDriver != null) {
+            throw new IllegalStateException("RedisStorageProvider is already initialized");
+        }
+
+        this.tenant = database.getTenant();
+
+        this.distributedLock = new DistributedLock(new RedisLockBackend(redisDriver));
+
+        this.redisDriver = redisDriver;
+    }
+
+    private RedisDriver getRedisDriver() {
+        final RedisDriver redisDriver = this.redisDriver;
+
+        if (redisDriver == null) {
+            throw new IllegalStateException("RedisStorageProvider is not initialized");
+        }
+
+        return redisDriver;
+    }
+
+    private String resolveNamespace(final String namespace, final TenantScope tenantScope) {
+        if (tenantScope == null) {
+            throw new IllegalArgumentException("Invalid tenant scope");
+        }
+
+        if (tenantScope == TenantScope.ISOLATED) {
+            if (this.tenant == null || this.tenant.isBlank() || this.tenant.contains(":")) {
+                throw new IllegalArgumentException("Invalid Redis tenant");
+            }
+
+            return "tenant:%s:%s".formatted(this.tenant, namespace);
+        }
+
+        return namespace;
+    }
+}

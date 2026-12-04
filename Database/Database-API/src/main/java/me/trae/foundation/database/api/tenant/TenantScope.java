@@ -1,4 +1,4 @@
-package me.trae.foundation.database.postgres;
+package me.trae.foundation.database.api.tenant;
 
 public enum TenantScope {
 

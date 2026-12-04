@@ -1,1 +1,1 @@
-me.trae.foundation.database.postgres.PostgresStorageProvider
+me.trae.foundation.database.postgres.storage.PostgresStorageProvider

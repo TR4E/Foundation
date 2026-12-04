@@ -1,18 +1,22 @@
-package me.trae.foundation.database.postgres;
+package me.trae.foundation.database.postgres.driver;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import me.trae.foundation.database.api.driver.Driver;
+import me.trae.foundation.database.postgres.PostgresSettings;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
 import org.jooq.conf.Settings;
 import org.jooq.impl.DSL;
+import org.postgresql.ds.PGSimpleDataSource;
 
 @RequiredArgsConstructor
 public final class PostgresDriver implements Driver {
 
-    private final HikariConfig config;
+    @Getter
+    private final PostgresSettings settings;
 
     private HikariDataSource dataSource;
 
@@ -31,9 +35,9 @@ public final class PostgresDriver implements Driver {
         }
 
         try {
-            this.dataSource = new HikariDataSource(this.config);
+            this.dataSource = new HikariDataSource(this.createConfig());
 
-            this.context = DSL.using(this.dataSource, SQLDialect.POSTGRES, new Settings().withExecuteLogging(false).withQueryTimeout(10));
+            this.context = DSL.using(this.dataSource, SQLDialect.POSTGRES, new Settings().withExecuteLogging(false).withQueryTimeout(Math.toIntExact(Math.ceilDiv(this.settings.getTimeout(), 1000L))));
         } catch (final RuntimeException exception) {
             if (this.dataSource != null) {
                 try {
@@ -75,5 +79,25 @@ public final class PostgresDriver implements Driver {
         }
 
         return context;
+    }
+
+    private HikariConfig createConfig() {
+        final PGSimpleDataSource dataSource = new PGSimpleDataSource();
+
+        dataSource.setServerNames(new String[]{this.settings.getHost()});
+        dataSource.setPortNumbers(new int[]{this.settings.getPort()});
+        dataSource.setDatabaseName(this.settings.getDatabaseName());
+
+        final HikariConfig config = new HikariConfig();
+
+        config.setDataSource(dataSource);
+
+        config.setUsername(this.settings.getUsername());
+        config.setPassword(this.settings.getPassword());
+
+        config.setMaximumPoolSize(this.settings.getMaximumPoolSize());
+        config.setConnectionTimeout(this.settings.getTimeout());
+
+        return config;
     }
 }

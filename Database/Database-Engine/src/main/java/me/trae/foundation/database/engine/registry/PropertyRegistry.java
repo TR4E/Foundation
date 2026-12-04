@@ -1,0 +1,212 @@
+package me.trae.foundation.database.engine.registry;
+
+import lombok.Getter;
+import me.trae.foundation.database.api.entity.Entity;
+import me.trae.foundation.database.api.property.Property;
+import me.trae.foundation.database.api.property.PropertyTag;
+
+import java.lang.reflect.Array;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+
+@Getter
+public final class PropertyRegistry<E extends Entity> {
+
+    private final Map<String, Property<E, ?>> propertyMap;
+    private final Map<Property<E, ?>, String> nameMap;
+
+    private final Map<String, Property<E, ?>> indexedPropertyMap;
+    private final Map<String, Property<E, ?>> persistentPropertyMap;
+
+    private final Constructor<E> constructor;
+
+    @SuppressWarnings("unchecked")
+    public PropertyRegistry(final Class<E> entityType, final Class<?> propertyType) {
+        final Map<String, Property<E, ?>> properties = new HashMap<>();
+
+        final Map<Property<E, ?>, String> names = new HashMap<>();
+
+        final Map<String, Property<E, ?>> indexedProperties = new HashMap<>();
+
+        final Map<String, Property<E, ?>> persistentProperties = new HashMap<>();
+
+        for (final Field field : propertyType.getDeclaredFields()) {
+            if (!Modifier.isStatic(field.getModifiers()) || !Property.class.isAssignableFrom(field.getType())) {
+                continue;
+            }
+
+            try {
+                final Property<E, ?> property = (Property<E, ?>) field.get(null);
+
+                final String name = field.getName().toLowerCase(Locale.ROOT);
+
+                if (property == null || property.getEntityType() != entityType) {
+                    throw new IllegalArgumentException("Invalid property %s for %s".formatted(name, entityType.getSimpleName()));
+                }
+
+                if (properties.putIfAbsent(name, property) != null || names.putIfAbsent(property, name) != null) {
+                    throw new IllegalStateException("Duplicate property %s".formatted(name));
+                }
+
+                if (property.hasTag(PropertyTag.INDEXED)) {
+                    indexedProperties.put(name, property);
+                }
+
+                if (!property.hasTag(PropertyTag.MEMORY)) {
+                    persistentProperties.put(name, property);
+                }
+            } catch (final IllegalAccessException exception) {
+                throw new IllegalStateException("Failed to register property %s".formatted(field.getName()), exception);
+            }
+        }
+
+        this.propertyMap = Map.copyOf(properties);
+        this.nameMap = Map.copyOf(names);
+        this.indexedPropertyMap = Map.copyOf(indexedProperties);
+        this.persistentPropertyMap = Map.copyOf(persistentProperties);
+
+        try {
+            this.constructor = entityType.getDeclaredConstructor(UUID.class);
+
+            this.constructor.setAccessible(true);
+        } catch (final ReflectiveOperationException exception) {
+            throw new IllegalStateException("Failed to resolve constructor for %s".formatted(entityType.getSimpleName()), exception);
+        }
+    }
+
+    public String getName(final Property<E, ?> property) {
+        final String name = this.nameMap.get(property);
+        if (name == null) {
+            throw new IllegalArgumentException("Property is not registered");
+        }
+
+        return name;
+    }
+
+    public Property<E, ?> getProperty(final String name) {
+        final Property<E, ?> property = this.propertyMap.get(name);
+        if (property == null) {
+            throw new IllegalArgumentException("Property %s is not registered".formatted(name));
+        }
+
+        return property;
+    }
+
+    public Map<String, Object> encode(final E entity, final boolean persistentOnly) {
+        final Map<String, Object> values = new HashMap<>();
+
+        final Map<String, Property<E, ?>> properties = persistentOnly ? this.persistentPropertyMap : this.propertyMap;
+
+        properties.forEach((name, property) -> values.put(name, property.get(entity)));
+
+        return values;
+    }
+
+    public Map<String, Object> changes(final E previous, final E updated, final boolean persistentOnly) {
+        final Map<String, Object> changes = new HashMap<>();
+
+        final Map<String, Property<E, ?>> properties = persistentOnly ? this.persistentPropertyMap : this.propertyMap;
+
+        properties.forEach((name, property) -> {
+            final Object oldValue = property.get(previous);
+            final Object newValue = property.get(updated);
+
+            if (Objects.deepEquals(oldValue, newValue)) {
+                return;
+            }
+
+            changes.put(name, newValue);
+        });
+
+        return changes;
+    }
+
+    public void apply(final E entity, final Map<String, Object> values) {
+        values.forEach((name, value) -> this.apply(entity, this.getProperty(name), value));
+    }
+
+    public E copy(final E entity) {
+        try {
+            final E copy = this.constructor.newInstance(entity.getId());
+
+            for (final Property<E, ?> property : this.propertyMap.values()) {
+                this.copyProperty(entity, copy, property);
+            }
+
+            return copy;
+        } catch (final ReflectiveOperationException exception) {
+            throw new IllegalStateException("Failed to copy entity", exception);
+        }
+    }
+
+    private <Value> void copyProperty(final E source, final E target, final Property<E, Value> property) {
+        property.set(target, this.copyValue(property.get(source)));
+    }
+
+    @SuppressWarnings("unchecked")
+    private <Value> Value copyValue(final Value value) {
+        if (value == null) {
+            return null;
+        }
+
+        if (value instanceof final List<?> list) {
+            final List<Object> copy = new ArrayList<>(list.size());
+
+            list.forEach(element -> copy.add(this.copyValue(element)));
+
+            return (Value) copy;
+        }
+
+        if (value instanceof final Set<?> set) {
+            final LinkedHashSet<Object> copy = new LinkedHashSet<>();
+
+            set.forEach(element -> copy.add(this.copyValue(element)));
+
+            return (Value) copy;
+        }
+
+        if (value instanceof final Map<?, ?> map) {
+            final LinkedHashMap<Object, Object> copy = new LinkedHashMap<>();
+
+            map.forEach((key, element) -> copy.put(this.copyValue(key), this.copyValue(element)));
+
+            return (Value) copy;
+        }
+
+        if (value.getClass().isArray()) {
+            final int length = Array.getLength(value);
+
+            final Object copy = Array.newInstance(value.getClass().getComponentType(), length);
+
+            for (int index = 0; index < length; index++) {
+                Array.set(copy, index, this.copyValue(Array.get(value, index)));
+            }
+
+            return (Value) copy;
+        }
+
+        if (value instanceof String || value instanceof UUID || value instanceof Enum<?> || value instanceof Boolean || value instanceof Character || value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long || value instanceof Float || value instanceof Double || value instanceof BigInteger || value instanceof BigDecimal) {
+            return value;
+        }
+
+        throw new IllegalArgumentException("Unsupported property copy type %s".formatted(value.getClass().getName()));
+    }
+
+    @SuppressWarnings("unchecked")
+    private <Value> void apply(final E entity, final Property<E, Value> property, final Object value) {
+        property.set(entity, (Value) value);
+    }
+}

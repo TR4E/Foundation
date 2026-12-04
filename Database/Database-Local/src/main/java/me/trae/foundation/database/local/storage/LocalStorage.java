@@ -1,4 +1,4 @@
-package me.trae.foundation.database.local;
+package me.trae.foundation.database.local.storage;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;

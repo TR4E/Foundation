@@ -4,6 +4,7 @@ import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import me.trae.foundation.database.api.entity.Entity;
+import me.trae.foundation.database.api.index.IndexType;
 
 import java.util.Set;
 import java.util.function.BiConsumer;
@@ -19,9 +20,14 @@ public final class Property<E extends Entity, Value> {
     private final Function<E, Value> getter;
     private final BiConsumer<E, Value> setter;
     private final Set<PropertyTag> tags;
+    private final IndexType indexType;
+
+    public static <E extends Entity, Value> Property<E, Value> create(final Class<E> entityType, final Class<Value> valueType, final String fieldName, final Function<E, Value> getter, final BiConsumer<E, Value> setter, final Set<PropertyTag> tags, final IndexType indexType) {
+        return new Property<>(entityType, valueType, fieldName, getter, setter, Set.copyOf(tags), indexType);
+    }
 
     public static <E extends Entity, Value> Property<E, Value> create(final Class<E> entityType, final Class<Value> valueType, final String fieldName, final Function<E, Value> getter, final BiConsumer<E, Value> setter, final Set<PropertyTag> tags) {
-        return new Property<>(entityType, valueType, fieldName, getter, setter, Set.copyOf(tags));
+        return new Property<>(entityType, valueType, fieldName, getter, setter, Set.copyOf(tags), null);
     }
 
     public Value get(final E entity) {

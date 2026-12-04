@@ -17,7 +17,7 @@
         <dependency>
             <groupId>me.trae.foundation</groupId>
             <artifactId>Utilities</artifactId>
-            <version>${project.version}</version>
+            <version>1.0-SNAPSHOT</version>
         </dependency>
 
         <!-- Gson -->

@@ -19,10 +19,6 @@
         <module>Minecraft-Paper-Plugin-Framework</module>
     </modules>
 
-    <properties>
-        <paper.version>1.21.11-R0.1-SNAPSHOT</paper.version>
-    </properties>
-
     <repositories>
         <repository>
             <id>papermc</id>

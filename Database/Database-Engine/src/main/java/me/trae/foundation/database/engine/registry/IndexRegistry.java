@@ -2,6 +2,7 @@ package me.trae.foundation.database.engine.registry;
 
 import lombok.Getter;
 import me.trae.foundation.database.api.Database;
+import me.trae.foundation.database.api.converter.ValueConverter;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.property.Property;
 import me.trae.foundation.database.api.property.PropertyTag;
@@ -249,15 +250,15 @@ public final class IndexRegistry<E extends Entity> {
             return null;
         }
 
-        if (tier == Tier.REDIS && property.getValueConverter() != null) {
-            return property.getValueConverter().serialize(property.getValueType().cast(value));
-        }
+        final ValueConverter<Value, ?> valueConverter = property.getValueConverter();
 
-        if (tier == Tier.LOCAL && value instanceof final byte[] bytes) {
+        final Object encoded = valueConverter != null ? valueConverter.serialize(property.getValueType().cast(value)) : value;
+
+        if (tier == Tier.LOCAL && encoded instanceof final byte[] bytes) {
             return ByteBuffer.wrap(bytes.clone()).asReadOnlyBuffer();
         }
 
-        return value;
+        return encoded;
     }
 
     private void saveUnique(final Storage<Object, UUID> storage, final Object value, final UUID id) {

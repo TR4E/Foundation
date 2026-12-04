@@ -130,7 +130,7 @@ public final class PropertyRegistry<E extends Entity> {
             final Object oldValue = property.get(previous);
             final Object newValue = property.get(updated);
 
-            if (this.deepEquals(oldValue, newValue)) {
+            if (this.matchesValue(property, oldValue, newValue)) {
                 return;
             }
 
@@ -323,5 +323,23 @@ public final class PropertyRegistry<E extends Entity> {
         }
 
         return remaining.isEmpty();
+    }
+
+    private <Value> boolean matchesValue(final Property<E, Value> property, final Object first, final Object second) {
+        if (first == second) {
+            return true;
+        }
+
+        if (first == null || second == null) {
+            return false;
+        }
+
+        final ValueConverter<Value, ?> valueConverter = property.getValueConverter();
+
+        if (valueConverter != null) {
+            return this.deepEquals(valueConverter.serialize(property.getValueType().cast(first)), valueConverter.serialize(property.getValueType().cast(second)));
+        }
+
+        return this.deepEquals(first, second);
     }
 }

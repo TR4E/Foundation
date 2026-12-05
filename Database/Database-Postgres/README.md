@@ -76,7 +76,7 @@ The schema chooses the converter's stored type when a property has a `ValueConve
 
 ## Driver lifecycle
 
-Create a `PostgresDriver` with `PostgresSettings`, call `open()`, then initialize the discovered provider. The driver closes its HikariCP pool at shutdown. The tests verify connection replacement, pool exhaustion and recovery, and successful reads and writes after a PostgreSQL restart.
+Create a `PostgresDriver` with `PostgresSettings`, call `open()`, then initialize the discovered provider. The driver closes its HikariCP pool at shutdown. The tests verify connection replacement, pool exhaustion and recovery, and successful reads and writes after a PostgreSQL restart. Round five observed a delete waiting for an update's advisory lock and verified indexed mutations after three targeted PostgreSQL session interruptions paired with Redis reconnects. A separate steady workload checked PostgreSQL directly and found 2,000 entities and all 1,401 acknowledged increments. [Round-five test cases](../TEST.md#round-five-integration-tests) · [Steady-state evidence](../TEST.md#steady-state-memory-retention).
 
 ## Usage
 

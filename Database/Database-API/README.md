@@ -82,6 +82,6 @@ final Optional<Account> account = accounts.findByProperty(AccountProperties.EMAI
 
 Use `me.trae.foundation.database:Database-API:1.0-SNAPSHOT` for a contracts-only dependency. API has no backend or Concurrency dependency. Engine and all three storage providers depend on it.
 
-**Verified results.** 4/4 tests passed with a score of 10/10. The suite covers property tags and accessors, converter stored types, default entity-provider delegation, and unsupported conditional defaults.
+**Verified results.** 4/4 tests passed with a score of 10/10. The suite covers property tags and accessors, converter stored types, default entity-provider delegation, and unsupported conditional defaults. All four cases passed in the final 90-case framework suite. [Module test evidence](../TEST.md#module-scores).
 
 Return to the [Database guide](../README.md), follow the [central installation guide](../INSTALLATION.md), or review [tests and benchmarks](../TEST.md).

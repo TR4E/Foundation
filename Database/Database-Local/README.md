@@ -43,6 +43,8 @@ The Engine derives LOCAL index keys from the converter's serialized representati
 
 LOCAL state lives in the JVM heap for the lifetime of its store. Memory use depends on the cached entity copies, index keys, and group membership sets. Each Holder's stores are independent. `getAll()` returns an immutable map snapshot of the stored references.
 
+Round-five churn exercised LOCAL through the Engine. The LOCAL entity store and its unique and group index maps returned to zero after each of 20 create, read, update, and delete cycles. The assertions cover Holder-coordinated index cleanup across several maps. Direct `LocalStorage` calls provide their individual map operations. [Cleanup measurements](../TEST.md#repeated-entity-churn).
+
 ## Usage
 
 This low-level example shows the LOCAL provider's conditional ownership operation on a standalone key-value store.

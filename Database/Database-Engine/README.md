@@ -97,12 +97,16 @@ Round-four distributed profiles used two engines over loopback, with eight poole
 | Create | 377 | 2,609.1 ms |
 | Delete | 515 | 1,925.3 ms |
 
-The [evidence guide](../TEST.md#benchmark-results) shows all worker counts and pool utilization.
+The [historical benchmark tables](../TEST.md#benchmark-results) show all worker counts and pool utilization.
+
+In round five's controlled R3/R4 comparison, 1,000-worker median warm-read throughput was 85,099.91 and 90,074.70 ops/sec respectively. At one worker it was 2,161.37 and 1,951.16 ops/sec. The observed throughput ranges overlapped at both worker counts, and the historical slowdown did not reproduce. R4 allocated more per read at both worker counts. [Controlled benchmark, raw runs, and JFR evidence](../TEST.md#round-five-controlled-warm-read-comparison).
 
 ## Installation and build
 
 Use `me.trae.foundation.database:Database-Engine:1.0-SNAPSHOT`. It pulls in Database-API and Database-Concurrency. Add the LOCAL, REDIS, and POSTGRES libraries for the assigned tiers.
 
-**Verified results.** 52/52 tests passed with a score of 10/10, including 44 cross-module integration cases. Coverage includes tier combinations, concurrent writes, missed notifications, reservation repair, backend restarts, and the two converter regressions.
+**Verified results.** 56/56 tests passed with a score of 10/10, including 48 cross-module integration cases. The four new tests verified that concurrent updates through a stale caller preserve both committed changes, rejected working copies stay invisible to peer readers, an update and delete coordinate through an advisory lock, and indexed mutations succeed after repeated backend connection interruptions. All prior Engine coverage passed. [Round-five integration tests](../TEST.md#round-five-integration-tests).
+
+A separate three-minute workload independently reconciled 2,000 authoritative entities and all 1,401 acknowledged increments. Over 20 churn cycles the entity stores, indexes, and coordination entries returned to their asserted baselines. Ten initialization and shutdown cycles returned backend connections to their observer baselines. [Retention and lifecycle evidence](../TEST.md#round-five-retention-and-resource-lifecycle).
 
 Return to the [Database guide](../README.md), follow the [central installation guide](../INSTALLATION.md), or review [tests and benchmarks](../TEST.md).

@@ -51,6 +51,8 @@ The Engine derives index keys from registered properties and coordinates updates
 
 [`RedisLockBackend`](src/main/java/me/trae/foundation/database/redis/lock/RedisLockBackend.java) acquires a lease with Redis `SET NX PX`. Renewal and release check ownership by token. The provider waits up to its acquisition budget, holds a 60-second lease, and schedules renewal every 20 seconds. The lease context is cleared and renewal is canceled when the operation exits.
 
+Round five measured the previous executor, where canceled renewal tasks could remain queued until their delay elapsed. Its queue drained to zero after the final lifecycle cycle, and the campaign confirmed no leak. The current provider uses a four-thread daemon `ScheduledThreadPoolExecutor` with `setRemoveOnCancelPolicy(true)`, so canceled tasks are removed from its queue immediately. Lease timing, token checks, fencing, and cancellation follow the same code paths. This change landed after round five. Focused verification of immediate removal is pending. [Current executor source](src/main/java/me/trae/foundation/database/redis/storage/RedisStorageProvider.java#L35) · [Round-five lifecycle evidence](../TEST.md#redis-renewal-queue-after-round-five).
+
 A guarded write checks the current Redis token in the same script as the mutation. The Engine uses this path for entity and index writes and can repair stale reservations during a later conflicting mutation.
 
 ## Pub/Sub and tenant namespaces
@@ -59,7 +61,7 @@ A guarded write checks the current Redis token in the same script as the mutatio
 
 ## Driver lifecycle
 
-Construct `RedisDriver` with `RedisSettings`, call `open()`, then initialize the discovered provider with the open driver. `close()` releases the command connection and shuts down the Lettuce client. Tests verified client reconnect, persisted Redis restart recovery, and subscription cleanup. Redis-backed durability follows the deployment's persistence settings.
+Construct `RedisDriver` with `RedisSettings`, call `open()`, then initialize the discovered provider with the open driver. `close()` releases the command connection and shuts down the Lettuce client. Tests verified client reconnect, persisted Redis restart recovery, and subscription cleanup. Round five repeatedly disconnected the identified test Redis client and verified subsequent indexed mutations. All ten driver lifecycle cycles returned Redis connections to the observer baseline. [Interruption tests](../TEST.md#round-five-integration-tests) · [Lifecycle results](../TEST.md#repeated-resource-lifecycle). Redis-backed durability follows the deployment's persistence settings.
 
 ## Usage
 

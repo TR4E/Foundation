@@ -7,24 +7,24 @@
   <a href="https://maven.apache.org/"><img alt="Maven" src="https://img.shields.io/badge/Maven-Multi--module-C71A36?logo=apachemaven&logoColor=white"></a>
   <a href="https://www.postgresql.org/"><img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white"></a>
   <a href="https://redis.io/"><img alt="Redis 7" src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white"></a>
-  <a href="TEST.md"><img alt="86 tests passed" src="https://img.shields.io/badge/Tests-86%2F86-44cc11"></a>
+  <a href="TEST.md"><img alt="90 tests passed" src="https://img.shields.io/badge/Tests-90%2F90-44cc11"></a>
 </p>
 
 Foundation Database gives each `Holder<E>` a typed entity model, a storage policy, and a coherence policy. A Holder can start with in-process storage and use the same CRUD and lookup API with Redis, PostgreSQL, or both. The Engine coordinates cache population, index ownership, and write ordering behind those calls.
 
 ## At a glance
 
-| Round-four result | Verified outcome |
+| Verification result | Outcome |
 | --- | --- |
-| Technical score | **100/100 (10/10)** |
-| Automated tests | **86/86 passed (100%)** |
-| Module assessments | **10/10** for all six modules |
-| Confirmed remaining defects | **0** within the tested scope |
-| Known release blockers | **0** within the tested scope |
-| Benchmark workload | **580,000 operations**, **48 phases**, **0 errors** |
-| Peak worker count | **1,000** concurrent workers |
+| Technical score | **100/100 (10/10)** in two consecutive rounds |
+| Verification campaigns | **Five**, with the tested release gate passed in round five |
+| Automated tests | **90/90 passed (100%)**, including all 86 original cases |
+| Module assessments | **10/10** for each of the six modules |
+| Round-five defects and resource leaks | **0** newly confirmed production defects, **0** confirmed leaks within the tested duration |
+| Controlled warm-read comparison | **4,764,721** measured calls, **0** errors, up to **1,000** concurrent workers |
+| Retention and cleanup | **20** entity churn cycles and **10** initialization and shutdown cycles |
 
-[Read the testing and benchmark evidence](TEST.md) or [install Database](INSTALLATION.md).
+Round five added concurrent mutation, backend interruption, profiling, and retention evidence without changing production code during the campaign. The scores cover the verified technical rubric and tested release criteria. [Full test and benchmark evidence](TEST.md#verification-evidence) · [Installation guide](INSTALLATION.md).
 
 ## Contents
 
@@ -118,16 +118,17 @@ The application defines entities, properties, and any custom converters, initial
 
 ## Performance
 
-| Measurement | Result |
+| Workload and round | Measured throughput |
 | --- | ---: |
-| Latest distributed warm ID reads, 1,000 workers | 70,016 ops/sec |
-| Historical peak distributed warm ID reads, round three at 1,000 workers | 136,632 ops/sec |
-| Round-four benchmark calls | 580,000 |
-| Round-four benchmark phases | 48 |
-| Round-four operation errors | 0 |
-| Round-four peak sampled JVM heap | 164.38 MiB |
+| LOCAL Holder ID reads, round-four historical peak at 100 workers | 29,078,353 ops/sec |
+| Distributed warm ID reads, round-three historical 1,000-worker burst | 136,632 ops/sec |
+| Distributed warm ID reads, round-four original 1,000-worker burst | 70,016 ops/sec |
+| Distributed warm ID reads, round-five controlled R4 median at 1,000 workers | 90,074.70 ops/sec |
+| Distributed warm ID reads, round-five highest individual R4 run at 1,000 workers | 113,408.78 ops/sec |
 
-These are short measurements from a development PC running Docker Desktop with four container CPUs, 7.76 GiB of container memory, and up to eight pooled PostgreSQL connections across two engines. At 1,000 workers, the latest warm reads used zero PostgreSQL connections, while cold reads nearly filled both pools. The [benchmark results](TEST.md#benchmark-results) include latency, pool utilization, and run-to-run comparisons.
+The round-five comparison used repeated, interleaved measurements of about five seconds. The original 1,000-worker bursts lasted tens of milliseconds. The longer measurements and raw distributions provide a more reliable basis for comparison, and the historical slowdown did not reproduce. R4's one-worker median was lower, and it allocated more per call at both worker counts. The controlled runs completed **4,764,721 measured calls with zero errors**, with **887,850 warm-up calls** recorded separately. [Controlled comparison and raw data](TEST.md#round-five-controlled-warm-read-comparison).
+
+Both campaigns ran on a development PC using Docker Desktop with four container CPUs, 7.76 GiB of container memory, and up to eight pooled PostgreSQL connections across two Engines. Round four's original matrix covered 580,000 calls across 48 phases with zero errors. Its sampled JVM heap peak was 164.38 MiB. The round-five comparison sampled 181.65 MiB peak heap. These are bounded, workload-specific results. [Historical results](TEST.md#benchmark-results) · [Round-five resource measurements](TEST.md#round-five-retention-and-resource-lifecycle).
 
 ## Installation and build
 

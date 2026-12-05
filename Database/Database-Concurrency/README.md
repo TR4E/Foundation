@@ -41,6 +41,8 @@ Database-Concurrency provides synchronous entry points for coordinating work wit
 
 The first caller runs the supplier. Followers wait on its shared completion up to their own timeout. A follower timeout leaves the leader running, and the leader executes the supplier inline. The entry is removed when the leader completes or fails. The Engine uses this for matching ID lookups that reach the fetch path, reducing duplicate backend work during a cache stampede.
 
+Round-five Holder churn asserted that both per-key lock and in-flight maps returned to zero after each of 20 cycles. The Engine-level workload exercised the two primitives with reads, mutations, and deletions. The five module tests separately verify their standalone contracts. [Churn results](../TEST.md#repeated-entity-churn).
+
 ## Distributed leases
 
 A `DistributedLock.Backend` implements token-based acquisition, renewal, and release. `tryAcquire` returns an optional `Lease` with a fresh UUID token. A lease can be renewed for a positive duration and closed with try-with-resources. The backend supplies expiration and token checks. The Redis provider schedules automatic renewal around Holder operations.

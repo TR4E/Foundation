@@ -499,4 +499,4 @@ Stop accepting storage work and let outstanding operations finish before closing
 | Property cannot be searched using the selected tiers | Use the registered property, select an assigned tier, and verify that the tier can search the property's value. |
 | Redis tenant or namespace rejected | Use a nonblank isolated tenant without colons and reserve the `tenant:` prefix for generated namespaces. |
 
-Return to the [Database guide](README.md) or review [tests and benchmarks](TEST.md).
+Return to the [Database guide](README.md) or review the [round-five test results and benchmark evidence](TEST.md#verification-evidence).

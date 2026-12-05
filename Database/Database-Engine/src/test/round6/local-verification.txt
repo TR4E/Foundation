@@ -1,0 +1,33 @@
+﻿Round-six local harness validation
+Host: Windows 10, Intel Core i7-9700K, JDK 25.0.5.0.3, Docker Desktop Engine 29.9.3.
+Production baseline: a952edb checkout, including Redis remove-on-cancel commit 0e367f4.
+PostgreSQL 17 and Redis 7.4 used real disposable loopback backends, with fixed ports.
+Original suite: 42/42 Surefire and 48/48 integration cases passed.
+API Surefire=4, Local Surefire=5, Redis Surefire=11, Postgres Surefire=9, Concurrency Surefire=5, Engine Surefire=8
+New suite: 5/5 integration cases passed.
+Reduced benchmarks: 16 JVM measurements, 3549 successful measured calls and 0 measured errors. Calls from initialization and warm-up are excluded.
+Two independent JVMs synchronized on one barrier and shared the same disposable PostgreSQL and Redis pair with disjoint namespaces. One used G1 and one used ZGC.
+The four-second local soak exercised the duration gate, periodic sampling, and retained-heap checkpoints. It does not qualify the planned long-duration workload.
+The initial fault probe failed on a TCP handshake accepted by Docker Desktop without a backend response. The protocol-aware probe passed both abrupt recovery cases after correction. No production defect was reproduced.
+Fixed PostgreSQL and Redis port bindings were checked on the same owned container IDs before kill and after start. Guard denied an unrelated container name.
+Ubuntu Bash syntax plus stubbed command, ownership, port, timeout, and scope cleanup checks passed in WSL. Native Ubuntu systemd and Docker orchestration were not exercised end to end.
+
+Abrupt recovery
+timestamp,cycle,backend,fault,unavailable_verified,recovery_ms,authoritative_count,redis_count,outcome
+2026-12-05T09:59:58.901739600Z,1,redis,kill-start,true,2096,1,1,passed
+2026-12-05T10:00:02.877505Z,1,postgres,kill-start,true,3938,2,2,passed
+
+Loopback proxy latency plus disconnect
+timestamp,backend,delay_ms,observed_ping_ms,disconnect_recovery_ms,outcome
+2026-12-05T10:00:15.078495500Z,redis,15,36,5869,passed
+
+Repeated driver lifecycle
+timestamp,cycle,checkpoint,redis_clients,postgres_sessions,renewal_queue,heap_used,heap_committed,nonheap,platform_threads
+2026-12-05T10:05:05.568729Z,0,initial-gc,1,4,0,14211056,134217728,53755080,14
+2026-12-05T10:05:06.624031700Z,1,closed,1,4,0,62445552,134217728,69311304,18
+2026-12-05T10:05:06.942778700Z,2,closed,1,4,0,76077040,134217728,70167976,19
+2026-12-05T10:05:07.214863600Z,3,closed,1,4,0,88659952,134217728,70695760,19
+2026-12-05T10:05:07.291706500Z,3,final-gc,1,4,0,15599344,134217728,70594000,19
+
+The partial-report smoke test explicitly rejected a four-second soak as a completed 24-hour verification. JFR summarization consumed all 13 local recordings.
+Local test processes and disposable Docker containers exited and were checked before scratch cleanup.

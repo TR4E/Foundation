@@ -1,0 +1,5 @@
+time,checkpoint,completed,heap_used,heap_committed,non_heap,native_rss_kib,platform_threads,writer_locks,writer_inflight,reader_locks,reader_inflight,renewal_queue,local_entries,local_unique_keys,local_group_keys,pg_active,pg_waiting,pg_total,redis_clients,redis_used_memory,redis_aof_bytes,redis_commands,allocated_bytes,gc_count,gc_ms
+2026-12-05T10:04:45.952962100Z,initial-gc,0,16105992,134217728,70453216,-1,24,0,0,0,0,0,24,24,1,0,0,8,4,1415184,48051,3388,203295208,10,35
+2026-12-05T10:04:46.096559400Z,active,0,28688904,134217728,73138944,-1,33,1,0,0,0,0,24,24,1,0,0,8,4,1440896,48051,3389,214103184,10,35
+2026-12-05T10:04:50.125086900Z,drained,480,58049032,134217728,79323896,-1,35,0,0,0,0,0,24,24,2,0,0,8,4,1466584,351057,12429,242503080,10,35
+2026-12-05T10:04:50.289109500Z,final-gc,480,17513328,134217728,78935512,-1,35,0,0,0,0,0,24,24,2,0,0,8,4,1516984,351057,12432,243618640,11,57

@@ -38,5 +38,10 @@ Thumbs.db
 *.tmp
 *.temp
 
+# Raw profiling data and local environment files
+*.jfr
+*.tar.gz
+*.env
+
 # Database text reports
 /Database/**/*.txt

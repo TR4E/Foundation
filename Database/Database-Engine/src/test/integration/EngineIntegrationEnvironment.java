@@ -185,13 +185,15 @@ final class EngineIntegrationEnvironment implements AutoCloseable {
 
     @Getter
     @Setter
-    public static final class Item extends Entity {
+    public static final class Item implements Entity {
+
+        private final UUID id;
 
         private String code, group, memory;
         private Integer count;
 
         public Item(final UUID id) {
-            super(id);
+            this.id = id;
         }
     }
 

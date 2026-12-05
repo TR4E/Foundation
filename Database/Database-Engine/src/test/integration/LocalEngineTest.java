@@ -111,12 +111,14 @@ final class LocalEngineTest {
 
     @Getter
     @Setter
-    public static final class BinaryItem extends Entity {
+    public static final class BinaryItem implements Entity {
+
+        private final UUID id;
 
         private byte[] token;
 
         public BinaryItem(final UUID id) {
-            super(id);
+            this.id = id;
         }
     }
 

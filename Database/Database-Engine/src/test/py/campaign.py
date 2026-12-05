@@ -89,7 +89,21 @@ def archived_classes(run, commit, base, label):
                     raise RuntimeError("Archive entry escapes its sandbox")
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(tar.extractfile(member).read())
-    cp = run.compile("archive-" + label + "-classes", sorted(directory.glob("Database/*/src/main/java/**/*.java")), base)
+    sources = sorted(directory.glob("Database/*/src/main/java/**/*.java"))
+    entity_source = next(path for path in sources if path.as_posix().endswith("/api/entity/Entity.java"))
+    if "public abstract class Entity" in read(entity_source):
+        for filename in ("EngineIntegrationEnvironment.java", "RunDatabaseBenchmark.java", "ConvertedLookupTest.java",
+                         "ConvertedReservationRecoveryTest.java", "ReservationRecoveryConcurrencyTest.java",
+                         "ReservationRecoveryRetryTest.java", "MemoryReservationRecoveryTest.java"):
+            fixture = read(run.test / "integration" / filename)
+            if filename in ("EngineIntegrationEnvironment.java", "ConvertedLookupTest.java"):
+                fixture = fixture.replace(" implements Entity {\n\n        private final UUID id;\n", " extends Entity {\n")
+                fixture = fixture.replace("            this.id = id;", "            super(id);")
+            target = directory / filename
+            target.write_text(fixture, encoding="utf-8")
+            sources.append(target)
+        sources.append(run.test / "round5/RoundFiveWarmReads.java")
+    cp = run.compile("archive-" + label + "-classes", sources, base)
     output = Path(cp.split(os.pathsep, 1)[0])
     for service in directory.glob("Database/*/src/main/resources/META-INF/services/*"):
         dest = output / "META-INF/services" / service.name

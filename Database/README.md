@@ -12,6 +12,8 @@
 
 Foundation Database gives each `Holder<E>` a typed entity model, a storage policy, and a coherence policy. A Holder can start with in-process storage and use the same CRUD and lookup API with Redis, PostgreSQL, or both. The Engine coordinates cache population, index ownership, and write ordering behind those calls.
 
+Application classes implement the `Entity` interface and own their UUID. The [installation example](INSTALLATION.md#entity) uses a final `id` field, Lombok's generated `getId()`, and UUID-only equality.
+
 ## At a glance
 
 | Verification result | Outcome |

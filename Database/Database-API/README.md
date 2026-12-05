@@ -28,7 +28,7 @@ Database-API defines the vocabulary shared by application code, the Engine, and 
 | Contract | Purpose |
 | --- | --- |
 | [`Database`](src/main/java/me/trae/foundation/database/api/Database.java) | Expose tenant identity, available providers, and typed Holder registration and lookup. |
-| [`Entity`](src/main/java/me/trae/foundation/database/api/entity/Entity.java) | Supply the stable UUID used to address an entity. |
+| [`Entity`](src/main/java/me/trae/foundation/database/api/entity/Entity.java) | Expose the stable UUID owned by the implementing class through `getId()`. |
 | [`Holder<E>`](src/main/java/me/trae/foundation/database/api/holder/Holder.java) | Save, update, delete, and query entities through a namespace, table, tier policy, and scope. |
 | [`Property<E, Value>`](src/main/java/me/trae/foundation/database/api/property/Property.java) | Pair a field name and typed accessors with tags, an optional SQL index, and an optional converter. |
 | [`ValueConverter<Value, Stored>`](src/main/java/me/trae/foundation/database/api/converter/ValueConverter.java) | Declare both Java types and translate between the application value and its stored representation. |
@@ -36,7 +36,7 @@ Database-API defines the vocabulary shared by application code, the Engine, and 
 
 ## Entities and properties
 
-An entity extends `Entity` and supplies the UUID constructor used by the Engine and backend codecs. `Property.create` takes a typed getter and setter. Its overloads support tags alone, an index type, a converter, or both an index type and a converter. `getStoredType()` reports the converter's stored type when present.
+An entity implements `Entity` by exposing its own UUID through `getId()`. It also supplies the one-argument UUID constructor used by the Engine and backend codecs. See the [Account example](../INSTALLATION.md#entity) for UUID-only equality. `Property.create` takes a typed getter and setter. Its overloads support tags alone, an index type, a converter, or both an index type and a converter. `getStoredType()` reports the converter's stored type when present.
 
 | Property setting | Meaning |
 | --- | --- |

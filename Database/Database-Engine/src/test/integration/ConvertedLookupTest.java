@@ -55,12 +55,14 @@ public final class ConvertedLookupTest {
 
     @Getter
     @Setter
-    public static final class Label extends Entity {
+    public static final class Label implements Entity {
+
+        private final UUID id;
 
         private StringBuilder value;
 
         public Label(final UUID id) {
-            super(id);
+            this.id = id;
         }
     }
 

@@ -76,13 +76,15 @@ public final class PropertyRegistryTest {
 
     @Getter
     @Setter
-    public static final class Item extends Entity {
+    public static final class Item implements Entity {
+
+        private final UUID id;
 
         private Map<String, Object> payload;
         private Object memory;
 
         public Item(final UUID id) {
-            super(id);
+            this.id = id;
         }
     }
 
@@ -114,10 +116,13 @@ public final class PropertyRegistryTest {
         public static final Property<Item, Object> FIRST = Properties.MEMORY, SECOND = Properties.MEMORY;
     }
 
-    public static final class MissingConstructor extends Entity {
+    public static final class MissingConstructor implements Entity {
+
+        @Getter
+        private final UUID id;
 
         private MissingConstructor() {
-            super(UUID.randomUUID());
+            this.id = UUID.randomUUID();
         }
     }
 }

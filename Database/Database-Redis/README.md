@@ -34,7 +34,7 @@ Database-Redis supplies the REDIS tier and the Engine's distributed coordination
 | [`RedisStorageProvider`](src/main/java/me/trae/foundation/database/redis/storage/RedisStorageProvider.java) | Builds namespaced stores, establishes leases, and creates invalidation channels. |
 | [`RedisStorage`](src/main/java/me/trae/foundation/database/redis/storage/RedisStorage.java) | Stores keys and encoded values in namespaced Redis hashes. |
 | [`RedisIndexStorage`](src/main/java/me/trae/foundation/database/redis/storage/RedisIndexStorage.java) | Uses Redis sets for group membership. |
-| [`RedisEntityCodec`](src/main/java/me/trae/foundation/database/redis/codec/RedisEntityCodec.java) | Encodes declared properties and reconstructs entities through their UUID constructor. |
+| [`RedisEntityCodec`](src/main/java/me/trae/foundation/database/redis/codec/RedisEntityCodec.java) | Encodes the UUID exposed by `Entity.getId()` and declared properties, then reconstructs entities through their UUID constructor. |
 | [`RedisScript`](src/main/java/me/trae/foundation/database/redis/script/RedisScript.java) | Caches the Lua digest, executes by SHA, and falls back to the script body after `NOSCRIPT`. |
 
 ## Storage and serialization

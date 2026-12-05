@@ -1,5 +1,6 @@
 package me.trae.foundation.database.api.storage;
 
+import lombok.Getter;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.tenant.TenantScope;
 import org.junit.jupiter.api.Test;
@@ -41,10 +42,13 @@ final class StorageDefaultsTest {
         assertThrows(UnsupportedOperationException.class, () -> provider.createIndex("items", TenantScope.ISOLATED));
     }
 
-    private static final class Item extends Entity {
+    private static final class Item implements Entity {
+
+        @Getter
+        private final UUID id;
 
         private Item(final UUID id) {
-            super(id);
+            this.id = id;
         }
     }
 }

@@ -129,7 +129,9 @@ final class NumericalFixture {
 
     @Getter
     @Setter
-    public static final class Counter extends Entity {
+    public static final class Counter implements Entity {
+
+        private final UUID id;
 
         private Integer count, memory;
         private Long total, encoded;
@@ -138,7 +140,7 @@ final class NumericalFixture {
         private String marker;
 
         public Counter(final UUID id) {
-            super(id);
+            this.id = id;
         }
     }
 

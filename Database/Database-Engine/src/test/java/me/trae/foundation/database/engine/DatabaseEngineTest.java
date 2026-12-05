@@ -1,5 +1,6 @@
 package me.trae.foundation.database.engine;
 
+import lombok.Getter;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.holder.Holder;
 import me.trae.foundation.database.api.tier.Tier;
@@ -62,17 +63,23 @@ final class DatabaseEngineTest {
         return holder;
     }
 
-    private static final class First extends Entity {
+    private static final class First implements Entity {
+
+        @Getter
+        private final UUID id;
 
         private First(final UUID id) {
-            super(id);
+            this.id = id;
         }
     }
 
-    private static final class Second extends Entity {
+    private static final class Second implements Entity {
+
+        @Getter
+        private final UUID id;
 
         private Second(final UUID id) {
-            super(id);
+            this.id = id;
         }
     }
 }

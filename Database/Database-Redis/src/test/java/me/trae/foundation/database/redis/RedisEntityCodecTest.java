@@ -78,13 +78,15 @@ final class RedisEntityCodecTest {
 
     @Getter
     @Setter
-    private static final class Item extends Entity {
+    private static final class Item implements Entity {
+
+        private final UUID id;
 
         private String name;
         private StringBuilder description;
 
         private Item(final UUID id) {
-            super(id);
+            this.id = id;
         }
     }
 

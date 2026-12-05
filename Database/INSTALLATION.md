@@ -193,37 +193,32 @@ final RedisSettings redisSettings = new ApplicationRedisSettings("127.0.0.1", 63
 
 ### Entity
 
-Declare an entity constructor taking exactly one `UUID`. The Engine, Redis, and PostgreSQL use it to construct copies or decode stored data. Use ordinary getters and setters for the entity's fields. `reference` is a native UUID field across all three tiers.
+Implement `Entity` with a `UUID getId()` accessor and a constructor taking exactly one `UUID`. The Engine, Redis, and PostgreSQL use that constructor to make copies or decode stored data. The example stores the ID in a final field and uses it for equality and hashing. `reference` is a separate native UUID property across all three tiers.
 
 ```java
 package com.example.shop;
 
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import me.trae.foundation.database.api.entity.Entity;
 
 import java.util.UUID;
 
-@EqualsAndHashCode(onlyExplicitlyIncluded = true, callSuper = false)
+@EqualsAndHashCode(onlyExplicitlyIncluded = true)
+@RequiredArgsConstructor
 @Getter
 @Setter
-public final class Account extends Entity {
+public final class Account implements Entity {
 
+    @EqualsAndHashCode.Include
+    private final UUID id;
+
+    private Long buttonClicks = 0L, blocksBroken = 0L;
     private String email, displayName, sessionNote;
     private UUID reference;
     private Coordinate coordinate;
-    private Long buttonClicks = 0L, blocksBroken = 0L;
-
-    public Account(final UUID id) {
-        super(id);
-    }
-
-    @EqualsAndHashCode.Include
-    @Override
-    public UUID getId() {
-        return super.getId();
-    }
 }
 ```
 

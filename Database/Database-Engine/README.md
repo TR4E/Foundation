@@ -55,7 +55,7 @@ An ID lookup that misses all requested tiers can return empty after checking the
 
 ## Properties and indexes
 
-The Engine reads accessible static property definitions and requires an entity constructor accepting `UUID`. It copies supported arrays and nested collections recursively and uses converter round-trips for declared converted fields. Change detection compares nested contents and converter output. Reads return copies of registered state. PostgreSQL receives only changed persistent properties, and its revision guards reject conflicting modifications.
+The Engine reads accessible static property definitions and requires a one-argument `UUID` constructor on classes that implement `Entity`. The class owns its UUID and exposes it through `getId()`. The Engine copies supported arrays and nested collections recursively and uses converter round-trips for declared converted fields. Change detection compares nested contents and converter output. Reads return copies of registered state. PostgreSQL receives only changed persistent properties, and its revision guards reject conflicting modifications.
 
 `IndexRegistry` coordinates unique and group cache indexes using converter-derived keys and content-based LOCAL binary keys. These are Engine-level guarantees layered over provider operations. PostgreSQL builds its own indexes from `IndexType`. `MEMORY` fields remain in the assigned cache tiers. For a PostgreSQL-backed mutation, the Engine overlays available cache values before invoking the update, favoring Redis and checking LOCAL only in standalone mode when no Redis copy is available.
 

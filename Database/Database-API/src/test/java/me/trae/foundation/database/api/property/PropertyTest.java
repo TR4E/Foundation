@@ -1,5 +1,6 @@
 package me.trae.foundation.database.api.property;
 
+import lombok.Getter;
 import me.trae.foundation.database.api.converter.ValueConverter;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.index.IndexType;
@@ -77,12 +78,15 @@ final class PropertyTest {
         assertNull(property.getIndexType());
     }
 
-    private static final class Item extends Entity {
+    private static final class Item implements Entity {
+
+        @Getter
+        private final UUID id;
 
         private Integer count;
 
         private Item(final UUID id) {
-            super(id);
+            this.id = id;
         }
     }
 }

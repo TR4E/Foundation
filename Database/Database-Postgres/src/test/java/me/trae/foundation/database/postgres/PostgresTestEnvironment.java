@@ -46,13 +46,15 @@ final class PostgresTestEnvironment {
 
     @Getter
     @Setter
-    static final class Item extends Entity {
+    static final class Item implements Entity {
+
+        private final UUID id;
 
         private StringBuilder label;
         private String memory;
 
         Item(final UUID id) {
-            super(id);
+            this.id = id;
         }
 
         Item(final String label) {

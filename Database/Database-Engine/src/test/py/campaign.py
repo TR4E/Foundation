@@ -1,0 +1,353 @@
+import argparse
+import csv
+import io
+import os
+import subprocess
+import sys
+import tarfile
+import time
+from pathlib import Path
+
+from campaign_runtime import Campaign, append_csv, fingerprint, junit_passed, read, redact, write_csv
+from campaign_workloads import round_seven, round_six
+
+
+R3 = "6547e6d9323e53d276b83ee8a07c8fb12eac2603"
+R4 = "4714eb78339dcfbe5645955fb7d5c6e129f5dc62"
+PROFILES = ("tests-only", "benchmarks", "round1", "round2", "round3", "round4", "round5", "round6", "round7",
+            "comprehensive", "extreme", "ultimate", "numerical", "unified")
+
+
+def add_options(parser):
+    parser.add_argument("--profile", choices=PROFILES, default="tests-only")
+    for key in ("limit", "max-workers", "max-entities", "max-jvms", "sample-seconds", "soak-seconds", "max-operations",
+                "rate", "scope-memory-mib", "lifecycle-cycles", "fault-cycles"):
+        parser.add_argument("--" + key, type=int)
+    parser.add_argument("--offline", action="store_true")
+
+
+def set_options(args):
+    profile = args.profile
+    full = profile == "unified"
+    extensive = profile in ("comprehensive", "extreme", "ultimate")
+    defaults = {
+        "limit": {"unified": 5400, "comprehensive": 5400, "extreme": 21000, "ultimate": 2700, "numerical": 3000}.get(profile, 2700),
+        "max_workers": 100000 if full else 1000, "max_entities": 100000 if full else 10000,
+        "max_jvms": 2, "sample_seconds": 5,
+        "soak_seconds": {"comprehensive": 1800, "extreme": 3600, "ultimate": 86400}.get(profile, 180),
+        "max_operations": {"unified": 185_000_000, "extreme": 10_000_000, "ultimate": 50_000_000,
+                           "benchmarks": 27_000_000, "round1": 5_000_000, "round2": 5_000_000,
+                           "round3": 27_000_000, "round4": 27_000_000, "round5": 27_000_000}.get(profile, 3_000_000),
+        "rate": 500, "scope_memory_mib": 3072,
+        "lifecycle_cycles": 25 if profile == "comprehensive" else 100,
+        "fault_cycles": 3 if profile in ("extreme", "ultimate") else 1,
+    }
+    limits = {
+        "limit": (1, 21600), "max_workers": (1, 100000), "max_entities": (2, 10_000_000), "max_jvms": (1, 100),
+        "sample_seconds": (1, 60), "soak_seconds": (1, 86400 if extensive else 3600), "max_operations": (1, 1_000_000_000),
+        "rate": (1, 1000000), "scope_memory_mib": (1024, 131072), "lifecycle_cycles": (1, 3000 if extensive else 1000),
+        "fault_cycles": (1, 30),
+    }
+    for key, default in defaults.items():
+        value = getattr(args, key)
+        value = default if value is None else value
+        lower, upper = limits[key]
+        if not lower <= value <= upper:
+            raise ValueError(f"{key.replace('_', '-')} must be between {lower} and {upper}")
+        setattr(args, key, value)
+    return args
+
+
+def legacy(run, base, reconstruction=False):
+    if run.args.max_workers < 1000 or run.args.max_entities < 2000 or run.args.max_operations < 580_000:
+        with (run.results / "campaign-caps.txt").open("a", encoding="utf-8") as out:
+            print("Original 48-phase matrix capped by configured worker, dataset, or operation limits.", file=out)
+        return False
+    read_ok = run.stage("benchmark-reads", "RunDatabaseBenchmark", base, limit=600)
+    mutation_ok = run.stage("benchmark-mutations", "RunMutationBenchmark", base, limit=600)
+    if reconstruction:
+        if run.args.max_operations < 1_136_000:
+            return False
+        read_ok = run.stage("benchmark-reads-diagnostic", "RunDatabaseBenchmark", base, limit=600) and read_ok
+    return mutation_ok and read_ok
+
+
+def archived_classes(run, commit, base, label):
+    paths = [f"Database/Database-{name}/src/main" for name in ("API", "Local", "Redis", "Postgres", "Concurrency", "Engine")]
+    git = subprocess.run(["git", "archive", "--format=tar", commit, "--", *paths], cwd=run.root, capture_output=True, timeout=60)
+    if git.returncode:
+        with (run.results / "campaign-caps.txt").open("a", encoding="utf-8") as stream:
+            print(f"Historical revision {commit} unavailable locally. Calibration incomplete.", file=stream)
+        return None
+    directory = (run.work / f"archive-{label}").resolve()
+    directory.mkdir()
+    with tarfile.open(fileobj=io.BytesIO(git.stdout)) as tar:
+        for member in tar.getmembers():
+            if member.isfile():
+                dest = (directory / member.name).resolve()
+                if not dest.is_relative_to(directory):
+                    raise RuntimeError("Archive entry escapes its sandbox")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(tar.extractfile(member).read())
+    cp = run.compile("archive-" + label + "-classes", sorted(directory.glob("Database/*/src/main/java/**/*.java")), base)
+    output = Path(cp.split(os.pathsep, 1)[0])
+    for service in directory.glob("Database/*/src/main/resources/META-INF/services/*"):
+        dest = output / "META-INF/services" / service.name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with dest.open("a", encoding="utf-8") as stream:
+            stream.write(read(service).rstrip() + "\n")
+    return cp
+
+
+def warm_reads(run, base, historical=False, probe=None, repetitions=5):
+    results = run.results
+    order = results / "warm-run-order.csv"
+    write_csv(order, ("execution_order", "revision", "commit", "workers", "run", "phase", "jfr"))
+    baseline = 1_136_000 if run.args.profile in ("unified", "round1", "round2") else 580_000
+    maximum = baseline + 2 * repetitions * (3 if historical else 1) * 850_000
+    if run.args.max_workers < 1000 or run.args.max_entities < 2000 or run.args.max_operations < maximum:
+        with (results / "campaign-caps.txt").open("a", encoding="utf-8") as out:
+            print("Sustained read plan capped by worker, dataset, or bounded operation budget.", file=out)
+        return False
+    variants = [("target", run.args.commit, base)]
+    valid = True
+    if historical:
+        for label, commit in (("R3", R3), ("R4", R4)):
+            cp = archived_classes(run, commit, base, label)
+            if cp:
+                variants.append((label, commit, cp))
+                if probe:
+                    archive, _, _ = cp.partition(os.pathsep)
+                    phase = f"archived-{label}-converter"
+                    expected = 1 if label == "R3" else 0
+                    command = run.java_command("RunHistoricalChecks", archive + os.pathsep + probe, ("3-focused",))
+                    status = run.run(phase, 100, command, expected=expected)
+                    log = read(results / (phase + ".log"))
+                    valid &= status and (junit_passed(results / (phase + ".log"), 8) if label == "R4" else
+                                         "localUniqueIndexUsesTheSameConverterEqualityAsLookups,FAILED" in log and
+                                         "unchangedConvertedSnapshotAllowsRecoveryWithoutReplayingUpdate,FAILED" in log)
+            else:
+                valid = False
+    sequence = 0
+    for workers in (1, 1000):
+        for repetition in range(1, repetitions + 1):
+            for variant, commit, cp in variants:
+                phase = f"warm-{workers}-{repetition}" if variant == "target" else f"warm-{workers}-{repetition}-{variant}"
+                profile = f"profiling/{phase}.jfr"
+                sequence += 1
+                append_csv(order, (sequence, variant, commit, workers, repetition, phase, profile))
+                valid = run.stage(phase, "RoundFiveWarmReads", cp, (workers, results / profile), limit=100) and valid
+                if not run.safe(phase) or time.monotonic() >= run.deadline:
+                    return False
+                time.sleep(2)
+    return valid
+
+
+def retention(run, base):
+    if run.args.max_entities < 2000 or run.args.max_workers < 10:
+        return False
+    output = run.results / "r5-retention"
+    output.mkdir()
+    passed = run.stage("retention", "RoundFiveRetention", base, (output,), limit=650)
+    for name in ("memory-retention.csv", "lifecycle-retention.csv"):
+        source = output / name
+        if source.is_file():
+            (run.results / ("r5-" + name)).write_bytes(source.read_bytes())
+    return passed
+
+
+def summarize_jfr(run, base, name="jfr-summary"):
+    return run.run(name, 120, (run.java, "-Xmx256m", "-cp", base, "SummarizeRoundFiveJfr", run.profiling))
+
+
+def preceding_workload_budget(results):
+    total = 1_136_000 + 90_000 + 2_000_000
+    for path in results.glob("warm-*.log"):
+        for line in read(path).splitlines():
+            if line.startswith(("warm-up,", "measured,")):
+                total += int(line.split(",")[4])
+    return total
+
+
+def reconstruction_phases(contents):
+    names = {"engine-tests": "existing", "benchmark-reads": "legacy-reads", "benchmark-mutations": "legacy-mutations",
+             "benchmark-reads-diagnostic": "legacy-reads-diagnostic"}
+    aliases = []
+    for line in contents.splitlines():
+        phase, _, metrics = line.partition(",")
+        if phase in names:
+            aliases.append(f"{names[phase]},{metrics}")
+    return "\n".join([contents.rstrip(), *aliases]) + "\n"
+
+
+def reconstructed_report(run):
+    # Scorer inputs are a view of the same live results. They do not replace the
+    # original unified historical roster scores or the preserved reconstruction.
+    root = run.results
+    (root / "existing.log").write_text(read(root / "engine-tests.log"), encoding="utf-8")
+    contents = read(root / "phases.csv")
+    work = run.work / "reconstructed-inputs"
+    work.mkdir()
+    for filename in ("reactor-cases.csv", "existing.log", "added.log", "retention.log"):
+        (work / filename).write_text(read(root / filename), encoding="utf-8")
+    for kind in ("reads", "mutations", "reads-diagnostic"):
+        (work / f"legacy-{kind}.log").write_text(read(root / f"benchmark-{kind}.log"), encoding="utf-8")
+    for workers in (1, 1000):
+        for repeat in (1, 2):
+            name = f"warm-{workers}-{repeat}.log"
+            (work / name).write_text(read(root / name), encoding="utf-8")
+    (work / "retention").mkdir()
+    for item in ("memory-retention.csv", "lifecycle-retention.csv"):
+        (work / "retention" / item).write_text(read(root / "r5-retention" / item), encoding="utf-8")
+    (work / "phases.csv").write_text(reconstruction_phases(contents), encoding="utf-8")
+    return run.run("reconstructed-report", 90, (sys.executable, run.test / "unified/py/score-round-one-two.py", work, root / "reconstructed"))
+
+
+def run_campaign(run):
+    a, test, results = run.args, run.test, run.results
+    fingerprint(run.root, results / "source-fingerprints.csv")
+    for name in ("benchmark-results.csv", "benchmark-mutations.csv"):
+        reference = test / "round4/csv" / name
+        if reference.is_file():
+            (results / ("windows-round4-" + name)).write_bytes(reference.read_bytes())
+    run.environment.pop("JDK_JAVA_OPTIONS", None)
+    run.environment["MAVEN_OPTS"] = "-Xmx768m -XX:+UseG1GC"
+    maven_ok = run.run("maven-tests", 480, (*run.maven(), "-fae", "-DargLine=-Xmx1g -XX:+UseG1GC", "clean", "test"))
+    if not run.aggregate() or not maven_ok:
+        run.failure = True
+        if a.profile != "unified":
+            return
+    reconstruct = a.profile in ("unified", "round1", "round2")
+    sources = list((test / "integration").glob("*.java")) + list((test / "round5").glob("*.java"))
+    if reconstruct:
+        sources += list((test / "unified").glob("UnifiedLegacy*Test.java")) + [test / "unified/RunRoundOneTwoVerification.java"]
+    base = run.compile("integration", sorted(sources), run.classpath)
+    if not run.stage("integration-preflight", "RunnerPreflight", base, limit=60):
+        return
+    extra = run.mutation_environment()
+    name, params = ("RunRoundOneTwoVerification", ("existing",)) if reconstruct else ("RunEngineIntegration", ())
+    clean = run.stage("engine-tests", name, base, params, limit=210, extra=extra) and junit_passed(results / "engine-tests.log", 48)
+    if not clean:
+        run.failure = True
+        if a.profile != "unified":
+            return
+    if a.profile == "tests-only":
+        return
+    history = None
+    if a.profile in ("unified", "round1", "round2", "round3", "round4"):
+        history = run.compile("history", [test / "unified/RunHistoricalChecks.java", *sorted((test / "unified").glob("Unified*Shutdown*Test.java")),
+                                          test / "round7/NumericalFixture.java"], base)
+        run.run("historical-rosters", 45, (sys.executable, test / "unified/py/verify-rosters.py", run.root,
+                                         test / "unified/csv/historical-rosters.csv", results / "unified-roster-match.csv"))
+        rounds = (1, 2, 3, 4) if a.profile == "unified" else (int(a.profile[-1]),)
+        for number in rounds:
+            run.stage(f"historical-{number}", "RunHistoricalChecks", history, (number,), limit=150, extra=extra)
+        if a.profile == "unified":
+            for scope in ("shutdown-resources", "shutdown-ordering"):
+                for suffix in ("", "-repeat"):
+                    run.stage(f"historical-{scope}{suffix}", "RunHistoricalChecks", history, (scope,), limit=90)
+    if reconstruct:
+        run.stage("added", "RunRoundOneTwoVerification", base, ("added",), limit=180)
+    if a.profile not in ("round7", "numerical"):
+        run.failure |= not legacy(run, base, reconstruction=reconstruct)
+    if a.profile in ("unified", "benchmarks", "round1", "round2", "round3", "round4", "round5"):
+        run.failure |= not warm_reads(run, base, historical=a.profile not in ("round1", "round2"),
+                                      probe=history if a.profile in ("unified", "round3", "round4") else None,
+                                      repetitions=2 if a.profile in ("round1", "round2") else 5)
+        run.failure |= not retention(run, base)
+        summarize_jfr(run, base)
+    if reconstruct:
+        reconstructed_report(run)
+    if a.profile in ("unified", "numerical", "round6", "round7", "comprehensive", "extreme", "ultimate"):
+        six = run.compile("round6", sorted((test / "round6").glob("*.java")), base)
+        if a.profile in ("numerical", "round7"):
+            run.stage("numerical-previous-tests", "RunRoundSixIntegration", six, limit=150)
+        else:
+            run.run("round6-guard-denial", 40, (sys.executable, test / "py/docker_backend.py", "guard-self-check"))
+            run.failure |= not round_six(run, six, historical=a.profile in ("unified", "round6"))
+            summarize_jfr(run, base, name="round6-jfr-summary")
+            if a.profile == "unified":
+                (results / "numerical-previous-tests.log").write_text(read(results / "round6-integrity.log"), encoding="utf-8")
+        if a.profile in ("unified", "numerical", "round7"):
+            seven = run.compile("round7", [*sorted((test / "round7").glob("*.java")), test / "round6/RoundSixMetrics.java"], base)
+            run.failure |= not round_seven(run, seven, allowance=preceding_workload_budget(results) if a.profile == "unified" else 0)
+            summarize_jfr(run, base, name="numerical-jfr-summary")
+
+
+def reports(test, results, profile, soak_seconds):
+    mode = "full" if profile in ("benchmarks", "round5") else profile
+    commands = [("baseline", (test / "py/report.py", results, mode))]
+    if profile in ("round6", "comprehensive", "extreme", "ultimate", "unified"):
+        commands.append(("round6", (test / "round6/py/report.py", results, profile, soak_seconds)))
+    if profile in ("round7", "numerical", "unified"):
+        commands.append(("round7", (test / "round7/py/report.py", results)))
+    if profile == "unified":
+        commands.append(("unified", (test / "unified/py/report.py", results)))
+    failed = False
+    for section, command in commands:
+        try:
+            code = subprocess.run([sys.executable, "-B", *map(str, command)], timeout=100).returncode
+        except (OSError, subprocess.TimeoutExpired) as error:
+            with (results / "report-errors.txt").open("a", encoding="utf-8") as out:
+                print(f"{command[0]}: {error}", file=out)
+            code = 1
+        if section == "baseline" and len(commands) > 1:
+            for name in ("summary.txt", "chatgpt-evidence.txt"):
+                (results / ("baseline-" + name)).write_text(read(results / name), encoding="utf-8")
+        if section == "round6":
+            for name in ("summary.txt", "chatgpt-evidence.txt"):
+                path = results / name
+                section_text = read(path)
+                (results / ("round6-" + name)).write_text(section_text, encoding="utf-8")
+                path.write_text(read(results / ("baseline-" + name)) + "\n" + section_text, encoding="utf-8")
+        if profile in ("unified", "round6") and section == "round6":
+            continue  # The historical smoke workload does not satisfy a long-soak gate.
+        failed |= code != 0
+    return int(failed)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Shared Foundation Database campaign")
+    add_options(parser)
+    for key in ("root", "results", "work"):
+        parser.add_argument("--" + key, type=Path, required=key != "work")
+    parser.add_argument("--commit", default="working-tree")
+    parser.add_argument("--maven-repo", type=Path)
+    parser.add_argument("--maven-settings", type=Path)
+    parser.add_argument("--reports-only", action="store_true")
+    parser.add_argument("--redact-only", action="store_true")
+    parser.add_argument("--check-plan", action="store_true")
+    args = parser.parse_args()
+    try:
+        set_options(args)
+    except ValueError as error:
+        parser.error(str(error))
+    if args.redact_only:
+        redact(args.results)
+        return 0
+    if args.check_plan:
+        test = args.root / "Database/Database-Engine/src/test"
+        required = ("integration/RunnerPreflight.java", "integration/RunDatabaseBenchmark.java", "integration/RunMutationBenchmark.java",
+                    "round5/RoundFiveWarmReads.java", "round5/RoundFiveRetention.java", "round6/RunRoundSixIntegration.java",
+                    "round6/py/report.py", "round7/RunNumericalIntegration.java", "round7/py/report.py", "round7/py/admission-comparison.py",
+                    "unified/RunHistoricalChecks.java", "unified/py/report.py", "unified/py/score-round-one-two.py",
+                    "unified/csv/round-one-two-criteria.csv", "unified/csv/historical-rosters.csv", "round6/etc/docker-guard.sh",
+                    "py/docker_backend.py", "py/jdk_metadata.py")
+        missing = [source for source in required if not (test / source).is_file()]
+        if missing:
+            parser.error("Missing shared campaign files: " + ", ".join(missing))
+        print(f"Shared profile {args.profile} and source paths validated.")
+        return 0
+    if args.reports_only:
+        code = reports(args.root / "Database/Database-Engine/src/test", args.results, args.profile, args.soak_seconds)
+        redact(args.results)
+        return code
+    if args.work is None:
+        parser.error("--work is required to execute workloads")
+    run = Campaign(args)
+    run_campaign(run)
+    return int(run.failure)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

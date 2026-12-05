@@ -1,0 +1,15 @@
+round,requirement,current evidence,evidence type
+1,Native UUID serialization and UUID constructor decoding,"RedisStorageTest.bulkAndConditionalOperationsPreserveDataAndKeyTypes and RedisEntityCodecTest.entityWithoutConverterRoundTripsUsingUuidConstructor",focused trigger replay
+1,LOCAL binary key equality and duplicate prevention,"LocalEngineTest.localUniqueIndexMatchesByteArraysByContent and LocalEngineTest.localUniqueIndexRejectsByteArraysWithDuplicateContent",focused trigger plus current suite
+1,Failed duplicate save preserves MEMORY,"PersistentCacheTest.duplicateSaveKeepsExistingMemoryProperty",focused trigger replay
+1,Recursive nested array comparison,"PropertyRegistryTest.copyingAnUnchangedNestedArrayDoesNotMarkItsPropertyDirty",focused trigger replay
+1,CRUD bulk and storage tier or scope guarantees,"TierMatrixTest and the API Local Redis and PostgreSQL module suites",current suite mapping
+1,Concurrency locking deduplication and contention,"ConcurrencyTest plus LocalContentionTest and DistributedContentionTest",current suite mapping
+1,Distributed cache invalidation reconnect and leases,"DistributedEngineTest and DockerBackendRestartTest plus RedisLeaseTest and RedisRenewalTest",current suite mapping
+1,Persistence and resource cleanup,"ResourceRetentionTest and both backend ResourceLifecycleTest classes",current suite mapping
+2,Five Round One fixes stay effective,"historical-1 and the current reactor",focused trigger plus current suite
+2,Redis reservation recovery after a committed PostgreSQL writer exits,"InterruptedWriteTest.abandonedWriterDoesNotLeaveOldUniqueValueReserved",focused trigger replay
+2,Redis reservation recovery after an expired lease rejects a write,"RedisReservationRollbackTest.expiredLeaseBeforeRedisEntityWriteDoesNotStrandUniqueReservation",focused trigger replay
+2,Converter-backed lookup uses stored equality,"ConvertedLookupTest.uniqueLookupReturnsConverterValueWithoutIdentityEquality for Redis and PostgreSQL",focused trigger replay
+2,Formerly blocked distributed cases reach assertions,"TierMatrixTest and distributed integration suites bound to real backends",current suite mapping with original case membership unavailable
+2,Comparable fixed-work performance across worker counts,"Archived Round Two read and mutation CSVs and the current 48-phase matrix",workload replay with historical environment differences

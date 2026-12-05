@@ -65,6 +65,16 @@ When a persistent insert or update fails, the Engine attempts to release newly r
 
 Mutation retries are bounded by the number of indexed properties. A prepared update carries the application's changes across recovery, and its snapshot and revision are checked before reuse. This preserves single execution of the mutation consumer even when the Engine retries reservation recovery. A changed snapshot or revision ends recovery with a conflict. In the crash test, PostgreSQL committed the updated entity before the writer halted. A second engine read the committed data, repopulated Redis, and reclaimed the stale unique value.
 
+## Numerical mutations
+
+Immediate numerical mutations delegate to the normal update path. Buffered submissions use a per-Holder registry that combines deltas by UUID and property. A direct or registered Holder joins the Engine scheduler during construction. Each flush applies one group of deltas for a drained entity through the ordinary update path. A failed drain retains its deltas and cause, and further submissions for that UUID wait behind the failure while other entities and Holders continue.
+
+Use `getFailedBufferedMutations()` to inspect failures and `resolveBufferedMutationFailure(id, committed)` only after confirming the authoritative outcome. Boolean `false` restores confirmed uncommitted deltas into the pending state. Boolean `true` removes a confirmed committed failure without replaying it. The buffer is JVM-local and reads expose stored state. Shutdown closes buffered admission before the final drain. Leave drivers open until that drain and any required resolution finish. [Installation guide](../INSTALLATION.md#numerical-mutations) · [Round Seven fix verification](../TEST.md#round-seven-fix-verification).
+
+Holder construction calls `Database.requireOpen()` under the same monitor that the Engine uses to close admission. The recheck verified both orderings: construction admitted first finishes registering, and shutdown admitted first rejects waiting construction before storage or Pub/Sub setup. All 105 Engine and cross-module cases passed in this recheck. [Unified lifecycle recheck](../TEST.md#u-01-shutdown-admission-recheck).
+
+The reconstructed early-round suites verify CRUD, unique ownership, group membership, and `MEMORY` behavior for every valid tier and coherence combination under both tenant scopes. A cache-only ID miss raises when the request excludes the authoritative tier. The new suite checks that authoritative reads confirm rejected and deleted IDs are absent. [Reconstructed coverage](../TEST.md#reconstructed-results).
+
 ## Usage
 
 The [distributed profile](../INSTALLATION.md#local-redis-and-postgres-distributed) opens the drivers and registers `AccountHolder` with `database`. While the drivers are open, create an entity with ordinary setters and make later changes inside `update()`.

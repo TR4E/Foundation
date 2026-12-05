@@ -35,6 +35,14 @@ public interface Holder<E extends Entity> {
 
     void update(final E entity, final Consumer<E> update, final Runnable onSuccess, final Consumer<Throwable> onFailure);
 
+    <Value extends Number> void increment(final E entity, final Property<E, Value> property, final Value amount, final Runnable onSuccess, final Consumer<Throwable> onFailure);
+
+    <Value extends Number> void decrement(final E entity, final Property<E, Value> property, final Value amount, final Runnable onSuccess, final Consumer<Throwable> onFailure);
+
+    <Value extends Number> void incrementBuffered(final E entity, final Property<E, Value> property, final Value amount);
+
+    <Value extends Number> void decrementBuffered(final E entity, final Property<E, Value> property, final Value amount);
+
     Optional<E> findById(final UUID id, final Set<Tier> tiers);
 
     default Optional<E> findById(final UUID id, final Tier tier) {

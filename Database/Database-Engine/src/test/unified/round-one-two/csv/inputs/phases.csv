@@ -1,0 +1,16 @@
+phase,exit,wall_seconds
+compile,0,3.765
+existing,0,22.032
+added,1,13.297
+legacy-reads,0,84.093
+legacy-mutations,0,81.344
+warm-1-1,0,29.703
+warm-1-2,0,29.625
+warm-1000-1,0,29.063
+warm-1000-2,0,29.282
+retention,0,324.000
+compile-final,0,1.062
+added,0,14.813
+compile-diagnostic,0,1.078
+legacy-reads-diagnostic,0,81.391
+added,0,

@@ -1,0 +1,119 @@
+baseline,sample,phase,workers,calls,baseline_ops_sec,current_ops_sec,delta_pct,baseline_p99_ms,current_p99_ms
+Round Seven corrected,numerical-buffer-active-1,submission,1,100000,2097099.92,2360266.33,12.55,0.000832,0.000704
+Round Seven corrected,numerical-buffer-active-1,drains,1,3,2.16,2.45,13.43,738.044600,603.482400
+Round Seven corrected,numerical-buffer-active-10,submission,10,100000,1436459.64,1560084.31,8.61,0.005376,0.005376
+Round Seven corrected,numerical-buffer-active-10,drains,10,3,2.25,2.47,9.78,628.974800,622.966500
+Round Seven corrected,numerical-buffer-decrement-1,submission,1,100000,2641651.98,2528707.15,-4.28,0.000704,0.000832
+Round Seven corrected,numerical-buffer-decrement-1,drains,1,1,1.61,1.42,-11.8,578.958100,658.307200
+Round Seven corrected,numerical-buffer-decrement-10,submission,10,100000,1173394.91,1184480.46,0.94,0.006656,0.006400
+Round Seven corrected,numerical-buffer-decrement-10,drains,10,1,1.43,1.46,2.1,610.315500,595.265400
+Round Seven corrected,numerical-buffer-increment-1,submission,1,100000,2748974.63,2594363.49,-5.62,0.000704,0.000704
+Round Seven corrected,numerical-buffer-increment-1,drains,1,1,1.57,1.51,-3.82,598.031000,618.618700
+Round Seven corrected,numerical-buffer-increment-10,submission,10,100000,1375589.61,1389966.11,1.05,0.005888,0.005376
+Round Seven corrected,numerical-buffer-increment-10,drains,10,1,1.5,1.55,3.33,589.604400,564.628800
+Round Seven corrected,numerical-buffer-mixed-1,submission,1,100000,2335782.79,2414339.24,3.36,0.000832,0.000704
+Round Seven corrected,numerical-buffer-mixed-1,drains,1,1,1.33,1.43,7.52,704.536300,655.456000
+Round Seven corrected,numerical-buffer-mixed-10,submission,10,100000,1171305.82,1239217.26,5.8,0.006656,0.005888
+Round Seven corrected,numerical-buffer-mixed-10,drains,10,1,1.39,1.31,-5.76,627.600800,675.535300
+Round Seven corrected,numerical-debug-distributed-1,submission,10,100000,1460239.86,1259637.8,-13.74,0.005888,0.006144
+Round Seven corrected,numerical-debug-distributed-1,drains,10,3,2.23,2.25,0.9,726.908900,707.913300
+Round Seven corrected,numerical-debug-distributed-2,submission,10,100000,1345974.73,1623352.91,20.61,0.006144,0.006400
+Round Seven corrected,numerical-debug-distributed-2,drains,10,3,2.39,2.25,-5.86,627.602400,651.732500
+Round Seven corrected,numerical-debug-distributed-3,submission,10,100000,1299817.12,1218630.92,-6.25,0.005120,0.005632
+Round Seven corrected,numerical-debug-distributed-3,drains,10,3,2.53,2.27,-10.28,576.148200,702.137900
+Round Seven corrected,numerical-debug-random-1,submission,100,1000000,1761966.75,3819574.02,116.78,0.003968,0.003712
+Round Seven corrected,numerical-debug-random-2,submission,100,1000000,3668741.95,3807494.6,3.78,0.004352,0.004608
+Round Seven corrected,numerical-debug-random-2,drains,100,6,18.7,19.57,4.65,51.695400,54.702700
+Round Seven corrected,numerical-debug-random-3,submission,100,1000000,3593127.21,2994288.1,-16.67,0.003968,0.003712
+Round Seven corrected,numerical-debug-random-4,submission,100,1000000,3678649.38,3321124.88,-9.72,0.003968,0.003712
+Round Seven corrected,numerical-decrement-1,submission,1,240,46.57,44.69,-4.04,52.428800,37.748736
+Round Seven corrected,numerical-decrement-1,drains,1,1,0.19,0.19,0.0,0.007700,0.005700
+Round Seven corrected,numerical-decrement-10,submission,10,240,93.19,125.44,34.61,603.979776,201.326592
+Round Seven corrected,numerical-decrement-10,drains,10,1,0.39,0.52,33.33,0.008900,0.006500
+Round Seven corrected,numerical-increment-1,submission,1,240,41.81,45.09,7.85,71.303168,65.011712
+Round Seven corrected,numerical-increment-1,drains,1,1,0.17,0.19,11.76,0.006200,0.006200
+Round Seven corrected,numerical-increment-10,submission,10,240,143.75,121.97,-15.15,251.658240,201.326592
+Round Seven corrected,numerical-increment-10,drains,10,1,0.6,0.51,-15.0,0.007300,0.008100
+Round Seven corrected,numerical-update-1,submission,1,240,44.4,42.2,-4.95,71.303168,71.303168
+Round Seven corrected,numerical-update-1,drains,1,1,0.18,0.18,0.0,0.006000,0.006900
+Round Seven corrected,numerical-update-10,submission,10,240,126.07,136.56,8.32,243.269632,159.383552
+Round Seven corrected,numerical-update-10,drains,10,1,0.52,0.57,9.62,0.007900,0.010000
+Round Seven corrected,numerical-volume-1000000,submission,100,1000000,3349762.8,2936749.75,-12.33,0.003840,0.003968
+Round Seven corrected,numerical-volume-1000000,drains,100,5,14.39,12.46,-13.41,154.263000,195.205900
+Round Seven corrected,numerical-volume-10000000,submission,100,10000000,4942971.7,4680717.49,-5.31,0.002304,0.002816
+Round Seven corrected,numerical-volume-100000000,submission,100,100000000,5315889.79,5317997.73,0.04,0.002432,0.002304
+Round Seven corrected,numerical-workers-1,submission,1,100000,2482788.07,2647085.29,6.62,0.001216,0.000928
+Round Seven corrected,numerical-workers-1,drains,1,3,66.58,70.48,5.86,0.610500,0.377700
+Round Seven corrected,numerical-workers-10,submission,10,100000,1521750.38,1264959.73,-16.87,0.006912,0.005888
+Round Seven corrected,numerical-workers-100,submission,100,100000,1206661.25,1399280.49,15.96,0.011264,0.006656
+Round Seven corrected,numerical-workers-1000,submission,1000,100000,1274255.45,1281882.01,0.6,5.242880,0.010752
+Round Seven corrected,numerical-workers-10000,submission,10000,100000,984066.97,1270731.99,29.13,0.005888,0.005888
+Round Seven corrected,numerical-workers-100000,submission,100000,100000,79212.63,80049.18,1.06,0.003968,0.003968
+Round Seven corrected,numerical-workers-100000,drains,100000,59,46.56,46.96,0.86,1.855700,0.767000
+Round Seven corrected,numerical-workers-200,submission,200,100000,1246323.35,840209.04,-32.58,0.006912,0.005632
+Round Seven corrected,numerical-workers-2500,submission,2500,100000,1180450.79,1387147.25,17.51,0.013824,0.008192
+Round Seven corrected,numerical-workers-25000,submission,25000,100000,682134.75,519434.92,-23.85,0.007936,0.006144
+Round Seven corrected,numerical-workers-500,submission,500,100000,1061326.64,1305097.97,22.97,0.013824,0.009728
+Round Seven corrected,numerical-workers-5000,submission,5000,100000,1199551.37,1156964.17,-3.55,0.005632,0.009216
+Round Seven corrected,numerical-workers-5000,drains,5000,5,51.61,53.99,4.61,1.025500,0.791300
+Round Seven corrected,numerical-workers-50000,submission,50000,100000,233384.1,201229.88,-13.78,0.005888,0.004864
+Unified prior,numerical-buffer-active-1,submission,1,100000,1852194.85,2360266.33,27.43,0.000832,0.000704
+Unified prior,numerical-buffer-active-1,drains,1,3,2.06,2.45,18.93,839.778700,603.482400
+Unified prior,numerical-buffer-active-10,submission,10,100000,1347058.97,1560084.31,15.81,0.004864,0.005376
+Unified prior,numerical-buffer-active-10,drains,10,3,1.94,2.47,27.32,926.574500,622.966500
+Unified prior,numerical-buffer-decrement-1,submission,1,100000,2429844.32,2528707.15,4.07,0.000832,0.000832
+Unified prior,numerical-buffer-decrement-1,drains,1,1,1.53,1.42,-7.19,605.229000,658.307200
+Unified prior,numerical-buffer-decrement-10,submission,10,100000,1219595.48,1184480.46,-2.88,0.005888,0.006400
+Unified prior,numerical-buffer-decrement-10,drains,10,1,1.52,1.46,-3.95,571.192200,595.265400
+Unified prior,numerical-buffer-increment-1,submission,1,100000,2513402.72,2594363.49,3.22,0.000704,0.000704
+Unified prior,numerical-buffer-increment-1,drains,1,1,1.58,1.51,-4.43,588.464000,618.618700
+Unified prior,numerical-buffer-increment-10,submission,10,100000,1227484.86,1389966.11,13.24,0.005632,0.005376
+Unified prior,numerical-buffer-increment-10,drains,10,1,1.4,1.55,10.71,627.679300,564.628800
+Unified prior,numerical-buffer-mixed-1,submission,1,100000,2448459.92,2414339.24,-1.39,0.000704,0.000704
+Unified prior,numerical-buffer-mixed-1,drains,1,1,1.5,1.43,-4.67,619.075600,655.456000
+Unified prior,numerical-buffer-mixed-10,submission,10,100000,1313152.8,1239217.26,-5.63,0.005632,0.005888
+Unified prior,numerical-buffer-mixed-10,drains,10,1,1.43,1.31,-8.39,618.338700,675.535300
+Unified prior,numerical-debug-distributed-1,submission,10,100000,1239607.44,1259637.8,1.62,0.005632,0.006144
+Unified prior,numerical-debug-distributed-1,drains,10,3,2.18,2.25,3.21,723.290100,707.913300
+Unified prior,numerical-debug-distributed-2,submission,10,100000,1430664.29,1623352.91,13.47,0.004608,0.006400
+Unified prior,numerical-debug-distributed-2,drains,10,3,2.24,2.25,0.45,675.369600,651.732500
+Unified prior,numerical-debug-distributed-3,submission,10,100000,1317771.33,1218630.92,-7.52,0.005376,0.005632
+Unified prior,numerical-debug-distributed-3,drains,10,3,2.32,2.27,-2.16,674.052500,702.137900
+Unified prior,numerical-debug-random-1,submission,100,1000000,3948746.85,3819574.02,-3.27,0.003968,0.003712
+Unified prior,numerical-debug-random-1,drains,100,6,20.9,19.65,-5.98,44.291100,55.787500
+Unified prior,numerical-debug-random-2,submission,100,1000000,3278102.77,3807494.6,16.15,0.004096,0.004608
+Unified prior,numerical-debug-random-2,drains,100,6,16.98,19.57,15.25,80.934200,54.702700
+Unified prior,numerical-debug-random-3,submission,100,1000000,3469899.32,2994288.1,-13.71,0.004096,0.003712
+Unified prior,numerical-debug-random-3,drains,100,6,18.28,15.74,-13.89,68.493900,77.467600
+Unified prior,numerical-debug-random-4,submission,100,1000000,3155877.3,3321124.88,5.24,0.003968,0.003712
+Unified prior,numerical-decrement-1,submission,1,240,40.37,44.69,10.7,52.428800,37.748736
+Unified prior,numerical-decrement-1,drains,1,1,0.17,0.19,11.76,0.006300,0.005700
+Unified prior,numerical-decrement-10,submission,10,240,121.21,125.44,3.49,192.937984,201.326592
+Unified prior,numerical-decrement-10,drains,10,1,0.5,0.52,4.0,0.007200,0.006500
+Unified prior,numerical-increment-1,submission,1,240,37.95,45.09,18.81,71.303168,65.011712
+Unified prior,numerical-increment-1,drains,1,1,0.16,0.19,18.75,0.005900,0.006200
+Unified prior,numerical-increment-10,submission,10,240,128.65,121.97,-5.19,134.217728,201.326592
+Unified prior,numerical-increment-10,drains,10,1,0.53,0.51,-3.77,0.008500,0.008100
+Unified prior,numerical-update-1,submission,1,240,39.33,42.2,7.3,54.525952,71.303168
+Unified prior,numerical-update-1,drains,1,1,0.16,0.18,12.5,0.006400,0.006900
+Unified prior,numerical-update-10,submission,10,240,130.57,136.56,4.59,176.160768,159.383552
+Unified prior,numerical-update-10,drains,10,1,0.54,0.57,5.56,0.007100,0.010000
+Unified prior,numerical-volume-1000000,submission,100,1000000,3278464.94,2936749.75,-10.42,0.004608,0.003968
+Unified prior,numerical-volume-10000000,submission,100,10000000,5020817.56,4680717.49,-6.77,0.002560,0.002816
+Unified prior,numerical-volume-100000000,submission,100,100000000,5125622.21,5317997.73,3.75,0.002176,0.002304
+Unified prior,numerical-workers-1,submission,1,100000,2086254.09,2647085.29,26.88,0.001216,0.000928
+Unified prior,numerical-workers-10,submission,10,100000,1304677.4,1264959.73,-3.04,0.008704,0.005888
+Unified prior,numerical-workers-10,drains,10,5,55.38,56.57,2.15,0.806000,0.824900
+Unified prior,numerical-workers-100,submission,100,100000,1054714.36,1399280.49,32.67,0.008704,0.006656
+Unified prior,numerical-workers-1000,submission,1000,100000,1191594.02,1281882.01,7.58,0.012288,0.010752
+Unified prior,numerical-workers-1000,drains,1000,4,40.22,45.31,12.66,20.497200,16.164200
+Unified prior,numerical-workers-10000,submission,10000,100000,1061850.68,1270731.99,19.67,0.006144,0.005888
+Unified prior,numerical-workers-10000,drains,10000,5,51.78,56.61,9.33,1.014600,0.414800
+Unified prior,numerical-workers-100000,submission,100000,100000,87810.49,80049.18,-8.84,0.005120,0.003968
+Unified prior,numerical-workers-200,submission,200,100000,1124987.2,840209.04,-25.31,0.010752,0.005632
+Unified prior,numerical-workers-2500,submission,2500,100000,1040668.28,1387147.25,33.29,0.027648,0.008192
+Unified prior,numerical-workers-25000,submission,25000,100000,376495.68,519434.92,37.97,0.007936,0.006144
+Unified prior,numerical-workers-500,submission,500,100000,1296063.72,1305097.97,0.7,0.011264,0.009728
+Unified prior,numerical-workers-500,drains,500,5,51.65,52.58,1.8,0.398000,0.708300
+Unified prior,numerical-workers-5000,submission,5000,100000,1071104.18,1156964.17,8.02,0.009728,0.009216
+Unified prior,numerical-workers-50000,submission,50000,100000,160137.82,201229.88,25.66,0.006144,0.004864

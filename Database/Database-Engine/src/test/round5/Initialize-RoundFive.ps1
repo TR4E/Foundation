@@ -23,8 +23,8 @@ $initialStatus = @(git status --porcelain=v1)
 if ($LASTEXITCODE) { throw 'Could not read the repository state.' }
 
 $head = git rev-parse HEAD
-$r3 = '92fd3c8ef2c410570f6cc5dab98c8108364141c8'
-$r4 = 'e717c6655f330a7ffee816ae45ed7398e8c292fb'
+$r3 = '6547e6d9323e53d276b83ee8a07c8fb12eac2603'
+$r4 = '4714eb78339dcfbe5645955fb7d5c6e129f5dc62'
 $sourceChanges = @(git diff --name-only $r4 $head -- Database | Where-Object { $_ -match '/src/main/|(^|/)pom\.xml$' })
 if ((git diff --name-only $r4 $head -- pom.xml lombok.config) -or $sourceChanges) { throw 'The current revision must match the R4 production sources and build inputs for the overlay comparison.' }
 

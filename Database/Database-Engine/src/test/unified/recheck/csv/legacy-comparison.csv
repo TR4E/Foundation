@@ -1,0 +1,193 @@
+baseline,phase,workers,calls,baseline_ops_sec,current_ops_sec,delta_pct,baseline_p99_ms,current_p99_ms,comparability
+Unified prior,local-warm-id,1,128000,1166536.8,1250222.21,7.17,0.002700,0.002800,"same workload, host and configured backend quotas"
+Unified prior,postgres-id,1,2000,1297.2,1290.06,-0.55,1.547200,1.672500,"same workload, host and configured backend quotas"
+Unified prior,distributed-cold-id,1,2000,125.48,117.79,-6.13,13.602600,16.973300,"same workload, host and configured backend quotas"
+Unified prior,distributed-warm-id,1,4000,2126.33,2181.3,2.59,1.093900,0.954500,"same workload, host and configured backend quotas"
+Unified prior,distributed-redis-index,1,2000,269.46,281.15,4.34,6.908200,6.185000,"same workload, host and configured backend quotas"
+Unified prior,distributed-indexed-update,1,1000,53.57,54.32,1.4,57.930900,58.254700,"same workload, host and configured backend quotas"
+Unified prior,local-warm-id,10,128000,13420285.6,8399446.16,-37.41,0.000600,0.000600,"same workload, host and configured backend quotas"
+Unified prior,postgres-id,10,2000,2976.72,4142.17,39.15,19.281800,13.292400,"same workload, host and configured backend quotas"
+Unified prior,distributed-cold-id,10,2000,627.57,663.94,5.8,41.847400,53.374900,"same workload, host and configured backend quotas"
+Unified prior,distributed-warm-id,10,4000,13246.12,14980.33,13.09,2.045600,1.744500,"same workload, host and configured backend quotas"
+Unified prior,distributed-redis-index,10,2000,1864.69,1726.28,-7.42,9.788000,11.399200,"same workload, host and configured backend quotas"
+Unified prior,distributed-indexed-update,10,1000,326.09,331.28,1.59,87.913800,85.276700,"same workload, host and configured backend quotas"
+Unified prior,local-warm-id,100,128000,26988846.02,28271048.68,4.75,0.000400,0.000400,"same workload, host and configured backend quotas"
+Unified prior,postgres-id,100,2000,6128.71,4221.58,-31.12,50.622100,148.640300,"same workload, host and configured backend quotas"
+Unified prior,distributed-cold-id,100,2000,761.48,807.76,6.08,502.127100,461.542600,"same workload, host and configured backend quotas"
+Unified prior,distributed-warm-id,100,4000,37721.12,61371.91,62.7,15.908700,4.652400,"same workload, host and configured backend quotas"
+Unified prior,distributed-redis-index,100,2000,1282.43,1767.4,37.82,153.763700,100.745700,"same workload, host and configured backend quotas"
+Unified prior,distributed-indexed-update,100,1000,293.26,376.68,28.45,1428.539300,877.802700,"same workload, host and configured backend quotas"
+Unified prior,local-warm-id,1000,128000,27413102.61,29316110.12,6.94,0.000400,0.000400,"same workload, host and configured backend quotas"
+Unified prior,postgres-id,1000,2000,5683.44,6281.37,10.52,317.547200,278.966000,"same workload, host and configured backend quotas"
+Unified prior,distributed-cold-id,1000,2000,711.6,765.11,7.52,2520.455000,2309.348900,"same workload, host and configured backend quotas"
+Unified prior,distributed-warm-id,1000,4000,107367.27,97726.87,-8.98,15.660600,17.616100,"same workload, host and configured backend quotas"
+Unified prior,distributed-redis-index,1000,2000,1677.26,1642.27,-2.09,610.613400,845.864700,"same workload, host and configured backend quotas"
+Unified prior,distributed-indexed-update,1000,1000,368.6,352.38,-4.4,2665.115700,2817.927200,"same workload, host and configured backend quotas"
+Unified prior,distributed-create,1,1000,49.84,51.3,2.93,65.416300,52.428500,"same workload, host and configured backend quotas"
+Unified prior,distributed-delete,1,1000,65.88,62.74,-4.77,58.066700,60.618000,"same workload, host and configured backend quotas"
+Unified prior,postgres-bulk-insert,1,1000,132.11,128.58,-2.67,46.474700,35.666700,"same workload, host and configured backend quotas"
+Unified prior,postgres-bulk-delete,1,1000,192.08,191.47,-0.32,20.124300,25.349000,"same workload, host and configured backend quotas"
+Unified prior,redis-bulk-insert,1,1000,1763.45,1757.01,-0.37,1.325400,1.428200,"same workload, host and configured backend quotas"
+Unified prior,redis-bulk-delete,1,1000,2079.49,2001.55,-3.75,1.033800,1.189400,"same workload, host and configured backend quotas"
+Unified prior,distributed-create,10,1000,345.22,253.06,-26.7,78.033400,105.817200,"same workload, host and configured backend quotas"
+Unified prior,distributed-delete,10,1000,423.99,339.25,-19.99,87.863800,87.934700,"same workload, host and configured backend quotas"
+Unified prior,postgres-bulk-insert,10,1000,927.83,765.19,-17.53,31.689400,44.014900,"same workload, host and configured backend quotas"
+Unified prior,postgres-bulk-delete,10,1000,846.21,743.99,-12.08,68.417800,85.635400,"same workload, host and configured backend quotas"
+Unified prior,redis-bulk-insert,10,1000,10768.46,10813.25,0.42,2.421600,2.509900,"same workload, host and configured backend quotas"
+Unified prior,redis-bulk-delete,10,1000,16008.17,15117.25,-5.57,0.942500,1.347300,"same workload, host and configured backend quotas"
+Unified prior,distributed-create,100,1000,360.72,384.71,6.65,828.874800,907.437300,"same workload, host and configured backend quotas"
+Unified prior,distributed-delete,100,1000,447.42,429.75,-3.95,943.891400,1038.600100,"same workload, host and configured backend quotas"
+Unified prior,postgres-bulk-insert,100,1000,868.97,739.33,-14.92,411.765400,564.580800,"same workload, host and configured backend quotas"
+Unified prior,postgres-bulk-delete,100,1000,870.79,863.8,-0.8,465.071300,438.320000,"same workload, host and configured backend quotas"
+Unified prior,redis-bulk-insert,100,1000,32590.38,27734.4,-14.9,4.877700,5.549900,"same workload, host and configured backend quotas"
+Unified prior,redis-bulk-delete,100,1000,48508.6,54622.72,12.6,3.186100,2.567400,"same workload, host and configured backend quotas"
+Unified prior,distributed-create,1000,1000,360.64,351.2,-2.62,2728.101100,2825.442100,"same workload, host and configured backend quotas"
+Unified prior,distributed-delete,1000,1000,478.3,456.81,-4.49,2063.886400,2166.922100,"same workload, host and configured backend quotas"
+Unified prior,postgres-bulk-insert,1000,1000,851.06,755.08,-11.28,1162.073400,1310.140200,"same workload, host and configured backend quotas"
+Unified prior,postgres-bulk-delete,1000,1000,826.38,956.6,15.76,1201.455800,1037.622700,"same workload, host and configured backend quotas"
+Unified prior,redis-bulk-insert,1000,1000,33088.81,37228.97,12.51,25.993900,17.864900,"same workload, host and configured backend quotas"
+Unified prior,redis-bulk-delete,1000,1000,70751.38,74070.78,4.69,12.682800,11.720400,"same workload, host and configured backend quotas"
+Windows R2,local-warm-id,1,128000,1147811.18,1250222.21,8.92,0.002900,0.002800,observational; historical hardware or resource conditions may differ
+Windows R2,postgres-id,1,2000,1193.56,1290.06,8.09,2.120300,1.672500,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-cold-id,1,2000,119.06,117.79,-1.07,14.031800,16.973300,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-warm-id,1,4000,2001.28,2181.3,9.0,1.450100,0.954500,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-redis-index,1,2000,260.19,281.15,8.06,8.008600,6.185000,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-indexed-update,1,1000,55.23,54.32,-1.65,31.270200,58.254700,observational; historical hardware or resource conditions may differ
+Windows R2,local-warm-id,10,128000,11532882.23,8399446.16,-27.17,0.000500,0.000600,observational; historical hardware or resource conditions may differ
+Windows R2,postgres-id,10,2000,3343.95,4142.17,23.87,14.046300,13.292400,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-cold-id,10,2000,747.96,663.94,-11.23,29.285500,53.374900,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-warm-id,10,4000,16279.95,14980.33,-7.98,1.840300,1.744500,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-redis-index,10,2000,1880.14,1726.28,-8.18,10.387200,11.399200,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-indexed-update,10,1000,346.63,331.28,-4.43,65.526300,85.276700,observational; historical hardware or resource conditions may differ
+Windows R2,local-warm-id,100,128000,9241343.46,28271048.68,205.92,0.000400,0.000400,observational; historical hardware or resource conditions may differ
+Windows R2,postgres-id,100,2000,4475.04,4221.58,-5.66,93.611400,148.640300,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-cold-id,100,2000,784.65,807.76,2.95,481.646200,461.542600,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-warm-id,100,4000,58760.88,61371.91,4.44,13.170000,4.652400,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-redis-index,100,2000,1839.01,1767.4,-3.89,101.777200,100.745700,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-indexed-update,100,1000,369.8,376.68,1.86,1252.105100,877.802700,observational; historical hardware or resource conditions may differ
+Windows R2,local-warm-id,1000,128000,22491653.49,29316110.12,30.34,0.000400,0.000400,observational; historical hardware or resource conditions may differ
+Windows R2,postgres-id,1000,2000,5922.13,6281.37,6.07,291.841200,278.966000,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-cold-id,1000,2000,776.41,765.11,-1.46,2262.124800,2309.348900,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-warm-id,1000,4000,124159.98,97726.87,-21.29,13.150800,17.616100,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-redis-index,1000,2000,1951.63,1642.27,-15.85,584.591300,845.864700,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-indexed-update,1000,1000,379.28,352.38,-7.09,2596.817900,2817.927200,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-create,1,1000,51.74,51.3,-0.85,38.646700,52.428500,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-delete,1,1000,67.52,62.74,-7.08,28.711700,60.618000,observational; historical hardware or resource conditions may differ
+Windows R2,postgres-bulk-insert,1,1000,140.98,128.58,-8.8,19.570200,35.666700,observational; historical hardware or resource conditions may differ
+Windows R2,postgres-bulk-delete,1,1000,207.17,191.47,-7.58,14.499300,25.349000,observational; historical hardware or resource conditions may differ
+Windows R2,redis-bulk-insert,1,1000,1698.84,1757.01,3.42,1.701700,1.428200,observational; historical hardware or resource conditions may differ
+Windows R2,redis-bulk-delete,1,1000,1937.97,2001.55,3.28,1.467100,1.189400,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-create,10,1000,332.81,253.06,-23.96,61.496200,105.817200,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-delete,10,1000,453.27,339.25,-25.15,47.408300,87.934700,observational; historical hardware or resource conditions may differ
+Windows R2,postgres-bulk-insert,10,1000,887.55,765.19,-13.79,25.403400,44.014900,observational; historical hardware or resource conditions may differ
+Windows R2,postgres-bulk-delete,10,1000,1036.67,743.99,-28.23,21.654800,85.635400,observational; historical hardware or resource conditions may differ
+Windows R2,redis-bulk-insert,10,1000,11329.1,10813.25,-4.55,2.805300,2.509900,observational; historical hardware or resource conditions may differ
+Windows R2,redis-bulk-delete,10,1000,13838.01,15117.25,9.24,2.128100,1.347300,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-create,100,1000,377.9,384.71,1.8,711.642900,907.437300,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-delete,100,1000,453.55,429.75,-5.25,820.229600,1038.600100,observational; historical hardware or resource conditions may differ
+Windows R2,postgres-bulk-insert,100,1000,930.89,739.33,-20.58,358.407900,564.580800,observational; historical hardware or resource conditions may differ
+Windows R2,postgres-bulk-delete,100,1000,1131.06,863.8,-23.63,329.529100,438.320000,observational; historical hardware or resource conditions may differ
+Windows R2,redis-bulk-insert,100,1000,29941.11,27734.4,-7.37,5.920800,5.549900,observational; historical hardware or resource conditions may differ
+Windows R2,redis-bulk-delete,100,1000,46717.18,54622.72,16.92,4.583500,2.567400,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-create,1000,1000,387.48,351.2,-9.36,2547.961200,2825.442100,observational; historical hardware or resource conditions may differ
+Windows R2,distributed-delete,1000,1000,483.52,456.81,-5.52,2040.831000,2166.922100,observational; historical hardware or resource conditions may differ
+Windows R2,postgres-bulk-insert,1000,1000,950.0,755.08,-20.52,1033.787100,1310.140200,observational; historical hardware or resource conditions may differ
+Windows R2,postgres-bulk-delete,1000,1000,1051.15,956.6,-8.99,943.620200,1037.622700,observational; historical hardware or resource conditions may differ
+Windows R2,redis-bulk-insert,1000,1000,25295.45,37228.97,47.18,30.063700,17.864900,observational; historical hardware or resource conditions may differ
+Windows R2,redis-bulk-delete,1000,1000,99673.07,74070.78,-25.69,6.831400,11.720400,observational; historical hardware or resource conditions may differ
+Windows R3,local-warm-id,1,128000,1163783.42,1250222.21,7.43,0.003000,0.002800,observational; historical hardware or resource conditions may differ
+Windows R3,postgres-id,1,2000,1243.11,1290.06,3.78,1.422700,1.672500,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-cold-id,1,2000,120.77,117.79,-2.47,13.131600,16.973300,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-warm-id,1,4000,2190.55,2181.3,-0.42,0.817800,0.954500,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-redis-index,1,2000,277.97,281.15,1.14,5.310700,6.185000,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-indexed-update,1,1000,57.37,54.32,-5.32,31.319300,58.254700,observational; historical hardware or resource conditions may differ
+Windows R3,local-warm-id,10,128000,11666909.73,8399446.16,-28.01,0.000600,0.000600,observational; historical hardware or resource conditions may differ
+Windows R3,postgres-id,10,2000,3341.54,4142.17,23.96,15.715500,13.292400,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-cold-id,10,2000,762.67,663.94,-12.95,27.422400,53.374900,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-warm-id,10,4000,16710.05,14980.33,-10.35,1.155800,1.744500,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-redis-index,10,2000,1883.32,1726.28,-8.34,8.475500,11.399200,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-indexed-update,10,1000,325.7,331.28,1.71,91.233300,85.276700,observational; historical hardware or resource conditions may differ
+Windows R3,local-warm-id,100,128000,15771898.91,28271048.68,79.25,0.000500,0.000400,observational; historical hardware or resource conditions may differ
+Windows R3,postgres-id,100,2000,5329.97,4221.58,-20.8,70.664200,148.640300,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-cold-id,100,2000,730.15,807.76,10.63,516.412700,461.542600,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-warm-id,100,4000,73111.84,61371.91,-16.06,3.307100,4.652400,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-redis-index,100,2000,1954.4,1767.4,-9.57,94.476100,100.745700,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-indexed-update,100,1000,351.54,376.68,7.15,1050.762700,877.802700,observational; historical hardware or resource conditions may differ
+Windows R3,local-warm-id,1000,128000,14188170.61,29316110.12,106.62,0.000500,0.000400,observational; historical hardware or resource conditions may differ
+Windows R3,postgres-id,1000,2000,6239.02,6281.37,0.68,282.043500,278.966000,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-cold-id,1000,2000,838.02,765.11,-8.7,2041.362400,2309.348900,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-warm-id,1000,4000,136632.09,97726.87,-28.47,12.046300,17.616100,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-redis-index,1000,2000,2002.99,1642.27,-18.01,525.851000,845.864700,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-indexed-update,1000,1000,394.83,352.38,-10.75,2507.887000,2817.927200,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-create,1,1000,51.6,51.3,-0.58,36.282600,52.428500,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-delete,1,1000,65.09,62.74,-3.61,29.019000,60.618000,observational; historical hardware or resource conditions may differ
+Windows R3,postgres-bulk-insert,1,1000,145.05,128.58,-11.35,20.004100,35.666700,observational; historical hardware or resource conditions may differ
+Windows R3,postgres-bulk-delete,1,1000,192.37,191.47,-0.47,18.806100,25.349000,observational; historical hardware or resource conditions may differ
+Windows R3,redis-bulk-insert,1,1000,1755.86,1757.01,0.07,1.349800,1.428200,observational; historical hardware or resource conditions may differ
+Windows R3,redis-bulk-delete,1,1000,1991.0,2001.55,0.53,0.802700,1.189400,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-create,10,1000,312.57,253.06,-19.04,71.009100,105.817200,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-delete,10,1000,418.42,339.25,-18.92,58.616100,87.934700,observational; historical hardware or resource conditions may differ
+Windows R3,postgres-bulk-insert,10,1000,868.19,765.19,-11.86,33.596000,44.014900,observational; historical hardware or resource conditions may differ
+Windows R3,postgres-bulk-delete,10,1000,963.07,743.99,-22.75,35.218500,85.635400,observational; historical hardware or resource conditions may differ
+Windows R3,redis-bulk-insert,10,1000,10813.48,10813.25,-0.0,1.579900,2.509900,observational; historical hardware or resource conditions may differ
+Windows R3,redis-bulk-delete,10,1000,13461.94,15117.25,12.3,1.980600,1.347300,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-create,100,1000,376.76,384.71,2.11,704.978300,907.437300,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-delete,100,1000,466.47,429.75,-7.87,913.821600,1038.600100,observational; historical hardware or resource conditions may differ
+Windows R3,postgres-bulk-insert,100,1000,1007.21,739.33,-26.6,332.379900,564.580800,observational; historical hardware or resource conditions may differ
+Windows R3,postgres-bulk-delete,100,1000,1083.2,863.8,-20.25,359.860300,438.320000,observational; historical hardware or resource conditions may differ
+Windows R3,redis-bulk-insert,100,1000,21159.72,27734.4,31.07,19.280500,5.549900,observational; historical hardware or resource conditions may differ
+Windows R3,redis-bulk-delete,100,1000,52206.24,54622.72,4.63,2.676500,2.567400,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-create,1000,1000,389.38,351.2,-9.81,2528.476700,2825.442100,observational; historical hardware or resource conditions may differ
+Windows R3,distributed-delete,1000,1000,489.02,456.81,-6.59,2016.492600,2166.922100,observational; historical hardware or resource conditions may differ
+Windows R3,postgres-bulk-insert,1000,1000,893.28,755.08,-15.47,1107.974800,1310.140200,observational; historical hardware or resource conditions may differ
+Windows R3,postgres-bulk-delete,1000,1000,1216.53,956.6,-21.37,814.067500,1037.622700,observational; historical hardware or resource conditions may differ
+Windows R3,redis-bulk-insert,1000,1000,34306.97,37228.97,8.52,17.931800,17.864900,observational; historical hardware or resource conditions may differ
+Windows R3,redis-bulk-delete,1000,1000,89783.53,74070.78,-17.5,7.280700,11.720400,observational; historical hardware or resource conditions may differ
+Windows R4,local-warm-id,1,128000,1435230.19,1250222.21,-12.89,0.002500,0.002800,observational; historical hardware or resource conditions may differ
+Windows R4,postgres-id,1,2000,1366.62,1290.06,-5.6,1.313200,1.672500,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-cold-id,1,2000,120.86,117.79,-2.54,15.367400,16.973300,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-warm-id,1,4000,2059.62,2181.3,5.91,0.976500,0.954500,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-redis-index,1,2000,251.71,281.15,11.7,7.728900,6.185000,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-indexed-update,1,1000,56.98,54.32,-4.67,34.108100,58.254700,observational; historical hardware or resource conditions may differ
+Windows R4,local-warm-id,10,128000,7923096.45,8399446.16,6.01,0.000600,0.000600,observational; historical hardware or resource conditions may differ
+Windows R4,postgres-id,10,2000,3779.55,4142.17,9.59,14.214500,13.292400,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-cold-id,10,2000,781.6,663.94,-15.05,28.929500,53.374900,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-warm-id,10,4000,15320.21,14980.33,-2.22,1.617400,1.744500,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-redis-index,10,2000,1651.28,1726.28,4.54,25.823400,11.399200,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-indexed-update,10,1000,358.24,331.28,-7.53,57.482000,85.276700,observational; historical hardware or resource conditions may differ
+Windows R4,local-warm-id,100,128000,29078352.53,28271048.68,-2.78,0.000400,0.000400,observational; historical hardware or resource conditions may differ
+Windows R4,postgres-id,100,2000,5878.23,4221.58,-28.18,55.526300,148.640300,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-cold-id,100,2000,711.26,807.76,13.57,520.748200,461.542600,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-warm-id,100,4000,52800.82,61371.91,16.23,5.154000,4.652400,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-redis-index,100,2000,1798.15,1767.4,-1.71,109.509100,100.745700,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-indexed-update,100,1000,383.03,376.68,-1.66,938.319100,877.802700,observational; historical hardware or resource conditions may differ
+Windows R4,local-warm-id,1000,128000,27121517.11,29316110.12,8.09,0.000400,0.000400,observational; historical hardware or resource conditions may differ
+Windows R4,postgres-id,1000,2000,6538.17,6281.37,-3.93,272.712700,278.966000,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-cold-id,1000,2000,871.27,765.11,-12.18,1991.718100,2309.348900,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-warm-id,1000,4000,70015.88,97726.87,39.58,22.383100,17.616100,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-redis-index,1000,2000,1752.89,1642.27,-6.31,646.215300,845.864700,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-indexed-update,1000,1000,371.45,352.38,-5.13,2664.072700,2817.927200,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-create,1,1000,54.49,51.3,-5.85,37.335700,52.428500,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-delete,1,1000,73.42,62.74,-14.55,29.302800,60.618000,observational; historical hardware or resource conditions may differ
+Windows R4,postgres-bulk-insert,1,1000,150.21,128.58,-14.4,21.494700,35.666700,observational; historical hardware or resource conditions may differ
+Windows R4,postgres-bulk-delete,1,1000,195.14,191.47,-1.88,20.058500,25.349000,observational; historical hardware or resource conditions may differ
+Windows R4,redis-bulk-insert,1,1000,1800.96,1757.01,-2.44,0.936800,1.428200,observational; historical hardware or resource conditions may differ
+Windows R4,redis-bulk-delete,1,1000,2012.96,2001.55,-0.57,0.926700,1.189400,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-create,10,1000,354.19,253.06,-28.55,59.134500,105.817200,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-delete,10,1000,403.91,339.25,-16.01,46.916800,87.934700,observational; historical hardware or resource conditions may differ
+Windows R4,postgres-bulk-insert,10,1000,830.04,765.19,-7.81,31.820400,44.014900,observational; historical hardware or resource conditions may differ
+Windows R4,postgres-bulk-delete,10,1000,990.18,743.99,-24.86,27.991400,85.635400,observational; historical hardware or resource conditions may differ
+Windows R4,redis-bulk-insert,10,1000,10979.39,10813.25,-1.51,1.894900,2.509900,observational; historical hardware or resource conditions may differ
+Windows R4,redis-bulk-delete,10,1000,15009.43,15117.25,0.72,1.863600,1.347300,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-create,100,1000,369.42,384.71,4.14,750.035800,907.437300,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-delete,100,1000,436.7,429.75,-1.59,1023.704300,1038.600100,observational; historical hardware or resource conditions may differ
+Windows R4,postgres-bulk-insert,100,1000,985.48,739.33,-24.98,362.577900,564.580800,observational; historical hardware or resource conditions may differ
+Windows R4,postgres-bulk-delete,100,1000,974.35,863.8,-11.35,391.451400,438.320000,observational; historical hardware or resource conditions may differ
+Windows R4,redis-bulk-insert,100,1000,28040.74,27734.4,-1.09,7.295600,5.549900,observational; historical hardware or resource conditions may differ
+Windows R4,redis-bulk-delete,100,1000,47158.24,54622.72,15.83,3.747500,2.567400,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-create,1000,1000,376.9,351.2,-6.82,2609.100100,2825.442100,observational; historical hardware or resource conditions may differ
+Windows R4,distributed-delete,1000,1000,514.55,456.81,-11.22,1925.330600,2166.922100,observational; historical hardware or resource conditions may differ
+Windows R4,postgres-bulk-insert,1000,1000,979.57,755.08,-22.92,999.954900,1310.140200,observational; historical hardware or resource conditions may differ
+Windows R4,postgres-bulk-delete,1000,1000,987.97,956.6,-3.18,1003.966900,1037.622700,observational; historical hardware or resource conditions may differ
+Windows R4,redis-bulk-insert,1000,1000,31963.28,37228.97,16.47,20.701700,17.864900,observational; historical hardware or resource conditions may differ
+Windows R4,redis-bulk-delete,1000,1000,79474.2,74070.78,-6.8,9.981500,11.720400,observational; historical hardware or resource conditions may differ

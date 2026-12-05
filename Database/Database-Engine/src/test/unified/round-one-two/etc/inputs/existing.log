@@ -1,0 +1,147 @@
+SLF4J(W): No SLF4J providers were found.
+SLF4J(W): Defaulting to no-operation (NOP) logger implementation
+SLF4J(W): See https://www.slf4j.org/codes.html#noProviders for further details.
+Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+WARNING: A Java agent has been loaded dynamically (C:\Users\Trae\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+Java HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::arrayBaseOffset has been called by com.esotericsoftware.kryo.unsafe.UnsafeUtil (file:/C:/Users/Trae/.m2/repository/com/esotericsoftware/kryo/5.6.2/kryo-5.6.2.jar)
+WARNING: Please consider reporting this to the maintainers of class com.esotericsoftware.kryo.unsafe.UnsafeUtil
+WARNING: sun.misc.Unsafe::arrayBaseOffset will be removed in a future release
+round12_case,me.trae.foundation.database.engine.integration.ConvertedLookupTest,uniqueLookupReturnsConverterValueWithoutIdentityEquality,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.ConvertedLookupTest]/[test-template:uniqueLookupReturnsConverterValueWithoutIdentityEquality(me.trae.foundation.database.api.tier.Tier)]/[test-template-invocation:#1],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.ConvertedLookupTest,uniqueLookupReturnsConverterValueWithoutIdentityEquality,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.ConvertedLookupTest]/[test-template:uniqueLookupReturnsConverterValueWithoutIdentityEquality(me.trae.foundation.database.api.tier.Tier)]/[test-template-invocation:#2],SUCCESSFUL
+foundation-round12-e7e00712161042af897ea6898978b42b-pg
+round12_case,me.trae.foundation.database.engine.integration.DockerBackendRestartTest,existingEngineRecoversAndWritesAfterPostgresRestart,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.DockerBackendRestartTest]/[method:existingEngineRecoversAndWritesAfterPostgresRestart()],SUCCESSFUL
+Dec 06, 2026 2:05:55 AM io.lettuce.core.protocol.ConnectionWatchdog run
+INFO: Reconnecting, last destination was /127.0.0.1:45191
+Dec 06, 2026 2:05:55 AM io.lettuce.core.protocol.ConnectionWatchdog run
+INFO: Reconnecting, last destination was /127.0.0.1:45191
+Dec 06, 2026 2:05:55 AM io.lettuce.core.protocol.ConnectionWatchdog lambda$run$4
+WARNING: Cannot reconnect to [127.0.0.1/<unresolved>:45191]: Connection closed prematurely
+io.lettuce.core.RedisConnectionException: Connection closed prematurely
+	at io.lettuce.core.protocol.RedisHandshakeHandler.channelInactive(RedisHandshakeHandler.java:76)
+	at io.netty.channel.AbstractChannelHandlerContext.fireChannelInactive(AbstractChannelHandlerContext.java:251)
+	at io.netty.channel.ChannelInboundHandlerAdapter.channelInactive(ChannelInboundHandlerAdapter.java:81)
+	at io.lettuce.core.ChannelGroupListener.channelInactive(ChannelGroupListener.java:54)
+	at io.netty.channel.AbstractChannelHandlerContext.fireChannelInactive(AbstractChannelHandlerContext.java:251)
+	at io.netty.channel.DefaultChannelPipeline$HeadContext.channelInactive(DefaultChannelPipeline.java:1424)
+	at io.netty.channel.DefaultChannelPipeline.fireChannelInactive(DefaultChannelPipeline.java:876)
+	at io.netty.channel.AbstractChannel$AbstractUnsafe$6.run(AbstractChannel.java:676)
+	at io.netty.util.concurrent.AbstractEventExecutor.runTask(AbstractEventExecutor.java:148)
+	at io.netty.util.concurrent.AbstractEventExecutor.safeExecute(AbstractEventExecutor.java:141)
+	at io.netty.util.concurrent.SingleThreadEventExecutor.runAllTasks(SingleThreadEventExecutor.java:535)
+	at io.netty.channel.SingleThreadIoEventLoop.run(SingleThreadIoEventLoop.java:201)
+	at io.netty.util.concurrent.SingleThreadEventExecutor$5.run(SingleThreadEventExecutor.java:1204)
+	at io.netty.util.internal.ThreadExecutorMap$2.run(ThreadExecutorMap.java:74)
+	at io.netty.util.concurrent.FastThreadLocalRunnable.run(FastThreadLocalRunnable.java:30)
+	at java.base/java.lang.Thread.run(Thread.java:1474)
+
+Dec 06, 2026 2:05:55 AM io.lettuce.core.protocol.ConnectionWatchdog lambda$run$4
+WARNING: Cannot reconnect to [127.0.0.1/<unresolved>:45191]: Connection closed prematurely
+io.lettuce.core.RedisConnectionException: Connection closed prematurely
+	at io.lettuce.core.protocol.RedisHandshakeHandler.channelInactive(RedisHandshakeHandler.java:76)
+	at io.netty.channel.AbstractChannelHandlerContext.fireChannelInactive(AbstractChannelHandlerContext.java:251)
+	at io.netty.channel.ChannelInboundHandlerAdapter.channelInactive(ChannelInboundHandlerAdapter.java:81)
+	at io.lettuce.core.ChannelGroupListener.channelInactive(ChannelGroupListener.java:54)
+	at io.netty.channel.AbstractChannelHandlerContext.fireChannelInactive(AbstractChannelHandlerContext.java:251)
+	at io.netty.channel.DefaultChannelPipeline$HeadContext.channelInactive(DefaultChannelPipeline.java:1424)
+	at io.netty.channel.DefaultChannelPipeline.fireChannelInactive(DefaultChannelPipeline.java:876)
+	at io.netty.channel.AbstractChannel$AbstractUnsafe$6.run(AbstractChannel.java:676)
+	at io.netty.util.concurrent.AbstractEventExecutor.runTask(AbstractEventExecutor.java:148)
+	at io.netty.util.concurrent.AbstractEventExecutor.safeExecute(AbstractEventExecutor.java:141)
+	at io.netty.util.concurrent.SingleThreadEventExecutor.runAllTasks(SingleThreadEventExecutor.java:535)
+	at io.netty.channel.SingleThreadIoEventLoop.run(SingleThreadIoEventLoop.java:201)
+	at io.netty.util.concurrent.SingleThreadEventExecutor$5.run(SingleThreadEventExecutor.java:1204)
+	at io.netty.util.internal.ThreadExecutorMap$2.run(ThreadExecutorMap.java:74)
+	at io.netty.util.concurrent.FastThreadLocalRunnable.run(FastThreadLocalRunnable.java:30)
+	at java.base/java.lang.Thread.run(Thread.java:1474)
+
+foundation-round12-e7e00712161042af897ea6898978b42b-redis
+Dec 06, 2026 2:05:55 AM io.lettuce.core.protocol.ReconnectionHandler lambda$null$3
+INFO: Reconnected to 127.0.0.1/<unresolved>:45191
+Dec 06, 2026 2:05:55 AM io.lettuce.core.protocol.ReconnectionHandler lambda$null$3
+INFO: Reconnected to 127.0.0.1/<unresolved>:45191
+round12_case,me.trae.foundation.database.engine.integration.DockerBackendRestartTest,openDriversAndIndexesRecoverAfterPersistedRedisRestart,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.DockerBackendRestartTest]/[method:openDriversAndIndexesRecoverAfterPersistedRedisRestart()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.ReservationRecoveryConcurrencyTest,simultaneousClaimsReplaceStaleOwnerWithExactlyOneLiveOwner,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.ReservationRecoveryConcurrencyTest]/[method:simultaneousClaimsReplaceStaleOwnerWithExactlyOneLiveOwner()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.ReservationRecoveryConcurrencyTest,oppositeOwnerRecoveriesFinishAndPreserveDataWithOneCallbackEach,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.ReservationRecoveryConcurrencyTest]/[method:oppositeOwnerRecoveriesFinishAndPreserveDataWithOneCallbackEach()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.PostgresEngineConcurrencyTest,independentlyConnectedEnginesRejectOneConcurrentRevision,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.PostgresEngineConcurrencyTest]/[method:independentlyConnectedEnginesRejectOneConcurrentRevision()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.MemoryReservationRecoveryTest,liveOwnerKeepsMemoryReservationEvenWhenItsRedisPayloadIsMissing,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.MemoryReservationRecoveryTest]/[test-template:liveOwnerKeepsMemoryReservationEvenWhenItsRedisPayloadIsMissing(boolean)]/[test-template-invocation:#1],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.MemoryReservationRecoveryTest,liveOwnerKeepsMemoryReservationEvenWhenItsRedisPayloadIsMissing,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.MemoryReservationRecoveryTest]/[test-template:liveOwnerKeepsMemoryReservationEvenWhenItsRedisPayloadIsMissing(boolean)]/[test-template-invocation:#2],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.MissedInvalidationTest,warmLocalReadRefreshesAfterSubscriberMissesRealPublication,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.MissedInvalidationTest]/[method:warmLocalReadRefreshesAfterSubscriberMissesRealPublication()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.DistributedEngineTest,readsRefreshWhenWriterDoesNotPublishInvalidation,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.DistributedEngineTest]/[method:readsRefreshWhenWriterDoesNotPublishInvalidation()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.DistributedEngineTest,concurrentEnginesDoNotLoseHotKeyIncrements,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.DistributedEngineTest]/[method:concurrentEnginesDoNotLoseHotKeyIncrements()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.DistributedEngineTest,distributedTenantsCanReuseTheSameEntityAndUniqueValue,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.DistributedEngineTest]/[method:distributedTenantsCanReuseTheSameEntityAndUniqueValue()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.DistributedEngineTest,rejectedPostgresUpdateReleasesNewUniqueReservation,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.DistributedEngineTest]/[method:rejectedPostgresUpdateReleasesNewUniqueReservation()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.DistributedEngineTest,sharedTenantInvalidatesOtherEngineAndKeepsAllTiersConsistent,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.DistributedEngineTest]/[method:sharedTenantInvalidatesOtherEngineAndKeepsAllTiersConsistent()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.ConvertedReservationRecoveryTest,localUniqueIndexUsesTheSameConverterEqualityAsLookups,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.ConvertedReservationRecoveryTest]/[method:localUniqueIndexUsesTheSameConverterEqualityAsLookups()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.ConvertedReservationRecoveryTest,unchangedConvertedSnapshotAllowsRecoveryWithoutReplayingUpdate,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.ConvertedReservationRecoveryTest]/[method:unchangedConvertedSnapshotAllowsRecoveryWithoutReplayingUpdate()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.ReservationRecoveryRetryTest,recurringStaleReservationStopsRetryingWithoutReplayingUserCallback,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.ReservationRecoveryRetryTest]/[method:recurringStaleReservationStopsRetryingWithoutReplayingUserCallback()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.ReservationRecoveryRetryTest,concurrentRevisionDuringRecoveryWinsAndApplicationCallbackRunsOnce,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.ReservationRecoveryRetryTest]/[method:concurrentRevisionDuringRecoveryWinsAndApplicationCallbackRunsOnce()],SUCCESSFUL
+SLF4J(W): No SLF4J providers were found.
+SLF4J(W): Defaulting to no-operation (NOP) logger implementation
+SLF4J(W): See https://www.slf4j.org/codes.html#noProviders for further details.
+Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+WARNING: A Java agent has been loaded dynamically (C:\Users\Trae\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+Java HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::arrayBaseOffset has been called by com.esotericsoftware.kryo.unsafe.UnsafeUtil (file:/C:/Users/Trae/.m2/repository/com/esotericsoftware/kryo/5.6.2/kryo-5.6.2.jar)
+WARNING: Please consider reporting this to the maintainers of class com.esotericsoftware.kryo.unsafe.UnsafeUtil
+WARNING: sun.misc.Unsafe::arrayBaseOffset will be removed in a future release
+round12_case,me.trae.foundation.database.engine.integration.InterruptedWriteTest,abandonedWriterDoesNotLeaveOldUniqueValueReserved,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.InterruptedWriteTest]/[method:abandonedWriterDoesNotLeaveOldUniqueValueReserved()],SUCCESSFUL
+Dec 06, 2026 2:06:05 AM io.lettuce.core.protocol.ConnectionWatchdog run
+INFO: Reconnecting, last destination was /127.0.0.1:45191
+Dec 06, 2026 2:06:05 AM io.lettuce.core.protocol.ReconnectionHandler lambda$null$3
+INFO: Reconnected to 127.0.0.1/<unresolved>:45191
+Dec 06, 2026 2:06:05 AM io.lettuce.core.protocol.ReconnectionHandler lambda$null$3
+INFO: Reconnected to 127.0.0.1/<unresolved>:45191
+Dec 06, 2026 2:06:05 AM io.lettuce.core.protocol.ReconnectionHandler lambda$null$3
+INFO: Reconnected to 127.0.0.1/<unresolved>:45191
+round12_case,me.trae.foundation.database.engine.integration.RoundFiveIntegrityTest,repeatedConnectionInterruptionsAllowLaterIndexedMutations,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.RoundFiveIntegrityTest]/[method:repeatedConnectionInterruptionsAllowLaterIndexedMutations()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.RoundFiveIntegrityTest,staleCallerCannotOverwriteConcurrentChangesToDifferentProperties,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.RoundFiveIntegrityTest]/[method:staleCallerCannotOverwriteConcurrentChangesToDifferentProperties()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.RoundFiveIntegrityTest,rejectedConsumerNeverExposesItsWorkingCopyToWarmPeerReads,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.RoundFiveIntegrityTest]/[method:rejectedConsumerNeverExposesItsWorkingCopyToWarmPeerReads()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.RoundFiveIntegrityTest,deleteFollowingAnInFlightUpdateRemovesTheCommittedEntityAndIndexes,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.RoundFiveIntegrityTest]/[method:deleteFollowingAnInFlightUpdateRemovesTheCommittedEntityAndIndexes()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.LocalEngineTest,supportsLargePopulationAndRepeatedConcurrentIndexUpdatesAndDeletes,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.LocalEngineTest]/[method:supportsLargePopulationAndRepeatedConcurrentIndexUpdatesAndDeletes()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.LocalEngineTest,localUniqueIndexRejectsByteArraysWithDuplicateContent,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.LocalEngineTest]/[method:localUniqueIndexRejectsByteArraysWithDuplicateContent()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.LocalEngineTest,localUniqueIndexMatchesByteArraysByContent,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.LocalEngineTest]/[method:localUniqueIndexMatchesByteArraysByContent()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.PersistentCacheTest,duplicateSaveKeepsExistingMemoryProperty,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.PersistentCacheTest]/[method:duplicateSaveKeepsExistingMemoryProperty()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.PersistentCacheTest,failedPersistentInsertReleasesLocalUniqueReservation,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.PersistentCacheTest]/[method:failedPersistentInsertReleasesLocalUniqueReservation()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.TierMatrixTest,lifecycleKeepsEntityAndIndexesConsistent,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.TierMatrixTest]/[test-template:lifecycleKeepsEntityAndIndexesConsistent(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#1],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.TierMatrixTest,lifecycleKeepsEntityAndIndexesConsistent,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.TierMatrixTest]/[test-template:lifecycleKeepsEntityAndIndexesConsistent(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#2],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.TierMatrixTest,lifecycleKeepsEntityAndIndexesConsistent,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.TierMatrixTest]/[test-template:lifecycleKeepsEntityAndIndexesConsistent(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#3],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.TierMatrixTest,lifecycleKeepsEntityAndIndexesConsistent,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.TierMatrixTest]/[test-template:lifecycleKeepsEntityAndIndexesConsistent(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#4],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.TierMatrixTest,lifecycleKeepsEntityAndIndexesConsistent,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.TierMatrixTest]/[test-template:lifecycleKeepsEntityAndIndexesConsistent(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#5],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.TierMatrixTest,lifecycleKeepsEntityAndIndexesConsistent,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.TierMatrixTest]/[test-template:lifecycleKeepsEntityAndIndexesConsistent(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#6],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.TierMatrixTest,lifecycleKeepsEntityAndIndexesConsistent,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.TierMatrixTest]/[test-template:lifecycleKeepsEntityAndIndexesConsistent(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#7],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.TierMatrixTest,lifecycleKeepsEntityAndIndexesConsistent,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.TierMatrixTest]/[test-template:lifecycleKeepsEntityAndIndexesConsistent(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#8],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.TierMatrixTest,lifecycleKeepsEntityAndIndexesConsistent,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.TierMatrixTest]/[test-template:lifecycleKeepsEntityAndIndexesConsistent(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#9],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.TierMatrixTest,lifecycleKeepsEntityAndIndexesConsistent,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.TierMatrixTest]/[test-template:lifecycleKeepsEntityAndIndexesConsistent(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#10],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.TierMatrixTest,lifecycleKeepsEntityAndIndexesConsistent,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.TierMatrixTest]/[test-template:lifecycleKeepsEntityAndIndexesConsistent(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#11],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.LocalContentionTest,sameKeyConcurrentUpdatesDoNotLoseIncrements,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.LocalContentionTest]/[method:sameKeyConcurrentUpdatesDoNotLoseIncrements()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.LocalContentionTest,concurrentSavesByDistinctIdsReserveOneUniqueOwner,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.LocalContentionTest]/[method:concurrentSavesByDistinctIdsReserveOneUniqueOwner()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.DistributedContentionTest,distinctEnginesReserveExactlyOneSharedUniqueOwner,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.DistributedContentionTest]/[method:distinctEnginesReserveExactlyOneSharedUniqueOwner()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.DistributedContentionTest,losingLeaseDuringUserMutationDoesNotCommitTheUpdate,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.DistributedContentionTest]/[method:losingLeaseDuringUserMutationDoesNotCommitTheUpdate()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.BinaryConverterRegressionTest,changesCompareFreshlyEncodedArraysAndDistinguishNullTransitions,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.BinaryConverterRegressionTest]/[method:changesCompareFreshlyEncodedArraysAndDistinguishNullTransitions()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.BinaryConverterRegressionTest,localUniqueIndexUsesBinaryContentsAndReleasesKeyWhenCleared,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.BinaryConverterRegressionTest]/[method:localUniqueIndexUsesBinaryContentsAndReleasesKeyWhenCleared()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.BinaryConverterRegressionTest,binaryConverterRecoveryRunsCallbackOnceAndCommitsOnlyActualChange,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.BinaryConverterRegressionTest]/[method:binaryConverterRecoveryRunsCallbackOnceAndCommitsOnlyActualChange()],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.RedisReservationRollbackTest,expiredLeaseBeforeRedisEntityWriteDoesNotStrandUniqueReservation,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.RedisReservationRollbackTest]/[method:expiredLeaseBeforeRedisEntityWriteDoesNotStrandUniqueReservation()],SUCCESSFUL
+
+Test run finished after 20225 ms
+[        22 containers found      ]
+[         0 containers skipped    ]
+[        22 containers started    ]
+[         0 containers aborted    ]
+[        22 containers successful ]
+[         0 containers failed     ]
+[        48 tests found           ]
+[         0 tests skipped         ]
+[        48 tests started         ]
+[         0 tests aborted         ]
+[        48 tests successful      ]
+[         0 tests failed          ]
+

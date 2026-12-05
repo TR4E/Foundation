@@ -51,6 +51,10 @@ A `DistributedLock.Backend` implements token-based acquisition, renewal, and rel
 
 `Backpressure` uses a semaphore to bound accepted operations. Work is rejected immediately with `RejectedExecutionException` when all permits are held. A finally block frees the permit on completion or failure. This is a standalone primitive for callers that need their own admission limit.
 
+## Mutation accumulation
+
+`MutationBuffer<K,V>` serializes a compute against other computes for the same key. A drain detaches a matching key at most once. If a producer reinserts it during the same traversal, the next drain can pick up the new value. The Engine registry owns numerical arithmetic, backend writes, retained failures, and manual resolution. [MutationBuffer source](src/main/java/me/trae/foundation/database/concurrency/MutationBuffer.java) · [Round Seven fix verification](../TEST.md#round-seven-fix-verification).
+
 ## Usage
 
 Use a shared `InFlight` instance to coalesce work for a separate subsystem. These caller class members coalesce overlapping requests to load the same catalogue. Each caller supplies its synchronous loader.
@@ -64,6 +68,8 @@ public String loadCatalog(final UUID catalogId, final Supplier<String> loader) t
 ```
 
 Import `InFlight` from `me.trae.foundation.database.concurrency`, `UUID` from `java.util`, `Supplier` from `java.util.function`, and `TimeoutException` from `java.util.concurrent`. Use the Holder directly for database lookups and mutations. The Engine already uses the concurrency primitives on those paths.
+
+The unified recheck repeated hot and disjoint keys, overlapping accumulation and drainage, and 60 direct admission-lock measurements. All 2,000 entity totals matched after the 100-million-call replay. Multiple local JVMs shared the test backends through loopback. [Unified recheck](../TEST.md#current-workload-measurements).
 
 ## Installation and build
 

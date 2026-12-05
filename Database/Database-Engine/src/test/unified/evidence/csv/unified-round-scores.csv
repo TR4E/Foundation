@@ -1,0 +1,9 @@
+round,historical_score,current_score,tests_passed,tests_failed,confirmed_defects,verdict
+1,not recorded,86.36,5,1,1,BLOCKED
+2,82/100,86.36,4,1,1,BLOCKED
+3,92/100,90.91,83,1,1,BLOCKED
+4,100/100,90.91,86,1,1,BLOCKED
+5,100/100,90.91,90,1,1,BLOCKED
+6,local smoke; no final score,90.91,95,1,1,BLOCKED
+7,"70/100, then 100/100",90.0,136,1,1,BLOCKED
+Combined,,626.36,136,1,1,BLOCKED

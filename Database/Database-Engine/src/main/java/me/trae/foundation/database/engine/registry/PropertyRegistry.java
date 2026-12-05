@@ -140,6 +140,10 @@ public final class PropertyRegistry<E extends Entity> {
         return changes;
     }
 
+    public boolean contains(final Property<E, ?> property) {
+        return this.nameMap.containsKey(property);
+    }
+
     public void apply(final E entity, final Map<String, Object> values) {
         values.forEach((name, value) -> this.apply(entity, this.getProperty(name), value));
     }

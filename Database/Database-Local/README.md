@@ -45,6 +45,12 @@ LOCAL state lives in the JVM heap for the lifetime of its store. Memory use depe
 
 Round-five churn exercised LOCAL through the Engine. The LOCAL entity store and its unique and group index maps returned to zero after each of 20 create, read, update, and delete cycles. The assertions cover Holder-coordinated index cleanup across several maps. Direct `LocalStorage` calls provide their individual map operations. [Cleanup measurements](../TEST.md#repeated-entity-churn).
 
+## Numerical mutations
+
+For LOCAL-only Holders, the stored counter and the Engine's pending buffered deltas live in JVM memory. The Engine applies a flush through normal entity and index updates in this provider. The state ends with the process, including work flushed to LOCAL. [Round Seven fix verification](../TEST.md#round-seven-fix-verification).
+
+The Round Seven repeat reconciled all 100 million buffered submissions across 2,000 LOCAL entities after the final drain. The first attempt on the same workload lost 967 increments. [Per-entity reconciliation evidence](../Database-Engine/src/test/round7/recheck/csv/oracle.csv).
+
 ## Usage
 
 This low-level example shows the LOCAL provider's conditional ownership operation on a standalone key-value store.
@@ -72,6 +78,8 @@ Round four measured 128,000 warm Holder ID reads per worker count over a 2,000-e
 | 1,000 | 27,121,517 | 0.000189 | 0.000400 | 0 |
 
 [Benchmark methodology and all metrics](../TEST.md#benchmark-results).
+
+The unified recheck recorded a 29.32M reads/sec LOCAL burst and reconciled every entity in the 100-million-call buffered workload. LOCAL measurements cover in-process state. [Unified recheck](../TEST.md#current-workload-measurements).
 
 ## Installation and build
 

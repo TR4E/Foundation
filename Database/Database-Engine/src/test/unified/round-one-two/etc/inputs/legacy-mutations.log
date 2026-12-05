@@ -1,0 +1,43 @@
+Java 25.0.5.0.3+1-LTS-2, processors 8, JVM flags [-Xms256m, -Xmx1g, -XX:+UseG1GC], 1000 operations per phase, 8 rows per bulk call
+SLF4J(W): No SLF4J providers were found.
+SLF4J(W): Defaulting to no-operation (NOP) logger implementation
+SLF4J(W): See https://www.slf4j.org/codes.html#noProviders for further details.
+Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+WARNING: A Java agent has been loaded dynamically (C:\Users\Trae\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+Java HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::arrayBaseOffset has been called by com.esotericsoftware.kryo.unsafe.UnsafeUtil (file:/C:/Users/Trae/.m2/repository/com/esotericsoftware/kryo/5.6.2/kryo-5.6.2.jar)
+WARNING: Please consider reporting this to the maintainers of class com.esotericsoftware.kryo.unsafe.UnsafeUtil
+WARNING: sun.misc.Unsafe::arrayBaseOffset will be removed in a future release
+phase,workers,attempts,seconds,successful_ops_per_second,mean_ms,p50_ms,p95_ms,p99_ms,max_ms,errors,error_percent,heap_start_mib,heap_peak_mib,heap_end_mib,nonheap_peak_mib,pool_avg_active,pool_peak_active,pool_peak_waiters,pool_peak_total,samples
+distributed-create,1,1000,19.631168,50.94,19.630255,16.809100,30.294400,79.777500,225.396100,0,0.0000,87.36,158.36,62.58,75.65,1.00,1,0,8,3928
+distributed-delete,1,1000,15.227664,65.67,15.226620,12.821700,23.827900,68.386600,127.815100,0,0.0000,62.58,145.58,145.58,77.22,1.00,1,0,8,3047
+workers=1 create errors=0 delete errors=0 persisted rows remaining=0
+postgres-bulk-insert,1,1000,7.557384,132.32,7.556330,6.023400,13.309300,40.579200,77.198000,0,0.0000,16.84,108.84,108.84,78.97,0.99,1,0,8,1513
+postgres-bulk-delete,1,1000,5.209586,191.95,5.208353,4.237500,7.042700,29.820000,79.863500,0,0.0000,109.84,120.84,120.84,80.46,0.98,1,0,8,1043
+redis-bulk-insert,1,1000,0.560414,1784.40,0.559755,0.496500,0.829800,1.256700,12.012400,0,0.0000,127.84,144.84,144.84,80.75,0.00,0,0,0,114
+redis-bulk-delete,1,1000,0.490503,2038.72,0.489946,0.449100,0.721100,0.985000,1.514700,0,0.0000,144.84,150.84,150.84,80.85,0.00,0,0,0,99
+distributed-create,10,1000,3.111200,321.42,30.523396,26.928500,53.653500,80.642700,114.636800,0,0.0000,20.86,124.86,124.86,82.35,7.79,8,6,8,623
+distributed-delete,10,1000,3.258207,306.92,31.798529,26.612900,68.466000,90.296300,143.788900,0,0.0000,124.86,158.86,64.34,82.80,7.81,8,2,8,653
+workers=10 create errors=0 delete errors=0 persisted rows remaining=0
+postgres-bulk-insert,10,1000,1.498378,667.39,14.756626,9.439600,49.346800,93.649600,143.719100,0,0.0000,75.34,159.34,24.43,83.08,7.68,8,6,8,301
+postgres-bulk-delete,10,1000,1.105775,904.34,10.952747,7.761500,23.882100,51.684700,81.153900,0,0.0000,24.43,37.43,37.43,83.14,7.88,8,2,8,223
+redis-bulk-insert,10,1000,0.091448,10935.22,0.897041,0.785300,1.307800,4.414800,5.311600,0,0.0000,43.43,60.43,60.43,83.25,0.00,0,0,0,20
+redis-bulk-delete,10,1000,0.061356,16298.38,0.604997,0.596700,0.776700,0.925600,1.025300,0,0.0000,60.43,66.43,66.43,83.27,0.00,0,0,0,13
+distributed-create,100,1000,2.740007,364.96,231.734280,243.315000,528.055100,783.689400,1211.490600,0,0.0000,75.43,159.43,36.20,83.77,7.70,8,97,8,549
+distributed-delete,100,1000,2.830980,353.23,228.263581,99.020700,869.501400,1476.698200,2070.426600,0,0.0000,36.20,110.20,110.20,84.05,7.86,8,92,8,568
+workers=100 create errors=0 delete errors=0 persisted rows remaining=0
+postgres-bulk-insert,100,1000,1.187670,841.98,100.534100,84.521400,303.356400,414.092200,650.838400,0,0.0000,119.20,159.20,71.58,84.29,7.61,8,98,8,239
+postgres-bulk-delete,100,1000,1.259900,793.71,107.738107,72.333200,375.713900,531.878900,790.203900,0,0.0000,71.58,85.58,85.58,84.36,7.92,8,92,8,253
+redis-bulk-insert,100,1000,0.159837,6256.37,15.677461,3.288200,128.054800,129.415200,130.326900,0,0.0000,91.58,109.58,109.58,84.47,0.00,0,0,0,33
+redis-bulk-delete,100,1000,0.020537,48691.89,1.904264,1.852000,3.143000,3.450200,3.988300,0,0.0000,109.58,116.58,116.58,84.50,0.00,0,0,0,6
+distributed-create,1000,1000,2.858620,349.82,1477.573582,1553.434400,2709.776600,2822.382500,2856.782400,0,0.0000,125.58,158.58,88.13,84.93,7.88,8,995,8,573
+distributed-delete,1000,1000,2.329301,429.31,1141.392611,1175.594600,2213.031500,2294.823900,2327.966300,0,0.0000,89.13,164.13,23.93,85.13,7.90,8,992,8,467
+workers=1000 create errors=0 delete errors=0 persisted rows remaining=0
+postgres-bulk-insert,1000,1000,1.247356,801.70,645.384126,651.072500,1176.717100,1230.452100,1244.640300,0,0.0000,33.93,125.93,125.93,85.39,7.64,8,998,8,251
+postgres-bulk-delete,1000,1000,0.947527,1055.38,477.571650,455.885800,900.001300,936.085400,945.601700,0,0.0000,127.93,143.93,143.93,85.42,7.88,8,992,8,191
+redis-bulk-insert,1000,1000,0.036954,27060.96,22.287072,21.377400,28.222200,30.307500,31.005700,0,0.0000,151.93,151.93,30.40,85.64,0.00,0,0,0,9
+redis-bulk-delete,1000,1000,0.011899,84044.21,8.882764,8.947600,10.413000,10.680200,11.610300,0,0.0000,31.40,40.40,40.40,85.66,0.00,0,0,0,4

@@ -1,0 +1,12 @@
+suite,found,passed,failed,skipped,aborted
+Database-API,4,4,0,0,0
+Database-Local,5,5,0,0,0
+Database-Redis,11,11,0,0,0
+Database-Postgres,9,9,0,0,0
+Database-Concurrency,5,5,0,0,0
+Database-Engine,8,8,0,0,0
+Engine cross-module,48,48,0,0,0
+Round Six additions,5,5,0,0,0
+Round Seven additions,41,41,0,0,0
+Unified addition,1,0,1,0,0
+Total unique,137,136,1,0,0

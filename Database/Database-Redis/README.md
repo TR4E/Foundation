@@ -51,7 +51,7 @@ The Engine derives index keys from registered properties and coordinates updates
 
 [`RedisLockBackend`](src/main/java/me/trae/foundation/database/redis/lock/RedisLockBackend.java) acquires a lease with Redis `SET NX PX`. Renewal and release check ownership by token. The provider waits up to its acquisition budget, holds a 60-second lease, and schedules renewal every 20 seconds. The lease context is cleared and renewal is canceled when the operation exits.
 
-Round five measured the previous executor, where canceled renewal tasks could remain queued until their delay elapsed. Its queue drained to zero after the final lifecycle cycle, and the campaign confirmed no leak. The current provider uses a four-thread daemon `ScheduledThreadPoolExecutor` with `setRemoveOnCancelPolicy(true)`, so canceled tasks are removed from its queue immediately. Lease timing, token checks, fencing, and cancellation follow the same code paths. This change landed after round five. Focused verification of immediate removal is pending. [Current executor source](src/main/java/me/trae/foundation/database/redis/storage/RedisStorageProvider.java#L35) · [Round-five lifecycle evidence](../TEST.md#redis-renewal-queue-after-round-five).
+Round five measured the previous executor, where canceled renewal tasks could remain queued until their delay elapsed. Its queue drained to zero after the final lifecycle cycle, and the campaign confirmed no leak. The current provider uses a four-thread daemon `ScheduledThreadPoolExecutor` with `setRemoveOnCancelPolicy(true)`, so canceled tasks are removed from its queue immediately. Lease timing, token checks, fencing, and cancellation follow the same code paths. The change landed after round five, and the unified campaign passed the focused removal check after success and failure. [Current executor source](src/main/java/me/trae/foundation/database/redis/storage/RedisStorageProvider.java#L35) · [Round-five lifecycle evidence](../TEST.md#redis-renewal-queue-after-round-five) · [Focused regression](../Database-Engine/src/test/round6/RoundSixIntegrityTest.java#L99).
 
 A guarded write checks the current Redis token in the same script as the mutation. The Engine uses this path for entity and index writes and can repair stale reservations during a later conflicting mutation.
 
@@ -63,6 +63,12 @@ A guarded write checks the current Redis token in the same script as the mutatio
 
 Construct `RedisDriver` with `RedisSettings`, call `open()`, then initialize the discovered provider with the open driver. `close()` releases the command connection and shuts down the Lettuce client. Tests verified client reconnect, persisted Redis restart recovery, and subscription cleanup. Round five repeatedly disconnected the identified test Redis client and verified subsequent indexed mutations. All ten driver lifecycle cycles returned Redis connections to the observer baseline. [Interruption tests](../TEST.md#round-five-integration-tests) · [Lifecycle results](../TEST.md#repeated-resource-lifecycle). Redis-backed durability follows the deployment's persistence settings.
 
+## Numerical mutation traffic
+
+The Engine accumulates buffered numerical submissions in JVM memory. During a flush, a distributed Holder uses the Redis lease, cache, index, and publication paths of a normal write. A submission is therefore a different unit from a Redis command or a persisted delta. [Round Seven command counts and recovery evidence](../TEST.md#round-seven-fix-verification).
+
+The Round Seven repeat interrupted the disposable Redis backend with a pending numerical delta. The Engine retained the failed drain, recovered the same endpoint, and replayed the delta after verification that PostgreSQL had yet to commit it. [Outage evidence](../Database-Engine/src/test/round7/recheck/csv/outages.csv).
+
 ## Usage
 
 Use the [REDIS distributed profile](../INSTALLATION.md#redis-distributed) to open the driver and register `AccountHolder`. While the driver is open, query the Holder as usual. Here `database` is the Engine for that profile and `reference` is an account's native UUID property value.
@@ -73,6 +79,10 @@ final Set<Account> matching = accounts.findAllByProperty(AccountProperties.REFER
 ```
 
 The Holder uses the Redis group index because `REFERENCE` is tagged `INDEX_GROUP`. Generic stores obtained directly from the provider expose lower-level hash and set operations. The Holder adds entity copying and coordinates locks, indexes, and invalidation.
+
+The unified campaign exercises real Redis restarts, connection interruption, expiration and fencing, canceled renewal task removal, and post-commit cache recovery. The shutdown recheck queries `PUBSUB NUMSUB` directly and confirms zero subscriptions after Engine-rejected Holder construction. [Unified verification](../TEST.md#unified-rounds-17-verification) · [Shutdown recheck](../TEST.md#u-01-shutdown-admission-recheck).
+
+The reconstructed Round Two suite passed 14 named Redis integration paths covering coherence, lease renewal and expiry, tenant separation, restarts, and reservation recovery. The new converted-group test also checks stored Redis membership directly after null transitions, updates, and deletion. [Reconstructed cases](../TEST.md#reconstructed-results).
 
 ## Installation and build
 

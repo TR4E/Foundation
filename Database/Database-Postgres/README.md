@@ -78,6 +78,14 @@ The schema chooses the converter's stored type when a property has a `ValueConve
 
 Create a `PostgresDriver` with `PostgresSettings`, call `open()`, then initialize the discovered provider. The driver closes its HikariCP pool at shutdown. The tests verify connection replacement, pool exhaustion and recovery, and successful reads and writes after a PostgreSQL restart. Round five observed a delete waiting for an update's advisory lock and verified indexed mutations after three targeted PostgreSQL session interruptions paired with Redis reconnects. A separate steady workload checked PostgreSQL directly and found 2,000 entities and all 1,401 acknowledged increments. [Round-five test cases](../TEST.md#round-five-integration-tests) · [Steady-state evidence](../TEST.md#steady-state-memory-retention).
 
+The reconstructed suites hold all four pool connections deliberately and verify that a Holder update fails before its mutation consumer runs. The original PostgreSQL row and Redis index owner survive the rejection. The next update commits after the pool recovers. The reconstructed benchmark also reports the first-run saturation and the clean diagnostic repeat separately. [Pool and benchmark evidence](../TEST.md#performance-and-resource-observations).
+
+## Numerical delta persistence
+
+The Engine coalesces buffered deltas per entity and submits changed persistent properties through the existing revision-checked update. Each successful changed entity write advances its revision. A later cache reconciliation or publication failure can leave the PostgreSQL commit intact. Determine the PostgreSQL outcome independently before restoring a failed buffer. [Round Seven recovery and benchmark evidence](../TEST.md#round-seven-fix-verification).
+
+The repeat reconciled 100,000 deferred submissions with 24 PostgreSQL row updates. It also independently checked PostgreSQL state before retrying the delta retained during a disposable backend outage. [Persistence evidence](../Database-Engine/src/test/round7/recheck/csv/persistence.csv) · [Outage evidence](../Database-Engine/src/test/round7/recheck/csv/outages.csv).
+
 ## Usage
 
 After [configuring a PostgreSQL-backed Holder](../INSTALLATION.md#local-and-postgres-standalone), use the registered `database` and the UUID of an existing account as `accountId`. This example reads from POSTGRES explicitly and updates through the Holder.
@@ -102,6 +110,8 @@ Round-four ID reads used one four-connection pool. The direct bulk phases used t
 | Batch delete | 195 / 20.1 | 990 / 28.0 | 974 / 391.5 | 988 / 1,004.0 |
 
 [Benchmark methodology and connection pool measurements](../TEST.md#benchmark-results).
+
+The unified campaign checks PostgreSQL rows independently of Holder reads during revision protection, recovery, churn, and numerical persistence. The shutdown recheck also queries PostgreSQL directly to confirm that Engine-rejected Holder construction creates zero tables. [Unified verification](../TEST.md#unified-rounds-17-verification) · [Shutdown recheck](../TEST.md#u-01-shutdown-admission-recheck).
 
 ## Installation and build
 

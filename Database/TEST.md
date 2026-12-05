@@ -1,19 +1,19 @@
 <h1 align="center">Database Testing</h1>
 
-<p align="center">Five verification rounds covering regression tests, real backend interruptions, benchmarks, and resource lifecycle checks.</p>
+<p align="center">Regression tests, real backend interruptions, benchmarks, and resource lifecycle checks through Round Seven.</p>
 
 <p align="center">
   <a href="https://openjdk.org/projects/jdk/25/"><img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?logo=openjdk&logoColor=white"></a>
   <a href="https://maven.apache.org/"><img alt="Maven" src="https://img.shields.io/badge/Maven-Multi--module-C71A36?logo=apachemaven&logoColor=white"></a>
   <a href="https://www.postgresql.org/"><img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white"></a>
   <a href="https://redis.io/"><img alt="Redis 7" src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white"></a>
-  <a href="#overall-results"><img alt="90 of 90 tests passed" src="https://img.shields.io/badge/Tests-90%2F90-44cc11"></a>
-  <a href="#technical-quality-scores"><img alt="Verified technical score 100 out of 100" src="https://img.shields.io/badge/Verified%20score-100%2F100-44cc11"></a>
+  <a href="#unified-rounds-17-recheck"><img alt="139 of 139 unified tests passed" src="https://img.shields.io/badge/Tests-139%2F139-2ea44f"></a>
+  <a href="#unified-rounds-17-recheck"><img alt="Unified verified score 690.90 out of 700" src="https://img.shields.io/badge/Unified%20score-690.90%2F700-2ea44f"></a>
 </p>
 
-<p align="center"><strong>90/90 tests passed · Two consecutive 100/100 assessments · 4,764,721 measured calls without errors</strong></p>
+<p align="center"><strong>Unified Rounds 1–7 recheck · 139/139 tests passed · 100 million buffered submissions reconciled · Local release gate passed</strong></p>
 
-Round five reran all 86 original cases, added four cross-module integration tests, and extended verification to controlled historical benchmarks, JFR profiling, and repeated resource cleanup. The combined suite passed without production changes during the campaign. [Full verification report](Database-Engine/src/test/round5/verification-report.md).
+Round five reran all 86 original cases, added four cross-module integration tests, and extended verification to controlled historical benchmarks, JFR profiling, and repeated resource cleanup. The combined suite passed without production changes during the campaign. [Full verification report](Database-Engine/src/test/round5/etc/verification-report.md).
 
 [Database guide](README.md) · [Installation](INSTALLATION.md) · [Verification evidence](#verification-evidence) · [Reproduce the results](#reproducing-tests)
 
@@ -32,6 +32,12 @@ Round five reran all 86 original cases, added four cross-module integration test
 - [Historical benchmark results](#benchmark-results)
 - [Round-five controlled warm-read comparison](#round-five-controlled-warm-read-comparison)
 - [Round-five retention and resource lifecycle](#round-five-retention-and-resource-lifecycle)
+- [Round-seven numerical mutations](#round-seven-numerical-mutations)
+- [Round Seven fix verification](#round-seven-fix-verification)
+- [Unified Rounds 1–7 verification](#unified-rounds-17-verification)
+- [Unified Rounds 1–7 recheck](#unified-rounds-17-recheck)
+- [Reconstructed Round One and Round Two verification](#reconstructed-round-one-and-round-two-verification)
+- [Shared runner verification](#shared-runner-verification)
 - [Reproducing tests](#reproducing-tests)
 - [Verification evidence](#verification-evidence)
 - [Production readiness](#production-readiness)
@@ -57,7 +63,7 @@ Round five reran all 86 original cases, added four cross-module integration test
 | Wall time through final regression | 27 minutes 20 seconds |
 | Release gate within tested scope | **Passed** |
 
-The baseline run passed 42 Maven Surefire cases and 44 cross-module Engine integration cases, including 15 parameterized invocations. The final run passed the same 42 Surefire cases and 48 integration cases. Benchmark calls, sampled measurements, churn cycles, and lifecycle iterations are reported separately. [Baseline integration](Database-Engine/src/test/round5/baseline-integration.txt) · [Final integration](Database-Engine/src/test/round5/final-integration.txt) · [Final Surefire results](Database-Engine/src/test/round5/final-surefire.csv) · [Campaign audit](Database-Engine/src/test/round5/audit.txt).
+The baseline run passed 42 Maven Surefire cases and 44 cross-module Engine integration cases, including 15 parameterized invocations. The final run passed the same 42 Surefire cases and 48 integration cases. Benchmark calls, sampled measurements, churn cycles, and lifecycle iterations are reported separately. [Baseline integration](Database-Engine/src/test/round5/etc/baseline-integration.txt) · [Final integration](Database-Engine/src/test/round5/etc/final-integration.txt) · [Final Surefire results](Database-Engine/src/test/round5/csv/final-surefire.csv) · [Campaign audit](Database-Engine/src/test/round5/etc/audit.txt).
 
 ## Module scores
 
@@ -71,7 +77,7 @@ The baseline run passed 42 Maven Surefire cases and 44 cross-module Engine integ
 | [Database-Engine](Database-Engine/README.md) | 52 | 4 | 56/56 | 10/10 |
 | **Total** | **86** | **4** | **90/90** | **10/10** |
 
-The Engine total includes eight Surefire cases and all 48 final cross-module integration cases. [Per-module results](Database-Engine/src/test/round5/test-results.csv).
+The Engine total includes eight Surefire cases and all 48 final cross-module integration cases. [Per-module results](Database-Engine/src/test/round5/csv/test-results.csv).
 
 ## Technical quality scores
 
@@ -171,7 +177,7 @@ These cases exercise Holder-level guarantees. The recovery tests verify behavior
 
 These measurements come from a constrained local development environment. The harness uses fixed-work bursts with one outstanding operation per worker. Phase time excludes seeding, warm-up, thread startup, post-phase assertions, and teardown. Cold distributed reads start with empty LOCAL and Redis entity caches after PostgreSQL seeding. They use the database and filesystem caches left by seeding.
 
-Read and update workloads start with 2,000 entities per worker count. Direct bulk calls process eight entities per call. Throughput counts successful calls, latency includes all attempts, and percentiles use nearest rank. Heap and pool statistics are sampled approximately every 5 ms. See the [full benchmark environment](Database-Engine/src/test/benchmark-environment.txt).
+Read and update workloads start with 2,000 entities per worker count. Direct bulk calls process eight entities per call. Throughput counts successful calls, latency includes all attempts, and percentiles use nearest rank. Heap and pool statistics are sampled approximately every 5 ms. See the [full benchmark environment](Database-Engine/src/test/round4/etc/benchmark-environment.txt).
 
 ### Round-five comparison and retention
 
@@ -184,7 +190,7 @@ Read and update workloads start with 2,000 entities per worker count. Direct bul
 | Pool and transport | Four PostgreSQL connections per Engine, eight over two Engines, host loopback |
 | Campaign resource guardrails | Minimum sampled free host memory 39.77 GiB. No resource safeguard terminated a workload. |
 
-The comparison and retention runs used disposable containers on the same development PC. Peak JVM figures come from sampling over the workload windows. [Recorded environment and workload budgets](Database-Engine/src/test/round5/environment.txt) · [Host and container samples](Database-Engine/src/test/round5/resource-usage.csv).
+The comparison and retention runs used disposable containers on the same development PC. Peak JVM figures come from sampling over the workload windows. [Recorded environment and workload budgets](Database-Engine/src/test/round5/etc/environment.txt) · [Host and container samples](Database-Engine/src/test/round5/csv/resource-usage.csv).
 
 ## Benchmark results
 
@@ -328,12 +334,12 @@ Round four's 1,000-worker warm phase measured about 57 ms for 4,000 calls. Round
 
 | Artifact | Contents |
 | --- | --- |
-| [Round-four reads and indexed updates](Database-Engine/src/test/benchmark-results.csv) | Round-four LOCAL, PostgreSQL, and distributed read and update metrics |
-| [Round-four mutations and bulk calls](Database-Engine/src/test/benchmark-mutations.csv) | Round-four create, delete, and bulk metrics |
-| [Round three to round four comparison](Database-Engine/src/test/benchmark-comparison-round4.csv) | Per-phase absolute and percentage changes for latency, rate, memory, pool counters, and errors |
-| [Round-three reads](Database-Engine/src/test/benchmark-results-round3.csv) and [mutations](Database-Engine/src/test/benchmark-mutations-round3.csv) | Archived round-three data |
-| [Round-two reads](Database-Engine/src/test/benchmark-results-round2.csv) and [mutations](Database-Engine/src/test/benchmark-mutations-round2.csv) | Archived round-two data |
-| [Round two to round three comparison](Database-Engine/src/test/benchmark-comparison-round3.csv) | Saved earlier comparison |
+| [Round-four reads and indexed updates](Database-Engine/src/test/round4/csv/benchmark-results.csv) | Round-four LOCAL, PostgreSQL, and distributed read and update metrics |
+| [Round-four mutations and bulk calls](Database-Engine/src/test/round4/csv/benchmark-mutations.csv) | Round-four create, delete, and bulk metrics |
+| [Round three to round four comparison](Database-Engine/src/test/round4/csv/benchmark-comparison-round4.csv) | Per-phase absolute and percentage changes for latency, rate, memory, pool counters, and errors |
+| [Round-three reads](Database-Engine/src/test/round3/csv/benchmark-results-round3.csv) and [mutations](Database-Engine/src/test/round3/csv/benchmark-mutations-round3.csv) | Archived round-three data |
+| [Round-two reads](Database-Engine/src/test/round2/csv/benchmark-results-round2.csv) and [mutations](Database-Engine/src/test/round2/csv/benchmark-mutations-round2.csv) | Archived round-two data |
+| [Round two to round three comparison](Database-Engine/src/test/round3/csv/benchmark-comparison-round3.csv) | Saved earlier comparison |
 
 ## Round-five controlled warm-read comparison
 
@@ -347,7 +353,7 @@ The historical drop from 136,632 to 70,016 ops/sec at 1,000 workers came from tw
 
 The harness isolated R3 and R4 with archive snapshots and a classpath overlay for R3's two changed registries. Both revisions used the same JVM options, backend containers, two Engine instances, and 2,000-entity fixture with a converter-backed `code` property. It seeded PostgreSQL, primed the two distributed Holders, and routed reads by UUID parity. Each recorded run used a fresh JVM and namespace. The order alternated R3 then R4 for each pair, with five measured runs per revision at each of 1 and 1,000 virtual workers.
 
-Each JVM discarded a warm-up of up to two seconds or 100,000 calls. The recorded window ran for five seconds or 750,000 calls, then drained in-flight work. No measured run reached the call cap. Across 20 measured runs, the workload completed **4,764,721 calls in 100.10 seconds with zero errors**, plus **887,850 separately recorded warm-up calls**. Seeding and priming were outside both totals. Every measured warm read issued one Redis `HGET`. Sampled PostgreSQL active and waiting connections were zero across the measured windows. The eight configured pool slots describe capacity. [Benchmark harness](Database-Engine/src/test/round5/RoundFiveWarmReads.java) · [Method and analysis](Database-Engine/src/test/round5/benchmark-analysis.md) · [Raw CSV](Database-Engine/src/test/round5/benchmark-warm-reads-raw.csv).
+Each JVM discarded a warm-up of up to two seconds or 100,000 calls. The recorded window ran for five seconds or 750,000 calls, then drained in-flight work. No measured run reached the call cap. Across 20 measured runs, the workload completed **4,764,721 calls in 100.10 seconds with zero errors**, plus **887,850 separately recorded warm-up calls**. Seeding and priming were outside both totals. Every measured warm read issued one Redis `HGET`. Sampled PostgreSQL active and waiting connections were zero across the measured windows. The eight configured pool slots describe capacity. [Benchmark harness](Database-Engine/src/test/round5/RoundFiveWarmReads.java) · [Method and analysis](Database-Engine/src/test/round5/etc/benchmark-analysis.md) · [Raw CSV](Database-Engine/src/test/round5/csv/benchmark-warm-reads-raw.csv).
 
 ### All 20 measured runs
 
@@ -390,7 +396,7 @@ CPU time is JVM process CPU time per completed call. Allocation is the change in
 
 The throughput ranges overlapped at both worker counts. At one worker, the R3 range was 1,708.92–2,300.14 ops/sec and the R4 range was 1,798.93–2,328.65 ops/sec. The lower R4 median and higher median P99 suggest a possible smaller cost for individual reads. The mean throughput was 2.96% lower and the pairs varied in both directions. At 1,000 workers, R3 ranged from 78,991.54 to 105,921.24 ops/sec, and R4 ranged from 82,693.78 to 113,408.78 ops/sec.
 
-The original R3 burst was above the entire newer R3 range at 1,000 workers. The original R4 burst was below the newer R4 range. Short-window variability is a plausible contributor to the historical difference. The historical **48.8% slowdown did not reproduce**, and the available runs established no throughput regression. The faster R4 median at 1,000 workers describes this sampled workload. [Distribution statistics](Database-Engine/src/test/round5/benchmark-warm-reads-summary.csv) · [Paired results](Database-Engine/src/test/round5/benchmark-round3-round4-comparison.csv).
+The original R3 burst was above the entire newer R3 range at 1,000 workers. The original R4 burst was below the newer R4 range. Short-window variability is a plausible contributor to the historical difference. The historical **48.8% slowdown did not reproduce**, and the available runs established no throughput regression. The faster R4 median at 1,000 workers describes this sampled workload. [Distribution statistics](Database-Engine/src/test/round5/csv/benchmark-warm-reads-summary.csv) · [Paired results](Database-Engine/src/test/round5/csv/benchmark-round3-round4-comparison.csv).
 
 ### JFR and allocation
 
@@ -399,17 +405,17 @@ The original R3 burst was above the entire newer R3 range at 1,000 workers. The 
 | 1 | 3,572 | 4,238 | 300.59 | 297.54 | 0 → 0 ms |
 | 1,000 | 4,086 | 4,905 | 28.55 | 25.12 | 43 → 45 ms |
 
-Allocation rose approximately **19–20%**. R4 compares serialized values when the Redis payload and local copy contain independently decoded converter-backed values. At 1,000 workers, 947 R4 allocation samples included `PropertyRegistry.matchesValue`, and `CodeConverter.serialize` appeared in 1,372 R4 allocation samples versus 492 in R3. The converter comparison is a probable contributor to additional allocation. The verified equality semantics remain in place, and the data leave the causes of individual throughput differences open. [Comparison source](Database-Engine/src/main/java/me/trae/foundation/database/engine/registry/PropertyRegistry.java#L328) · [JFR event summary](Database-Engine/src/test/round5/profiling/jfr-event-summary.csv).
+Allocation rose approximately **19–20%**. R4 compares serialized values when the Redis payload and local copy contain independently decoded converter-backed values. At 1,000 workers, 947 R4 allocation samples included `PropertyRegistry.matchesValue`, and `CodeConverter.serialize` appeared in 1,372 R4 allocation samples versus 492 in R3. The converter comparison is a probable contributor to additional allocation. The verified equality semantics remain in place, and the data leave the causes of individual throughput differences open. [Comparison source](Database-Engine/src/main/java/me/trae/foundation/database/engine/registry/PropertyRegistry.java#L328) · [JFR event summary](Database-Engine/src/test/round5/csv/profiling/jfr-event-summary.csv).
 
-At 1,000 workers, the recordings had 25 versus 22 monitor-enter events above 5 ms, 4,669 versus 4,766 parks above 10 ms, and 64 versus 70 socket writes above 5 ms. Socket reads above 5 ms numbered zero versus one. These are event counts across JVM threads at the configured thresholds. JVM allocation and CPU counters include background threads and recording overhead. JFR allocation events are samples, and async Redis I/O and scheduler activity limit per-call attribution. Both revisions used the same profiling settings. Recording overhead was not separately isolated. [Recordings](Database-Engine/src/test/round5/profiling).
+At 1,000 workers, the recordings had 25 versus 22 monitor-enter events above 5 ms, 4,669 versus 4,766 parks above 10 ms, and 64 versus 70 socket writes above 5 ms. Socket reads above 5 ms numbered zero versus one. These are event counts across JVM threads at the configured thresholds. JVM allocation and CPU counters include background threads and recording overhead. JFR allocation events are samples, and async Redis I/O and scheduler activity limit per-call attribution. Both revisions used the same profiling settings. Recording overhead was not separately isolated. The published profiling evidence contains derived event counts. [JFR event and stack analysis](Database-Engine/src/test/round5/csv/profiling/jfr-event-summary.csv).
 
-Peak sampled benchmark heap was **181.65 MiB** and peak sampled non-heap was **79.89 MiB**. The earlier round-four matrix recorded **164.38 MiB** and **85.58 MiB**, respectively, across a different set of phases. [Round-five samples](Database-Engine/src/test/round5/benchmark-warm-reads-raw.csv) · [Original matrix](#benchmark-results).
+Peak sampled benchmark heap was **181.65 MiB** and peak sampled non-heap was **79.89 MiB**. The earlier round-four matrix recorded **164.38 MiB** and **85.58 MiB**, respectively, across a different set of phases. [Round-five samples](Database-Engine/src/test/round5/csv/benchmark-warm-reads-raw.csv) · [Original matrix](#benchmark-results).
 
 ## Round-five retention and resource lifecycle
 
 ### Steady-state memory retention
 
-Ten virtual workers ran for about three minutes against a fixed population of 2,000 entities. The workload completed 88,413 reads and 1,401 acknowledged updates, totaling **89,814 calls**. Independent PostgreSQL queries verified **2,000 rows and all 1,401 committed increments**. The test applied a 90,000-call ceiling and measured SQL state directly after the run. [Retention implementation](Database-Engine/src/test/round5/RoundFiveRetention.java) · [Authoritative result](Database-Engine/src/test/round5/retention-result.txt).
+Ten virtual workers ran for about three minutes against a fixed population of 2,000 entities. The workload completed 88,413 reads and 1,401 acknowledged updates, totaling **89,814 calls**. Independent PostgreSQL queries verified **2,000 rows and all 1,401 committed increments**. The test applied a 90,000-call ceiling and measured SQL state directly after the run. [Retention implementation](Database-Engine/src/test/round5/RoundFiveRetention.java) · [Authoritative result](Database-Engine/src/test/round5/etc/retention-result.txt).
 
 | Measurement | Result |
 | --- | ---: |
@@ -421,7 +427,7 @@ Ten virtual workers ran for about three minutes against a fixed population of 2,
 | Committed heap at sampled checkpoints | 256 MiB |
 | Peak sampled steady-state non-heap | 79.28 MiB |
 
-The five-second active heap samples ranged from 23.79 to 166.30 MiB, with three natural collections during the active window. Used heap includes recent allocations, while committed heap is memory available to the JVM. Full GC was requested at the initial and final checkpoints to compare retained heap outside the active workload. These checkpoints and the intermediate samples establish short-duration evidence within a bounded entity population. Multi-day heap behavior remains unverified. [All memory samples](Database-Engine/src/test/round5/memory-retention.csv).
+The five-second active heap samples ranged from 23.79 to 166.30 MiB, with three natural collections during the active window. Used heap includes recent allocations, while committed heap is memory available to the JVM. Full GC was requested at the initial and final checkpoints to compare retained heap outside the active workload. These checkpoints and the intermediate samples establish short-duration evidence within a bounded entity population. Multi-day heap behavior remains unverified. [All memory samples](Database-Engine/src/test/round5/csv/memory-retention.csv).
 
 ### Repeated entity churn
 
@@ -435,105 +441,376 @@ Each of **20 cycles** created, read, updated, and deleted 100 entities. All thre
 | 15 | 16.078 MiB |
 | 20 | 16.081 MiB |
 
-Most of the measured increase occurred early. The difference between cycles 10 and 20 was about 10.23 KiB. [Churn assertions](Database-Engine/src/test/round5/RoundFiveRetention.java#L186) · [Cycle checkpoints](Database-Engine/src/test/round5/memory-retention.csv).
+Most of the measured increase occurred early. The difference between cycles 10 and 20 was about 10.23 KiB. [Churn assertions](Database-Engine/src/test/round5/RoundFiveRetention.java#L186) · [Cycle checkpoints](Database-Engine/src/test/round5/csv/memory-retention.csv).
 
 ### Repeated resource lifecycle
 
-All **ten** Engine and driver initialization and shutdown cycles returned to **one observer Redis client and four observer PostgreSQL sessions**. The lifecycle test sampled total Redis connections, including the connections made while Holders were open. The separate Redis lifecycle regression checks subscription cleanup. Platform threads returned to 23 after each shutdown and fell to 21 after final drain. The shared Redis executor used four daemon threads until JVM exit. The renewal queue reached zero approximately 20.1 seconds after the last shutdown. The repeated map cleanup assertions are recorded separately in the entity churn workload. [Lifecycle observations](Database-Engine/src/test/round5/lifecycle-retention.csv) · [Redis connection and subscription test](Database-Redis/src/test/java/me/trae/foundation/database/redis/RedisResourceLifecycleTest.java).
+All **ten** Engine and driver initialization and shutdown cycles returned to **one observer Redis client and four observer PostgreSQL sessions**. The lifecycle test sampled total Redis connections, including the connections made while Holders were open. The separate Redis lifecycle regression checks subscription cleanup. Platform threads returned to 23 after each shutdown and fell to 21 after final drain. The shared Redis executor used four daemon threads until JVM exit. The renewal queue reached zero approximately 20.1 seconds after the last shutdown. The repeated map cleanup assertions are recorded separately in the entity churn workload. [Lifecycle observations](Database-Engine/src/test/round5/csv/lifecycle-retention.csv) · [Redis connection and subscription test](Database-Redis/src/test/java/me/trae/foundation/database/redis/RedisResourceLifecycleTest.java).
 
 ### Redis renewal queue after round five
 
 Round five measured the earlier executor, whose canceled delayed tasks could remain in the queue until their scheduled delay elapsed. The queue drained to zero, and the observation was classified as temporary retention with no confirmed resource leak in the campaign.
 
-The later change in `0e367f4` constructs a `ScheduledThreadPoolExecutor` and enables `setRemoveOnCancelPolicy(true)`. Canceled renewals are removed from the queue immediately. The provider still uses four daemon workers, the same 60-second lease and 20-second renewal interval, and the same acquisition, cancellation, token validation, and fencing paths. Round five's 90 cases and resource measurements predate the change. Focused post-change verification of immediate queue removal remains pending. [Current executor](Database-Redis/src/main/java/me/trae/foundation/database/redis/storage/RedisStorageProvider.java#L35) · [Round-five defect assessment](Database-Engine/src/test/round5/confirmed-defects.md).
+The later change in `0e367f4` constructs a `ScheduledThreadPoolExecutor` and enables `setRemoveOnCancelPolicy(true)`. Canceled renewals are removed from the queue immediately. The provider still uses four daemon workers, the same 60-second lease and 20-second renewal interval, and the same acquisition, cancellation, token validation, and fencing paths. Round five's 90 cases and resource measurements predate the change. The unified campaign passed the later check for immediate queue removal after success and failure. [Current executor](Database-Redis/src/main/java/me/trae/foundation/database/redis/storage/RedisStorageProvider.java#L35) · [Round-five defect assessment](Database-Engine/src/test/round5/etc/confirmed-defects.md) · [Focused regression](Database-Engine/src/test/round6/RoundSixIntegrityTest.java#L99).
+
+## Round-seven numerical mutations
+
+### Correctness and release gate
+
+**The numerical mutation release gate failed.** The original **90/90** cases and the **5/5** Round Six cases passed. Round Seven ran **41** additional cases. **38 passed, 3 failed, 0 skipped, and 0 aborted**. The failures below remain active as regression assertions. Measurements used Oracle JDK 25.0.5.0.3 on Windows 10, an eight-core Intel Core i7-9700K, and disposable PostgreSQL 17.11 and Redis 7.4.12 Docker Desktop backends. The test JVM used G1, a 256 MiB initial heap, a 1 GiB maximum heap, and four visible processors. Each backend had one CPU and 512 MiB assigned locally.
+
+| Confirmed defect | Impact and reproduction |
+| --- | --- |
+| **Critical — Accepted deltas disappear during an overlapping drain** | `MutationBuffer.drain()` traverses a changing map and can encounter a reinserted key twice. At line 23 the second `drainedMap.put` overwrites the first detached generation. The latch-controlled test starts with key 0 at 1 and colliding key 16 at 2, reinserts key 0 with 3 while the iterator is on key 16, then drains twice. The actual maps were `{0=3, 16=2}` and `{}`. The sum for key 0 was 3 where 4 was accepted. The Holder workload reproduced unreported losses with 100 producers, 2,000 LOCAL entities, and one million buffered increments. Three reduced runs lost 718, 259, and 784 increments respectively. [Production source](Database-Concurrency/src/main/java/me/trae/foundation/database/concurrency/MutationBuffer.java#L17) · [Failing regression](Database-Engine/src/test/round7/NumericalConcurrencyTest.java). |
+| **High — A closed Holder accepts buffered work** | Save a LOCAL counter, queue a delta, close its Engine, and submit another increment or decrement on the retained Holder. The close flushed the first delta and terminated the scheduler. The later calls returned normally and created pending entries with no scheduler left to drain them. [Increment and decrement entry points](Database-Engine/src/main/java/me/trae/foundation/database/engine/holder/EntityHolder.java#L307) · [Engine close](Database-Engine/src/main/java/me/trae/foundation/database/engine/DatabaseEngine.java#L103) · [Failing regression](Database-Engine/src/test/round7/NumericalRecoveryTest.java). |
+| **High — An unregistered immediate descriptor can change a stored counter** | Pass a descriptor with an unregistered name whose accessors alias the registered count. Buffered submission rejected it. Immediate increment reported success, writing 13 over 10 in PostgreSQL and Redis. Both immediate methods use the same unvalidated accessor pattern. [Immediate mutation entry points](Database-Engine/src/main/java/me/trae/foundation/database/engine/holder/EntityHolder.java#L297) · [Failing regression](Database-Engine/src/test/round7/NumericalValuesTest.java). |
+| **Medium — Ordinary Holder registration still succeeds after shutdown** | Construct a Holder without registering it, close the Engine, then pass that Holder to `registerHolder`. The call succeeds although new buffered registration and new Holder construction are rejected. [Holder registration](Database-Engine/src/main/java/me/trae/foundation/database/engine/DatabaseEngine.java#L64) · [Failing regression](Database-Engine/src/test/round7/NumericalRecoveryTest.java). |
+
+Recommended changes are to detach each key at most once per drain and preserve any later generation, validate the registered descriptor before applying either immediate mutation, and serialize admission with the Engine closing transition. Recheck both registration paths and final flush once admission is closed.
+
+The numerical matrix covered **22** tier, coherence, and tenant combinations. It checked the four supported number types, zero and signed amounts, integer bounds, non-finite values, nulls, missing entities, converted unique values, group indexes, `MEMORY`, coalesced floating-point rounding, stale callers, and mixed ordinary, immediate and buffered operations. The active-drain defect occurs despite successful results in bounded cases such as single-hot-key accumulation. An independently launched JVM committed its buffered delta on graceful close. A separate process halted with pending work and its pending delta was lost, which is a limit of in-memory buffering. [Numerical value tests](Database-Engine/src/test/round7/NumericalValuesTest.java) · [Concurrency tests](Database-Engine/src/test/round7/NumericalConcurrencyTest.java).
+
+Real backend tests covered Redis client and PostgreSQL session termination, lock acquisition timeout, lease expiry, optimistic revision conflicts, a PostgreSQL check rejection before commit, and a converted unique conflict. Test-controlled failpoints before cache reconciliation and during final publication distinguished a committed PostgreSQL change from a rejected write. Verified uncommitted deltas were restored with `false`. Verified committed deltas were released with `true`, preserving later submissions without double application. Other entities and Holders continued flushing. A deliberately thrown runtime exception in a scheduled callback did not stop the next scheduled run. [Backend checks](Database-Engine/src/test/round7/NumericalBackendTest.java) · [Recovery checks](Database-Engine/src/test/round7/NumericalRecoveryTest.java).
+
+### Controlled numerical benchmarks
+
+The table shows selected fixed-operation runs with ten virtual workers and 24 entities on the LOCAL, Redis, and PostgreSQL configuration. Buffered submission and authoritative completion are timed separately. CPU and allocation estimates use process-wide JVM counters. Latency percentiles come from bounded buckets. The maximum is observed directly. These bursts do not establish sustained production capacity.
+
+| Operation | API calls/sec | P99 API latency | Allocated bytes/API call | Reconciled calls/sec through final drain | PostgreSQL updates |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ordinary update | 90.32 | 285.21 ms | 130,972 | 90.17 | 240 |
+| Immediate increment | 115.91 | 159.38 ms | 133,847 | 115.65 | 240 |
+| Immediate decrement | 138.27 | 121.63 ms | 133,461 | 137.87 | 240 |
+| Buffered increment | 2,927,109 | 3.20 µs | 71.92 | 147,913 | 24 |
+| Buffered decrement | 3,195,664 | 3.97 µs | 71.76 | 158,488 | 24 |
+| Buffered mixed | 3,109,956 | 3.58 µs | 71.85 | 147,409 | 24 |
+| Buffered increment with active drain, successful repeat | 3,210,623 | 3.33 µs | 73.80 | 85,064 | 48 |
+
+The three deferred buffered runs each accepted and reconciled 100,000 calls using 24 PostgreSQL updates, or **4,166.7 accepted calls per changed row**. The observed Redis command set registered zero commands during submission, then 912 commands across the drain. The 240-call immediate increment run recorded 9,120 commands in the same selected set. For this workload the sampled coalescing and command reduction both reflect per-entity updates. There is no native multi-entity backend batch. The original active-drain sample at ten workers accepted 100,000 calls with zero submission errors and failed final reconciliation. Its successful repeat is preserved alongside that result and the reproduction samples. Never infer persisted work from accepted throughput during an unreconciled run.
+
+The 100,000-virtual-worker test was a fixed-work LOCAL hot-key burst with one call per worker and 100,000 accepted and reconciled calls. It measured 89,986 API calls/sec and a 2.30 µs P99 at the call boundary, excluding worker startup. The random multi-entity workloads exposed the dropped-delta defect. [Benchmark harness](Database-Engine/src/test/round7/NumericalBenchmark.java).
+
+The 10-million-call skewed workload reconciled. The 100-million-call run accepted every call in 12.51 seconds with no submission exceptions, but the final total was **967 increments short** across four LOCAL entities with zero pending or retained failure entries after the drain. Across the numerical benchmark set, 117,301,440 API calls returned successfully and 13,201,440 were in fully reconciled runs. Workload-level reconciliation credits zero calls to a failed run. The detailed oracle records actual totals where available. These counts exclude the application simulations, soak, warm-ups, and fixtures. [Per-run latency and allocation](Database-Engine/src/test/round7/csv/local-benchmark-results.csv) · [Persistence and command counts](Database-Engine/src/test/round7/csv/local-persistence.csv) · [Oracle results](Database-Engine/src/test/round7/csv/local-oracle.csv) · [JFR event counts](Database-Engine/src/test/round7/csv/local-jfr-events.csv).
+
+### Simulations, recovery, and retention
+
+| Scenario | Local evidence |
+| --- | --- |
+| Minecraft-style LOCAL calls | 200, 1,000, and 10,000 simulated players each submitted one stat update per 50 ms for 20 ticks. Calling-thread P99 per tick across the full simulated population was 3.73 ms, 7.61 ms, and 17.01 ms respectively. All six normal and burst workloads reconciled. This did not include a Minecraft server, networking, or game logic. |
+| Website-style counters | The two-Engine distributed sample reconciled 400 calls across 200 logical users. The 10,000- and 100,000-user LOCAL samples reconciled 20,000 and 200,000 calls. They exercised independent and shared counters with occasional immediate writes. The one-million-user simulation was capped by the local dataset budget. |
+| Actual backend outages | Each owned container was killed and started on its original port. A flush during each outage retained a delta of 3. After confirming the prior PostgreSQL state, replay recovered both stores to 13 after Redis and 16 after PostgreSQL. Fault-to-recovery elapsed 6.04 and 5.88 seconds respectively. |
+| Steady-state memory | The distributed soak reconciled 36,000 submissions over 181.36 seconds including final reconciliation, with a fixed 128 entities and ten producers. After-GC heap was 14.66 MiB initially and 14.92 MiB finally. Final pending entries and retained failures were both zero. |
+| Engine and driver lifecycle | 100 LOCAL and ten distributed cycles flushed on close. PostgreSQL and Redis returned to four sessions and one client while the observer remained open. The renewal queue returned to zero. The scheduler-recovery test observed a committed automatic flush after 921 ms. |
+| Entity churn | Twenty distributed cycles created, buffered, flushed, and deleted eight entities each. PostgreSQL rows, matching Redis index entries, per-key locks, in-flight entries, pending mutations, failures, and renewal tasks returned to their expected empty state. |
+
+The simulations measure logical population and call latency. Network clients, application server saturation, and multi-day resource retention remain outside these measurements. [Simulation CSV](Database-Engine/src/test/round7/csv/local-simulations.csv) · [Outage CSV](Database-Engine/src/test/round7/csv/local-outages.csv) · [Soak checkpoints](Database-Engine/src/test/round7/csv/local-soak.csv) · [Lifecycle checkpoints](Database-Engine/src/test/round7/csv/local-lifecycle.csv) · [Churn checks](Database-Engine/src/test/round7/csv/local-churn.csv).
+
+### Numerical technical assessment
+
+**70/100** under ten equally weighted criteria for the new mutation system. Each criterion earns ten points when its required checks pass. The failed eligibility, concurrency accounting, and shutdown admission criteria each lose ten points. The other seven passed. The release gate evaluates data loss separately and **failed**. This Round Seven rubric has a different scope from historical framework scores. [Numerical scores](Database-Engine/src/test/round7/csv/local-scores.csv) · [Case results](Database-Engine/src/test/round7/csv/local-test-results.csv) · [Campaign phase statuses](Database-Engine/src/test/round7/csv/local-plan.csv).
+
+## Round Seven fix verification
+
+The original 70/100 assessment and failing evidence above describe the first Round Seven attempt. The repeat used the updated Database working tree, Java 25.0.5.0.3, PostgreSQL 17.11, and Redis 7.4.12 on the same Windows host. Backend quotas, JVM flags, operation counts, worker counts, and key distributions matched the first attempt. The effective production snapshot is identified by per-file hashes because the checked-out commit alone does not identify the updated working tree. [Production source fingerprints](Database-Engine/src/test/round7/recheck/csv/source-fingerprints.csv).
+
+### Regression and fix results
+
+All **136 tests passed**, with **0 failed, skipped, or aborted**. This covers the original 90 tests, five Round Six tests, and 41 Round Seven tests. The old assertions remain in place. The test harness accommodates the updated registration signature and checks both immediate mutation directions and admission while close is in progress.
+
+| Original defect | Repeat result |
+| --- | --- |
+| Lost buffered deltas | The controlled colliding-key test preserved both generations. The original multi-key workload with 100 million submissions reconciled every entity and returned zero pending or failed entries after the final drain. |
+| Unregistered immediate property | Both increment and decrement reported one failure callback, and PostgreSQL and Redis still held the original value. |
+| Buffered submissions after shutdown | Both submission methods rejected work while close was paused in its final flush and after close returned. The previously accepted delta persisted. |
+| Holder registration after shutdown | Registration was rejected during the final flush and after close. |
+
+[Case results](Database-Engine/src/test/round7/recheck/csv/test-results.csv) · [Regression totals](Database-Engine/src/test/round7/recheck/csv/automated-results.csv) · [Oracle evidence](Database-Engine/src/test/round7/recheck/csv/oracle.csv).
+
+### Benchmark comparison
+
+The original 100-million-call LOCAL workload accepted work at **7.995 million calls/sec** and missed 967 increments. The repeat accepted work at **5.316 million calls/sec** and exactly matched the expected sum of **100,022,000** across all 2,000 entities, including initial values and warm-up. This was **33.5% lower submission throughput**. P99 rose from **1.92 µs** to **2.43 µs**, and the observed maximum rose from **0.582 s** to **2.163 s**. Allocated bytes per call rose from **74.80** to **132.67**. The repeat finished its final drain in **18.82 seconds**. These are real workload measurements with both production fixes present.
+
+| Distributed workload at ten workers | Original API calls/sec | Repeat API calls/sec | Repeat P99 | Repeat reconciled calls/sec |
+| --- | ---: | ---: | ---: | ---: |
+| Ordinary update | 90.32 | 126.07 | 243.27 ms | 125.81 |
+| Immediate increment | 115.91 | 143.75 | 251.66 ms | 143.33 |
+| Immediate decrement | 138.27 | 93.19 | 603.98 ms | 93.03 |
+| Buffered increment | 2,927,109 | 1,375,590 | 5.89 µs | 149,973 |
+| Buffered decrement | 3,195,664 | 1,173,395 | 6.66 µs | 142,759 |
+| Buffered mixed | 3,109,956 | 1,171,306 | 6.66 µs | 138,780 |
+| Buffered increment during an active drain | 2,733,816 | 1,436,460 | 5.38 µs | 74,982 |
+
+The original ten-worker active-drain benchmark failed reconciliation. Its throughput describes API returns only. The repeat reconciled all **36** matched numerical benchmark phases and **117,301,440** measured submissions. Deferred buffered workloads again used 24 PostgreSQL updates per 100,000 verified calls, about **4,167 calls per changed row**. The selected Redis command counters and PostgreSQL update counters stayed at zero during deferred submission. Short immediate phases varied in both directions across the two campaigns. [Matched benchmark comparison](Database-Engine/src/test/round7/recheck/csv/benchmark-comparison.csv) · [Full latency and allocation](Database-Engine/src/test/round7/recheck/csv/benchmark-results.csv) · [Persistence and commands](Database-Engine/src/test/round7/recheck/csv/persistence.csv).
+
+### Isolated admission lock measurement
+
+The admission benchmark holds the current registry, validation, accumulator, JVM, and input constant. In a scratch directory it builds a control that removes only the read-lock acquire and release around admission. Each sample validates the final count per key. Runs alternate variant order, with five fresh JVMs per variant and configuration. The benchmark covers a hot key and disjoint keys at 1, 10, and 100 workers. It measures admission cost without backend work or an active drain. [Benchmark source](Database-Engine/src/test/round7/LifecycleAdmissionBenchmark.java) · [Control generation and driver](Database-Engine/src/test/round7/py/admission-comparison.py).
+
+| Keys | Workers | Control median calls/sec | Production median calls/sec | Change |
+| --- | ---: | ---: | ---: | ---: |
+| Hot | 1 | 20.31M | 15.99M | −21.29% |
+| Hot | 10 | 13.69M | 5.14M | −62.47% |
+| Hot | 100 | 10.98M | 4.66M | −57.53% |
+| Disjoint | 1 | 20.39M | 16.04M | −21.31% |
+| Disjoint | 10 | 51.21M | 6.53M | −87.25% |
+| Disjoint | 100 | 18.45M | 6.43M | −65.18% |
+
+The admission lock had a measurable cost in every tested configuration. The largest reduction was in ten-worker submissions to disjoint keys, where the producers shared the registry lock and otherwise worked on distinct accumulator entries. Backend flush costs are outside this isolated measurement. [All 60 measurements](Database-Engine/src/test/round7/recheck/csv/admission-lock.csv) · [Median and range comparison](Database-Engine/src/test/round7/recheck/csv/admission-lock-summary.csv).
+
+### Recovery, retention, and release gate
+
+| Check | Repeat result |
+| --- | --- |
+| Backend recovery | Redis and PostgreSQL each rejected the attempted drain during the outage. Both reused the same bound port after restart. Explicitly resolving each confirmed uncommitted delta returned PostgreSQL and Redis to the exact expected totals. |
+| Steady-state soak | 36,000 submissions over 181.56 seconds, with 128 entities and ten producers. Both stores matched the independent total of 19,280. The retained-heap checkpoints were 14.66 MiB and 14.90 MiB. The final buffer and failure map were empty. |
+| Lifecycle and churn | 100 LOCAL cycles, ten distributed cycles, and 20 distributed entity churn cycles passed. Redis returned to one observer client, PostgreSQL to four sessions, and lease renewal tasks to zero. |
+| Application simulations | Six Minecraft-style normal and burst runs reconciled. The 10,000-player LOCAL run measured 18.77 ms calling-thread P99 per 50 ms tick. The two-Engine 200-user simulation and the 10,000- and 100,000-user LOCAL website simulations reconciled. The one-million-user case remained capped. |
+
+The repeat earned **100/100** under the same ten equally weighted numerical criteria, up from **70/100**. The restored categories were immediate property eligibility, concurrent mutation accounting, and shutdown admission. The numerical production release gate **passed within the tested scope**. Throughput is reported separately from correctness. The in-memory buffer still requires a flush for persistence and explicit resolution when the commit outcome is ambiguous. [Scores](Database-Engine/src/test/round7/recheck/csv/scores.csv) · [Outages](Database-Engine/src/test/round7/recheck/csv/outages.csv) · [Soak](Database-Engine/src/test/round7/recheck/csv/soak.csv) · [Lifecycle](Database-Engine/src/test/round7/recheck/csv/lifecycle.csv) · [Churn](Database-Engine/src/test/round7/recheck/csv/churn.csv) · [Simulations](Database-Engine/src/test/round7/recheck/csv/simulations.csv).
+
+## Unified Rounds 1–7 verification
+
+The first unified campaign applied the surviving historical workloads to one fingerprinted production snapshot. The 136 existing cases and one new resource case were counted once. Focused historic replays and repeated defect probes provided evidence for individual rounds without increasing the unique case count. The later recheck appears below.
+
+| Round | Current evidence set |
+| --- | --- |
+| One | Native Redis UUIDs, UUID-constructor decoding, LOCAL binary keys, duplicate-save MEMORY preservation, and nested change detection. |
+| Two | Post-commit crash, expired lease reservation rollback, and converter-backed lookup equality. |
+| Three | Exact 83-case archive selection. Stale-owner recovery, simultaneous ownership changes, bounded retries, and converter-backed index and snapshot equality. |
+| Four | Exact 86-case archive selection, including the three added binary converter cases, and the original 48-phase matrix. |
+| Five | 90 cases, current sustained warm reads, centralized authoritative verification, steady-state retention, churn, and lifecycle. |
+| Six | Five additional model cases, historical local stress workloads, multiple JVMs, backend fault recovery, and driver cleanup. |
+| Seven | 41 numerical cases, 36 matched benchmarks, the 100-million-call reconciliation, isolated admission cost, fault recovery, and numerical retention. |
+
+For Rounds One through Six, each of the eleven published technical categories has equal weight. For Rounds One and Two, the functionality category awards half credit for the contemporary trigger replay and reserves half for the unavailable original roster. Archived R3 and R4 test sources match the current test sources after line-ending normalization. Round Seven retains its ten-category numerical rubric. The shared resource probe applies to the resource-management category or to Round Seven's shutdown-admission category. Performance comparisons and the production release gate remain separate. [Historical scenario map](Database-Engine/src/test/unified/etc/historical-scope.txt) · [Archive roster verification](Database-Engine/src/test/unified/evidence/csv/unified-roster-match.csv).
+
+### Current-revision workloads
+
+| Workload | Measured result |
+| --- | --- |
+| Original 48-phase matrix | All 580,000 operations completed without errors. The 1,000-worker LOCAL ID burst reached 27.41M reads/sec. The corresponding distributed warm burst reached 107,367 reads/sec and the cold phase reached 712 reads/sec. |
+| Sustained distributed warm reads | Ten current-revision runs completed without errors. At 1,000 workers the median was 117,771 reads/sec, with individual runs from 85,404 to 126,629. At one worker the median was 2,100 reads/sec. |
+| PostgreSQL pressure | The 1,000-worker distributed cold read saturated all eight pooled connections and recorded 992 peak waiters. This is an observed pool bottleneck under the tested configuration. |
+| Numerical contention | All 100 million submissions reconciled to the expected sum of 100,022,000 across 2,000 LOCAL entities, including seed and warm-up. Measured submission throughput was 5.126M/sec, P99 was 2.176 µs, and final drainage completed in 19.512 seconds. There were no pending or retained failures after drainage. |
+| Round Five retention | 1,400 acknowledged updates exactly matched the authoritative count across 2,000 PostgreSQL entities. All 20 churn cycles completed. The steady-state after-GC heap moved from 16,826,992 to 17,220,464 bytes. The churn checkpoints moved from 16,618,528 to 16,837,664 bytes. |
+| Round Six recovery | PostgreSQL and Redis abrupt-stop recovery passed. The Redis loopback proxy added 15 ms in each forwarding direction and measured 33 ms ping and 6.00 seconds for disconnect and subsequent recovery. |
+
+The run used Java 25.0.5.0.3 on Windows 10 with the i7-9700K host, PostgreSQL 17.11 and Redis 7.4.12. The disposable backends used one CPU and 512 MiB each. Legacy benchmark JVMs used the host processor count. The numerical JVM exposed four processors. Older archived throughput figures remain observational context where the resource settings differ. [Original matrix replay](Database-Engine/src/test/unified/evidence/csv/unified-legacy-benchmarks.csv) · [Sustained run evidence](Database-Engine/src/test/unified/evidence/csv/unified-warm-current.csv) · [Numerical oracles](Database-Engine/src/test/unified/evidence/csv/numerical-oracle.csv) · [Round Five retention](Database-Engine/src/test/unified/evidence/csv/r5-memory-retention.csv).
+
+The archived R3 implementation reproduced the converted LOCAL index mismatch and the false revision conflict against an equivalent converted snapshot. The archived R4 implementation passed the same fixture. The historical warm calibration runs on the archived implementations are separate from current-revision scores and test counts. [R3 reproduction](Database-Engine/src/test/unified/evidence/etc/calibration-R3-conversion-trigger.txt) · [R4 verification](Database-Engine/src/test/unified/evidence/etc/calibration-R4-conversion-trigger.txt).
+
+The archived revisions completed 20 alternating five-second measurements and 6,067,502 calls with zero errors. Median R3 and R4 warm reads were 1,958 and 2,022 reads/sec at one worker and 117,289 and 119,644 reads/sec at 1,000 workers. The throughput ranges overlapped in both configurations. The original 48.8% slowdown did not reproduce. These measurements do not isolate the cause of the earlier variation. [Execution order and revisions](Database-Engine/src/test/unified/evidence/csv/calibration-order.csv) · [Raw measurements](Database-Engine/src/test/unified/evidence/csv/historical-warm-calibration.csv) · [Rate summary](Database-Engine/src/test/unified/evidence/csv/warm-rate-summary.csv).
+
+### Scores and release verdict
+
+| Round | Historical score | Current verified score | Passed | Failed | Confirmed defects | Verdict |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| One | Unrecorded | 86.36/100 | 5 focused | 1 | 1 | Blocked |
+| Two | 82/100 | 86.36/100 | 4 focused | 1 | 1 | Blocked |
+| Three | 92/100 | 90.91/100 | 83 | 1 | 1 | Blocked |
+| Four | 100/100 | 90.91/100 | 86 | 1 | 1 | Blocked |
+| Five | 100/100 | 90.91/100 | 90 | 1 | 1 | Blocked |
+| Six | No final score in the local smoke report | 90.91/100 | 95 | 1 | 1 | Blocked |
+| Seven | 70/100, then 100/100 | 90.00/100 | 136 | 1 | 1 | Blocked |
+| **Combined** | | **626.36/700** | **136 unique** | **1 unique** | **1 unique** | **Blocked** |
+
+The first unified run passed all 136 existing tests. The new resource test failed twice and counted as one unique case. There were zero skipped or aborted unique cases. U-01 removed the resource-management category from Rounds One through Six and the shutdown-admission criterion from Round Seven. Rounds One and Two also lost half the functional category for unavailable original rosters. [Counts by suite](Database-Engine/src/test/unified/evidence/csv/unified-test-counts.csv) · [Scores](Database-Engine/src/test/unified/evidence/csv/unified-round-scores.csv) · [Every scoring gate](Database-Engine/src/test/unified/evidence/csv/unified-score-gates.csv).
+
+### U-01 — Backend resources allocated by rejected Holder construction
+
+**Medium.** Three direct DISTRIBUTED Holder construction attempts on a closed Engine all threw `IllegalStateException`. The same attempts still created one PostgreSQL table and opened three Redis subscriptions. The dedicated namespace began with zero matching tables and subscriptions. A repeat on a new namespace produced the same result.
+
+In that snapshot, the `EntityHolder` constructor called the storage providers and opened the Redis channel before its final `registerBufferedMutation` call performed the closed-state check. PostgreSQL initialized the schema synchronously, and Redis subscribed before the check. Correct admission required checking before these allocations under the same monitor used for shutdown and holding it until registration finished. [Original test](Database-Engine/src/test/unified/UnifiedShutdownResourceTest.java) · [First reproduction](Database-Engine/src/test/unified/evidence/etc/historical-shutdown-resources.txt) · [Second reproduction](Database-Engine/src/test/unified/evidence/etc/historical-shutdown-resources-repeat.txt) · [U-01 recheck](#u-01-shutdown-admission-recheck).
+
+### Numerical, recovery, and retention results
+
+All 36 matched phases returned and reconciled 117,301,440 numerical submissions. At ten workers, deferred buffered increment accepted **1.23M submissions/sec** and reconciled **140,008/sec** through PostgreSQL and Redis. It used 24 PostgreSQL updates and 912 selected Redis commands for 100,000 calls. The selected backend counters stayed at zero during submission. The scheduler test observed a committed automatic flush after 916 ms.
+
+The 60 isolated samples confirmed admission-lock contention on the same production source. Against the no-read-lock control, median throughput fell **20.79%** with one worker on a hot key, **60.01%** with ten workers on a hot key, and **86.84%** with ten workers on disjoint keys. These figures apply to the isolated admission path. The full 100-million-call workload varied from 5.32M/sec in the previous repeat to 5.13M/sec here on the same source. [Full numerical results](Database-Engine/src/test/unified/evidence/csv/numerical-benchmark-results.csv) · [Backend counters and reconciliation](Database-Engine/src/test/unified/evidence/csv/numerical-persistence.csv) · [Admission controls](Database-Engine/src/test/unified/evidence/csv/numerical-admission-lock-summary.csv).
+
+Both numerical outage cases retained their uncommitted deltas, verified the prior PostgreSQL value and replayed after recovery. The three-minute numerical soak reconciled 36,000 submissions and ended with zero pending and retained failures. After-GC heap moved from 15,431,096 to 15,693,008 bytes. The numerical lifecycle suite passed 110 cycles and 20 distributed churn cycles. Round Five's legacy lifecycle fixture closes drivers and checks backend connections. The numerical lifecycle suite also verifies Engine shutdown. [Numerical outages](Database-Engine/src/test/unified/evidence/csv/numerical-outages.csv) · [Soak checkpoints](Database-Engine/src/test/unified/evidence/csv/numerical-soak.csv) · [Lifecycle](Database-Engine/src/test/unified/evidence/csv/numerical-lifecycle.csv) · [Entity churn](Database-Engine/src/test/unified/evidence/csv/numerical-churn.csv).
+
+The application simulations covered 200, 1,000 and 10,000 Minecraft-style logical players; the two-Engine 200-user website scenario; and LOCAL 10,000- and 100,000-user website scenarios. The one-million-user workload remained capped. These are synthetic workloads. Multi-machine behavior and multi-day stability remain unverified. [Simulation measurements](Database-Engine/src/test/unified/evidence/csv/numerical-simulations.csv).
+
+## Unified Rounds 1–7 recheck
+
+All **137 existing cases and two new cases passed** on one production snapshot, with zero failures, skips, or aborts. The tested release gate passed. The combined assessment rose **64.54 points**, from **626.36/700** to **690.90/700**. No remaining production defect was confirmed within the executed scope. The source fingerprint inventory identifies the working-tree snapshot, including the U-01 fix. [Verification report](Database-Engine/src/test/unified/recheck/etc/verification.txt) · [Current production fingerprints](Database-Engine/src/test/unified/recheck/csv/source-fingerprints.csv) · [Counts by suite](Database-Engine/src/test/unified/recheck/csv/unified-test-counts.csv).
+
+| Round | First unified score | Recheck score | Recheck status |
+| --- | ---: | ---: | --- |
+| One | 86.36/100 | 95.45/100 | Documented checks passed. Original roster unavailable. |
+| Two | 86.36/100 | 95.45/100 | Documented checks passed. Original roster unavailable. |
+| Three | 90.91/100 | 100/100 | Exact historic case selection and shared shutdown checks passed. |
+| Four | 90.91/100 | 100/100 | Exact historic case selection and shared shutdown checks passed. |
+| Five | 90.91/100 | 100/100 | Regression, sustained warm reads, retention, and lifecycle passed. |
+| Six | 90.91/100 | 100/100 | Recorded local benchmark and recovery scope passed. |
+| Seven | 90.00/100 | 100/100 | All ten numerical criteria passed. |
+| **Combined** | **626.36/700** | **690.90/700** | **Local release gate passed** |
+
+The calculation retains the previous eleven equally weighted categories for Rounds One through Six and the ten-category numerical rubric for Round Seven. The earlier resource and shutdown deductions were restored by the three shared shutdown cases. Round One and Two still reserve half of their functional category for the unavailable original rosters. Searches covered local Git history, reflogs, unreachable commits, and the retained archives. The reconstruction maps documented requirements to assertions executed in this run and uses no invented case IDs. The two recovered historical selections contain 83 and 86 original cases respectively. [Scoring gates](Database-Engine/src/test/unified/recheck/csv/unified-score-gates.csv) · [Roster search](Database-Engine/src/test/unified/recheck/etc/historical-roster-search.txt) · [Reconstructed requirements](Database-Engine/src/test/unified/recheck/csv/reconstructed-requirements.csv) · [Source-level roster matches](Database-Engine/src/test/unified/recheck/csv/unified-roster-match.csv).
+
+### U-01 shutdown admission recheck
+
+After the production fix, the original U-01 regression passed twice against PostgreSQL and Redis. Each run made three rejected construction attempts and found zero new PostgreSQL tables and zero Redis subscriptions. Two additional tests forced both orderings. Each case ran twice.
+
+| Ordering | Deterministic checkpoint | Observed outcome |
+| --- | --- | --- |
+| Construction first | Pause inside Redis subscription setup and verify that close waits on the exact Engine monitor. | Construction finishes registration. The test observes one table and one subscription from the accepted Holder. Shutdown then completes. |
+| Shutdown first | Pause the Engine's close callback and verify that the constructor waits on the same monitor. | Shutdown closes admission. Waiting construction throws. Independent SQL and Redis checks find zero tables and zero subscriptions before and after rejection. |
+
+Only the timing hook is supplied by the test. The assertions use a real PostgreSQL table lookup and the Redis subscription count. [Constructor admission](Database-Engine/src/main/java/me/trae/foundation/database/engine/holder/EntityHolder.java#L84) · [Engine shutdown](Database-Engine/src/main/java/me/trae/foundation/database/engine/DatabaseEngine.java#L111) · [Ordering tests](Database-Engine/src/test/unified/UnifiedHolderShutdownOrderingTest.java).
+
+### Current workload measurements
+
+The 48 fixed-work phases completed 580,000 calls with zero errors. The 1,000-worker LOCAL burst measured **29.32M reads/sec**. The distributed warm burst measured **97,727 reads/sec**, down from 107,367 in the first unified campaign. Over five sustained windows at the same worker count, median throughput was **128,373 reads/sec**, up from 117,771. Median P99 was **19.16 ms**, down from 21.46 ms. These two timing windows measure different conditions. The cold phase reached 765 reads/sec and again sampled eight active PostgreSQL connections and 992 waiting requests. [Fixed-work matrix and prior comparisons](Database-Engine/src/test/unified/recheck/csv/legacy-comparison.csv) · [Sustained samples](Database-Engine/src/test/unified/recheck/csv/unified-warm-current.csv).
+
+All 36 numerical phases reconciled **117,301,440 submissions**. The 100-million-call phase matched all 2,000 entities and measured **5.318M submissions/sec**, compared with 5.126M in the first unified campaign. Its P99 submission latency was **2.304 µs** and sampled allocation was **130.81 bytes/call**. At ten workers, distributed buffered increment accepted **1.390M calls/sec** and reconciled **155,261 calls/sec** through final drainage. It used 24 PostgreSQL updates and 912 selected Redis commands for 100,000 submissions. Those counters stayed at zero during submission. The isolated admission-control comparison still measured contention at ten workers, with a 61.29% median throughput reduction for one hot key and 87.15% for disjoint keys. The control omits the read lock only in the isolated benchmark. [Numerical rates and latency](Database-Engine/src/test/unified/recheck/csv/numerical-benchmark-results.csv) · [Authoritative reconciliation](Database-Engine/src/test/unified/recheck/csv/numerical-oracle.csv) · [Backend counters](Database-Engine/src/test/unified/recheck/csv/numerical-persistence.csv) · [Admission comparison](Database-Engine/src/test/unified/recheck/csv/numerical-admission-lock-summary.csv).
+
+The current-snapshot benchmarks recorded **121,191,687 calls** with zero errors before the separate admission controls. The archived comparison recorded another **6,393,042 successful calls** in 20 alternating measurement windows. At 1,000 workers, archived R3 and R4 median rates were 130,344 and 128,379 reads/sec. At one worker they were 2,123 and 2,124 reads/sec. The throughput ranges overlapped at both worker counts. Both original converter failures reproduced on archived R3, and all eight cases in the same fixture passed on archived R4. [Historical calibration](Database-Engine/src/test/unified/recheck/csv/historical-warm-calibration.csv) · [R3 fixture](Database-Engine/src/test/unified/recheck/etc/calibration-R3-conversion-trigger.txt) · [R4 fixture](Database-Engine/src/test/unified/recheck/etc/calibration-R4-conversion-trigger.txt) · [JFR event counts](Database-Engine/src/test/unified/recheck/csv/jfr-events.csv).
+
+### Recovery, retention, and cleanup
+
+The Round Five steady-state workload independently reconciled all 1,401 acknowledged PostgreSQL updates across 2,000 entities. Retained heap moved from 16,752,776 to 17,113,056 bytes at its after-GC checkpoints. All 20 churn cycles restored entity, index, lock, and in-flight counts. Ten driver lifecycle cycles returned to four observer PostgreSQL sessions and one observer Redis client, and the renewal queue ended empty. [Round Five measurements](Database-Engine/src/test/unified/recheck/csv/r5-memory-retention.csv) · [Driver cycles](Database-Engine/src/test/unified/recheck/csv/r5-lifecycle-retention.csv).
+
+The 181-second numerical soak reconciled 36,000 calls with zero pending entries and retained failures. Its after-GC checkpoints moved from 15,248,240 to 15,513,416 bytes. All 110 lifecycle checks and 20 distributed churn cycles completed. Abrupt PostgreSQL and Redis restarts and the Redis proxy delay and disconnect recovered. During the numerical outages, PostgreSQL confirmed that both rejected deltas remained uncommitted. Each delta was restored once after recovery, and both stores agreed after replay. [Numerical soak](Database-Engine/src/test/unified/recheck/csv/numerical-soak.csv) · [Lifecycle and churn](Database-Engine/src/test/unified/recheck/csv/numerical-lifecycle.csv) · [Abrupt restart](Database-Engine/src/test/unified/recheck/etc/round6-faults.txt) · [Numerical outages](Database-Engine/src/test/unified/recheck/csv/numerical-outages.csv).
+
+## Reconstructed Round One and Round Two verification
+
+This campaign evaluates replacement suites against the surviving Round One and Two requirements. The historical results remain **41/61** and **71/75**, with Round Two scored at **82/100**. The prior unified recheck remains **690.90/700**. Both original rosters and the historical identities of the 14 blocked Redis scenarios remain unavailable. The replacement scores below belong to a separate assessment. [Historical progression](#testing-progression) · [Prior roster search](Database-Engine/src/test/unified/recheck/etc/historical-roster-search.txt).
+
+### Replacement criteria
+
+Each reconstructed round has 12 equally weighted criteria. Eleven cover functional correctness, data integrity, thread safety, distributed concurrency, cache consistency, index correctness, tenant isolation, serialization and converters, fault tolerance, crash recovery, and resource management. The additional criterion covers performance and stress. Each earns credit only when every required assertion and workload meets its stated condition. The two rounds use separate requirements and scores. One execution can supply evidence to both when they require the same guarantee.
+
+Round One requires the five documented defect triggers, CRUD and bulk behavior, all valid tier and coherence combinations under both tenant scopes, locking and index contention, interrupted writes, failure recovery, and resource cleanup. Round Two repeats those defect triggers and checks post-commit reservation recovery, expired-lease rollback, and converted lookup equality. Its 14 explicitly named replacement Redis paths cover coherence, tenant isolation, contention, expiry and renewal, restart, and interrupted writes. These are current test cases selected for the documented behavior. The matching count does not identify the original blocked cases. [Executable criteria](Database-Engine/src/test/unified/csv/round-one-two-criteria.csv) · [Replacement Redis cases](Database-Engine/src/test/unified/round-one-two/csv/redis-replacement-paths.csv).
+
+The stress criterion requires the same 48 workload and worker-count pairs as the archived Round Two matrix, 580,000 attempted calls, zero operation errors, and agreement between acknowledged and committed indexed updates. It also requires four sustained warm windows with successful calls matched to Redis commands, the mixed workload's independent database and index checks, and the bounded retention checkpoints. The rubric does not set a throughput threshold. A diagnostic repeat remains separate from the scored first matrix. [Score verification](Database-Engine/src/test/unified/py/score-round-one-two.py).
+
+### Reconstructed results
+
+| Round | Historical result | Historical technical score | Prior unified score | Reconstructed score |
+| --- | --- | ---: | ---: | ---: |
+| One | 41/61 | Unrecorded | 95.45/100 | **91.67/100** |
+| Two | 71/75 | 82/100 | 95.45/100 | **91.67/100** |
+
+Both suites met **11 of 12 criteria**. All **106 automated cases passed**, comprising 42 module cases, 48 existing Engine cases, and 16 additional invocations. There were zero failed, skipped, or aborted cases. The four new test classes add 11 shared-scope configurations to the 11 existing isolated configurations, three converter-backed group checks, one mixed contention case, and one deterministic PostgreSQL pool exhaustion case. All 14 reconstructed Redis paths, all five Round One defect triggers, and all four Round Two regression invocations passed. The tested production fingerprints match the 690.90/700 unified snapshot. No new production defect was confirmed. [Per-case results](Database-Engine/src/test/unified/round-one-two/csv/test-cases.csv) · [Criterion outcomes](Database-Engine/src/test/unified/round-one-two/csv/criterion-results.csv) · [Tested production fingerprint](Database-Engine/src/test/unified/round-one-two/csv/source-fingerprints.csv).
+
+The mixed workload used two independent Engines and 16 workers. Its 960 work units included hot-key updates, disjoint indexed updates, concurrent reads, and create/read/delete cycles. PostgreSQL and Redis each matched the expected 240 hot-key updates, 240 disjoint updates, and 25 retained entities. Transient rows and index memberships were cleared. Under deliberate pool exhaustion, the Holder invoked its failure callback once, skipped the mutation consumer, and left PostgreSQL and Redis index state unchanged. After returning the connections, the next indexed update committed and reconciled. [Mixed workload](Database-Engine/src/test/unified/round-one-two/csv/mixed-contention.csv) · [Pool pressure case](Database-Engine/src/test/unified/UnifiedLegacyPoolPressureTest.java).
+
+### Performance and resource observations
+
+| Observation | First measured run | Diagnostic repeat |
+| --- | ---: | ---: |
+| Distributed indexed updates at 1,000 workers | 887/1,000 acknowledged and committed | 1,000/1,000 acknowledged and committed |
+| Indexed update P99 | 3,009.52 ms | 2,608.51 ms |
+| PostgreSQL active connections / peak waiters during indexed updates | 8 / 992 | 8 / 992 |
+| Distributed warm burst at 1,000 workers | 150,581 reads/sec | 102,957 reads/sec |
+
+The first matrix completed 579,887 of 580,000 calls successfully. All 113 failures occurred in the 1,000-worker indexed-update phase. Its timing and waiters are consistent with pool saturation. The original benchmark captured the outer update exception, so its exact underlying cause remains unverified. A separate deterministic exhaustion test reproduced HikariCP's connection timeout and verified clean rejection and recovery. The 24-phase diagnostic repeat completed all 556,000 calls without errors. The scored matrix retains its first-run result, and both scores therefore withhold the stress criterion. The two runs do not establish a throughput regression. [First matrix](Database-Engine/src/test/unified/round-one-two/csv/fixed-matrix.csv) · [Diagnostic repeat](Database-Engine/src/test/unified/round-one-two/csv/fixed-matrix-diagnostic-replay.csv) · [Archived Round Two comparison](Database-Engine/src/test/unified/round-one-two/csv/round-two-comparison.csv).
+
+The four sustained warm-read windows completed 1,337,196 calls with zero errors. At 1,000 workers the two runs measured 122,408 to 140,382 reads/sec. The three-minute retention run independently reconciled all 1,401 PostgreSQL updates across 2,000 entities. After-GC heap moved from 16,838,392 to 17,148,816 bytes. All 20 churn cycles cleared entity and index entries, and all 10 driver lifecycle cycles restored the observer connection counts and ended with zero queued renewals. [Sustained samples](Database-Engine/src/test/unified/round-one-two/csv/warm-reads.csv) · [Retention checkpoints](Database-Engine/src/test/unified/round-one-two/csv/inputs/retention/memory-retention.csv) · [Driver lifecycle](Database-Engine/src/test/unified/round-one-two/csv/inputs/retention/lifecycle-retention.csv).
+
+## Shared runner verification
+
+The shared campaign ran on Windows with Java 25 and disposable PostgreSQL 17.11 and Redis 7.4.12 containers. All **139 unified cases** and **16 additional Round One and Two reconstruction cases** passed. The unified historical-roster assessment remained **690.90/700**. The two replacement suites each met **12/12 criteria (100/100)** in this run. The original Round One and Two case rosters remain unavailable. [Unified counts](Database-Engine/src/test/unified/refactor/csv/unified-test-counts.csv) · [Unified scores](Database-Engine/src/test/unified/refactor/csv/unified-round-scores.csv) · [Reconstruction results](Database-Engine/src/test/unified/refactor/csv/reconstruction-scores.csv).
+
+| Workload | Measured result |
+| --- | ---: |
+| Original fixed-work matrix | 48 phases, 580,000 operations |
+| Separate read-matrix diagnostic | 24 phases, 556,000 operations |
+| Controlled warm reads | 30 runs, 10,083,204 calls including 20 historical calibration runs |
+| Round Six workloads | 16 historical replay samples, 26 additional reduced-budget samples |
+| Round Seven numerical benchmarks | 36 phases, 117,301,440 fully reconciled submissions |
+| Isolated admission comparison | 60 samples, 36,000,000 verified submissions |
+| Round Seven distributed soak | 36,000 reconciled submissions |
+
+The workloads above completed with zero operation errors. The 100-million-call numerical phase is included in the Round Seven benchmark total. It reconciled across 2,000 entities at **5,244,623 submissions/sec**. The current snapshot’s 1,000-worker sustained warm-read median was **142,122 operations/sec**. These are Windows measurements at the recorded worker counts, data sizes and quotas. [Warm-read metrics](Database-Engine/src/test/unified/refactor/csv/warm-read-summary.csv) · [Numerical reconciliation](Database-Engine/src/test/unified/refactor/csv/numerical-persistence.csv) · [Admission measurements](Database-Engine/src/test/unified/refactor/csv/numerical-admission-lock.csv).
+
+The first unified run completed the workloads and returned exit 1 because of a report phase-name mismatch and an incorrect JFR entry point. The corrected report pipeline returned exit 0 against the preserved logs and recordings. The supplemental Windows run also reproduced the two expected converter failures on the archived R3 sources and passed all eight converter checks on the archived R4 sources. The final Windows launcher passed the 90-case `tests-only` profile and exited cleanly. A WSL check exercised actual systemd CPU, memory, swap and process limits, the inherited file-size limit, and timeout cleanup. Native end-to-end execution on the dedicated Ubuntu server and full-length advanced soaks remain unverified for this refactor. [Original run status](Database-Engine/src/test/unified/refactor/etc/run-status.txt) · [Report replay](Database-Engine/src/test/unified/refactor/etc/replay-status.txt) · [Supplemental Windows phases](Database-Engine/src/test/unified/refactor/csv/supplemental-phases.csv) · [Final Windows smoke](Database-Engine/src/test/unified/refactor/etc/windows-final-smoke.txt) · [WSL scope check](Database-Engine/src/test/unified/refactor/etc/wsl-scope-check.txt) · [Final audit](Database-Engine/src/test/unified/refactor/etc/final-audit.txt).
 
 ## Reproducing tests
 
-Run the commands from the Foundation repository root with JDK 25 on `JAVA_HOME`. The [Docker runner](Database-Engine/src/test/run-database-docker.ps1) expects `postgres:17-alpine` and `redis:7-alpine` to be available locally.
+The [Windows launcher](run-database-docker.ps1) and [Ubuntu launcher](run-database-ubuntu.sh) live in the Database module root. They use the same [campaign](Database-Engine/src/test/py/campaign.py), [workload plans](Database-Engine/src/test/py/campaign_workloads.py), Java classes, and scoring scripts. All six modules keep Maven-managed tests in their standard `src/test/java/` packages. Engine integration classes live in `src/test/integration/`. Each Engine round keeps Java harnesses directly under the round directory, Python under `py/`, tabular evidence under `csv/`, and logs, JFR recordings, and reports under `etc/`. The historical runner sources are archived with their evidence.
+
+Add ordinary cases to the owning module’s Maven test package. Register a new benchmark or verification workload in the shared Python plan and keep its Java entry point beside the other harnesses for that round. Historical scoring gates continue to use the case counts and operation budgets defined for their original scope.
+
+### Windows and IntelliJ
+
+Run from the `Database` directory with JDK 25, Maven, Python 3.10 or later, and Docker Desktop in Linux-container mode. The PowerShell launcher creates disposable, authenticated PostgreSQL and Redis containers on fixed loopback ports and cleans up its resources. It tests the current working tree. `-Offline` uses cached Maven artifacts and Docker images.
 
 ```powershell
-docker pull postgres:17-alpine
-docker pull redis:7-alpine
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File Database/Database-Engine/src/test/run-database-docker.ps1
+$runner = '.\run-database-docker.ps1'
+& $runner -Profile tests-only
+& $runner -Profile round1
+& $runner -Profile round2
+& $runner -Profile round3
+& $runner -Profile round4
+& $runner -Profile round5
+& $runner -Profile round6
+& $runner -Profile round7
+& $runner -Profile unified
 ```
 
-The runner starts disposable PostgreSQL and Redis containers on loopback ports `25432` and `26379`, runs Maven and the Engine integration launcher, and removes the containers on exit. It uses fixed host ports so the restart cases can reconnect to the same endpoints. Override the bindings with `-PostgresPort` and `-RedisPort`, or pass `-Offline` when Maven artifacts are already cached.
+Use the same command in an IntelliJ terminal or External Tool with `Database` as the working directory. From the Foundation root, use `.\Database\run-database-docker.ps1`. IntelliJ and Maven also run the standard unit tests directly. Backend-dependent cases need the corresponding disposable connection environment. The Windows campaign provisions that environment. `-JavaHome` selects JDK 25 explicitly. `-Output` selects the evidence destination, which defaults to `target/database-verification` relative to the working directory. A unique directory and compressed archive are produced for each run.
 
-To run the suites separately against disposable backends you already started, set these environment variables before running Maven and the launcher. The restart cases act on the named containers.
-
-| Variable | Purpose |
-| --- | --- |
-| `FOUNDATION_TEST_POSTGRES_PORT`, `FOUNDATION_TEST_REDIS_PORT` | Enable backend suites and select the mapped loopback ports. |
-| `FOUNDATION_TEST_POSTGRES_USER`, `FOUNDATION_TEST_POSTGRES_PASSWORD`, `FOUNDATION_TEST_POSTGRES_DATABASE` | PostgreSQL credentials and database name. |
-| `FOUNDATION_TEST_REDIS_USERNAME`, `FOUNDATION_TEST_REDIS_PASSWORD` | Redis authentication when enabled. |
-| `FOUNDATION_TEST_POSTGRES_CONTAINER`, `FOUNDATION_TEST_REDIS_CONTAINER` | Container names used by the restart tests. |
-| `JAVA_HOME` | JDK 25 used by Maven and the Java launcher. |
+For a fixture-level run after Maven has generated Surefire reports, use the [single-suite launcher](Database-Engine/src/test/run-engine-integration.ps1) with the same disposable connection environment. The fixture runner can invoke the original read and mutation benchmarks separately.
 
 ```powershell
-mvn -f Database/pom.xml -fae test
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File Database/Database-Engine/src/test/run-engine-integration.ps1
+$suite = '.\Database-Engine\src\test\run-engine-integration.ps1'
+& $suite -RoundOneTwoSuite existing
+& $suite -RoundOneTwoSuite added
+& $suite -Benchmark
+& $suite -MutationBenchmark
 ```
 
-The [Engine launcher](Database-Engine/src/test/run-engine-integration.ps1) assembles its cross-module classpath from Surefire reports under each module's `target/surefire-reports`. Run Maven first to produce those reports. The combined Docker runner handles both steps and configures the backend variables.
+### Dedicated Ubuntu server
 
-### Benchmarks and comparison
+Run from the directory containing `run-database-ubuntu.sh`.
 
-Use the same disposable setup in a separate checkout and add `-Benchmarks` to run both original benchmark harnesses. The runner writes `benchmark-results.csv` and `benchmark-mutations.csv` under `Database/Database-Engine/src/test`, replacing those paths in that checkout. Preserve the published evidence and use the separate checkout for reruns.
+```bash
+bash ./run-database-ubuntu.sh --check --unified
+bash ./run-database-ubuntu.sh --tests-only
+bash ./run-database-ubuntu.sh --benchmarks
+bash ./run-database-ubuntu.sh --unified
+bash ./run-database-ubuntu.sh --unified --ref <published-ref>
+```
+
+The [Ubuntu orchestrator](run-database-ubuntu.sh) clones a disposable checkout and resolves the repository default branch unless `--ref` is supplied. The selected ref must contain the shared campaign. Its checked-in Python and Java code determine the tests and scoring. The launcher provisions pinned disposable backends, binds explicit loopback ports, bounds the process tree in a transient systemd scope, monitors host headroom, and archives results even on test failure. It runs against a local Docker Unix socket with Docker Engine 28 or later and requires cgroup v2. It does not change system services or Docker configuration.
+
+Both launchers preserve `tests-only`, `benchmarks`, `comprehensive`, `extreme`, `ultimate`, `numerical`, and `unified` profiles, and support `round1` through `round7`. On Windows, select them with `-Profile`. On Ubuntu, use `--tests-only`, `--benchmarks`, or the corresponding profile flag. Advanced profiles retain their phased budgets. The unified profile runs the completed verification workloads, including the archived R3/R4 warm-read calibration and the independent Round One and Two reconstructed criteria. Historical calibration requires both archived commits locally. The launcher records missing archives and phases capped by configured resource limits.
+
+### Re-scoring preserved reconstruction evidence
+
+Run from the Foundation repository root.
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File Database/Database-Engine/src/test/run-database-docker.ps1 -Offline -Benchmarks
+python -B Database/Database-Engine/src/test/unified/py/score-round-one-two.py Database/Database-Engine/src/test/unified/round-one-two ./round-one-two-rescore
 ```
 
-With the Maven reports and disposable backends already available, `run-engine-integration.ps1` also supports `-Benchmark` and `-MutationBenchmark`. Pass `-JavaOptions @('-Xms256m', '-Xmx1g', '-XX:+UseG1GC')` when invoking it from PowerShell to match the benchmark JVM settings.
-
-The checked-in [comparison script](Database-Engine/src/test/compare-database-benchmarks.ps1) defaults to round-two baseline files and a round-three output. The following invocation adapts those filenames and metric labels in memory to compare round three with the current CSVs.
-
-```powershell
-$benchmarkDirectory = (Resolve-Path 'Database/Database-Engine/src/test').Path
-$comparison = Get-Content -Raw (Join-Path $benchmarkDirectory 'compare-database-benchmarks.ps1')
-$comparison = $comparison.Replace('$PSScriptRoot', '$benchmarkDirectory').Replace('$file-round2.csv', '$file-round3.csv')
-$comparison = $comparison.Replace('round2 = $oldValue', 'round3 = $oldValue').Replace('round3 = $newValue', 'round4 = $newValue')
-$comparison = $comparison.Replace('benchmark-comparison-round3.csv', 'benchmark-comparison-round4.csv')
-& ([ScriptBlock]::Create($comparison))
-```
-
-The script checks workload, worker count, and attempt count before comparing each row. Percentage change uses the previous value as the baseline. A zero baseline leaves the percentage blank and retains the absolute delta.
-
-### Round-five campaign
-
-Use the pre-optimization baseline revision `343183b5aa4101470bb851f816f9266d848d628d` in a separate checkout. Copy the campaign's Java and PowerShell sources into a fresh `Database/Database-Engine/src/test/round5-reproduction` directory in that checkout. The initializer checks that the production sources and build inputs match R4 before building the historical overlay. Keep the captured evidence directory for reference. Download the Docker images and cache Maven dependencies before invoking the offline regression runner. [Reproduction guide](Database-Engine/src/test/round5/reproduction.md) · [Initializer](Database-Engine/src/test/round5/Initialize-RoundFive.ps1).
-
-```powershell
-$round = 'Database/Database-Engine/src/test/round5-reproduction'
-$jdk = $env:JAVA_HOME
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$round/Initialize-RoundFive.ps1"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$round/Run-Regression.ps1" -Phase Baseline -JavaHome $jdk
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$round/Invoke-Workloads.ps1" -Phase Compare -JavaHome $jdk
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$round/Invoke-Workloads.ps1" -Phase Retention -JavaHome $jdk
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$round/Run-Regression.ps1" -Phase Final -JavaHome $jdk
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$round/Summarize-RoundFive.ps1"
-& "$jdk/bin/java.exe" -Xmx256m "$round/SummarizeRoundFiveJfr.java" "$round/profiling" | Set-Content -Encoding ascii "$round/profiling/jfr-event-summary.csv"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$round/Initialize-RoundFive.ps1" -Cleanup
-```
-
-`Baseline` runs the original 86 cases. `Final` adds the four integration tests for a combined 90. `Compare` runs the paired warm-read workloads and writes JFR recordings. `Retention` runs steady state, entity churn, and the resource lifecycle workload. The scripts write evidence in the fresh directory, separate from the published run. [Regression runner](Database-Engine/src/test/round5/Run-Regression.ps1) · [Workload runner](Database-Engine/src/test/round5/Invoke-Workloads.ps1) · [JFR summarizer](Database-Engine/src/test/round5/SummarizeRoundFiveJfr.java).
+The Python command reconstructs the saved input view from its `csv/inputs/` and `etc/inputs/` directories and writes a separate report. Its exit status reflects the scored criteria. For the original Round Five inputs and invocation sequence, see the [historical reproduction record](Database-Engine/src/test/round5/etc/reproduction.md).
 
 ## Verification evidence
 
 | Evidence | Files |
 | --- | --- |
-| Automated results | [Test results by module](Database-Engine/src/test/round5/test-results.csv), [baseline Surefire](Database-Engine/src/test/round5/baseline-surefire.csv), [baseline integration](Database-Engine/src/test/round5/baseline-integration.txt), [final Surefire](Database-Engine/src/test/round5/final-surefire.csv), [final integration](Database-Engine/src/test/round5/final-integration.txt) |
-| Historical rounds | [Testing progression](#testing-progression), [round-two read results](Database-Engine/src/test/benchmark-results-round2.csv), [round-three read results](Database-Engine/src/test/benchmark-results-round3.csv), [round-four read results](Database-Engine/src/test/benchmark-results.csv), [original benchmark matrix and comparison files](#benchmark-results) |
-| Raw controlled benchmarks | [Per-run metrics including warm-ups](Database-Engine/src/test/round5/benchmark-warm-reads-raw.csv), [distribution statistics](Database-Engine/src/test/round5/benchmark-warm-reads-summary.csv), [R3/R4 paired differences](Database-Engine/src/test/round5/benchmark-round3-round4-comparison.csv) |
-| Comparative analysis and JFR | [Comparison analysis](Database-Engine/src/test/round5/benchmark-analysis.md), [all recordings](Database-Engine/src/test/round5/profiling), [sample R3 recording](Database-Engine/src/test/round5/profiling/warm-1000-1-R3.jfr), [paired R4 recording](Database-Engine/src/test/round5/profiling/warm-1000-1-R4.jfr), [JFR event and stack analysis](Database-Engine/src/test/round5/profiling/jfr-event-summary.csv) |
-| Memory and lifecycle | [Memory and churn samples](Database-Engine/src/test/round5/memory-retention.csv), [lifecycle measurements](Database-Engine/src/test/round5/lifecycle-retention.csv), [authoritative state check](Database-Engine/src/test/round5/retention-result.txt), [host and Docker utilization](Database-Engine/src/test/round5/resource-usage.csv) |
-| Test and workload source | [Round-five integration tests](Database-Engine/src/test/round5/RoundFiveIntegrityTest.java), [controlled benchmark](Database-Engine/src/test/round5/RoundFiveWarmReads.java), [retention and lifecycle workloads](Database-Engine/src/test/round5/RoundFiveRetention.java), [test coverage summary](Database-Engine/src/test/round5/test-coverage-summary.md) |
-| Reproduction and environment | [Round-five reproduction](Database-Engine/src/test/round5/reproduction.md), [round-five environment and deadlines](Database-Engine/src/test/round5/environment.txt), [round-four environment](Database-Engine/src/test/benchmark-environment.txt) |
-| Final reports | [Verification report](Database-Engine/src/test/round5/verification-report.md), [defect assessment](Database-Engine/src/test/round5/confirmed-defects.md), [Git and resource audit](Database-Engine/src/test/round5/audit.txt) |
+| Automated results | [Test results by module](Database-Engine/src/test/round5/csv/test-results.csv), [baseline Surefire](Database-Engine/src/test/round5/csv/baseline-surefire.csv), [baseline integration](Database-Engine/src/test/round5/etc/baseline-integration.txt), [final Surefire](Database-Engine/src/test/round5/csv/final-surefire.csv), [final integration](Database-Engine/src/test/round5/etc/final-integration.txt) |
+| Historical rounds | [Testing progression](#testing-progression), [round-two read results](Database-Engine/src/test/round2/csv/benchmark-results-round2.csv), [round-three read results](Database-Engine/src/test/round3/csv/benchmark-results-round3.csv), [round-four read results](Database-Engine/src/test/round4/csv/benchmark-results.csv), [original benchmark matrix and comparison files](#benchmark-results) |
+| Raw controlled benchmarks | [Per-run metrics including warm-ups](Database-Engine/src/test/round5/csv/benchmark-warm-reads-raw.csv), [distribution statistics](Database-Engine/src/test/round5/csv/benchmark-warm-reads-summary.csv), [R3/R4 paired differences](Database-Engine/src/test/round5/csv/benchmark-round3-round4-comparison.csv) |
+| Comparative analysis and JFR | [Comparison analysis](Database-Engine/src/test/round5/etc/benchmark-analysis.md), [JFR event and stack analysis](Database-Engine/src/test/round5/csv/profiling/jfr-event-summary.csv) |
+| Memory and lifecycle | [Memory and churn samples](Database-Engine/src/test/round5/csv/memory-retention.csv), [lifecycle measurements](Database-Engine/src/test/round5/csv/lifecycle-retention.csv), [authoritative state check](Database-Engine/src/test/round5/etc/retention-result.txt), [host and Docker utilization](Database-Engine/src/test/round5/csv/resource-usage.csv) |
+| Test and workload source | [Round-five integration tests](Database-Engine/src/test/round5/RoundFiveIntegrityTest.java), [controlled benchmark](Database-Engine/src/test/round5/RoundFiveWarmReads.java), [retention and lifecycle workloads](Database-Engine/src/test/round5/RoundFiveRetention.java), [test coverage summary](Database-Engine/src/test/round5/etc/test-coverage-summary.md) |
+| Reproduction and environment | [Round-five reproduction](Database-Engine/src/test/round5/etc/reproduction.md), [round-five environment and deadlines](Database-Engine/src/test/round5/etc/environment.txt), [round-four environment](Database-Engine/src/test/round4/etc/benchmark-environment.txt) |
+| Final reports | [Verification report](Database-Engine/src/test/round5/etc/verification-report.md), [defect assessment](Database-Engine/src/test/round5/etc/confirmed-defects.md), [Git and resource audit](Database-Engine/src/test/round5/etc/audit.txt) |
+| Round Seven | [Numerical verification](#round-seven-numerical-mutations), [case results](Database-Engine/src/test/round7/csv/local-test-results.csv), [raw benchmark metrics](Database-Engine/src/test/round7/csv/local-benchmark-results.csv), [persistence accounting](Database-Engine/src/test/round7/csv/local-persistence.csv), [local run notes](Database-Engine/src/test/round7/etc/local-verification.txt) |
+| Round Seven fix verification | [Repeat report](#round-seven-fix-verification), [case results](Database-Engine/src/test/round7/recheck/csv/test-results.csv), [benchmark comparison](Database-Engine/src/test/round7/recheck/csv/benchmark-comparison.csv), [admission lock measurements](Database-Engine/src/test/round7/recheck/csv/admission-lock.csv), [local run notes](Database-Engine/src/test/round7/recheck/etc/verification.txt) |
+| Unified Rounds 1–7 | [Score and release verdict](#unified-rounds-17-verification), [local phases](Database-Engine/src/test/unified/evidence/csv/local-phases.csv), [source fingerprints](Database-Engine/src/test/unified/evidence/csv/source-fingerprints.csv), [historical replays](Database-Engine/src/test/unified/evidence/csv/unified-historical-cases.csv), [benchmark comparisons](Database-Engine/src/test/unified/evidence/csv/legacy-comparison.csv), [JFR event counts](Database-Engine/src/test/unified/evidence/csv/jfr-events.csv), [verification report](Database-Engine/src/test/unified/evidence/etc/verification.txt) |
+| Unified Rounds 1–7 recheck | [Verification report](Database-Engine/src/test/unified/recheck/etc/verification.txt), [environment](Database-Engine/src/test/unified/recheck/etc/environment.txt), [scores](Database-Engine/src/test/unified/recheck/csv/unified-round-scores.csv), [run phases](Database-Engine/src/test/unified/recheck/csv/local-phases.csv), [test counts](Database-Engine/src/test/unified/recheck/csv/unified-test-counts.csv), [archived calibration](Database-Engine/src/test/unified/recheck/csv/historical-warm-calibration.csv) |
+| Reconstructed Rounds One and Two | [Verification report](Database-Engine/src/test/unified/round-one-two/etc/verification.txt), [environment](Database-Engine/src/test/unified/round-one-two/etc/environment.txt), [scores](Database-Engine/src/test/unified/round-one-two/csv/scores.csv), [case results](Database-Engine/src/test/unified/round-one-two/csv/test-cases.csv), [benchmark comparison](Database-Engine/src/test/unified/round-one-two/csv/round-two-comparison.csv), [profiling summary](Database-Engine/src/test/unified/round-one-two/csv/jfr-events.csv) |
+| Shared runner verification | [Windows test counts](Database-Engine/src/test/unified/refactor/csv/unified-test-counts.csv), [corrected report](Database-Engine/src/test/unified/refactor/etc/summary.txt), [phase timings](Database-Engine/src/test/unified/refactor/csv/phases.csv), [memory and churn](Database-Engine/src/test/unified/refactor/csv/r5-memory-retention.csv), [lifecycle](Database-Engine/src/test/unified/refactor/csv/numerical-lifecycle.csv), [fault recovery](Database-Engine/src/test/unified/refactor/csv/fault-recovery-results.csv), [production fingerprints](Database-Engine/src/test/unified/refactor/csv/source-fingerprints.csv) |
 
 ## Production readiness
 
-The round-five release gate passed for the tested revision and scope. The framework is ready for application-level integration under those criteria. Tests cover real backend interruptions, concurrent mutations, tenant isolation, crash and lease scenarios, and bounded cleanup. Focused verification of the later Redis executor optimization remains pending.
+The unified recheck passed the tested release gate after the U-01 fix. All four known Round Seven fixes continue to pass. A caller that requires crash durability still needs a persistence strategy for work accepted before a flush. Absolute production capacity, multi-machine behavior, and multi-day stability remain outside the local verification. [Unified recheck](#unified-rounds-17-recheck) · [Round Seven fix verification](#round-seven-fix-verification).
 
 ### Planned OVH verification
 

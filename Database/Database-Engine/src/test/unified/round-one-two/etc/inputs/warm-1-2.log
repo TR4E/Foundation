@@ -1,0 +1,16 @@
+SLF4J(W): No SLF4J providers were found.
+SLF4J(W): Defaulting to no-operation (NOP) logger implementation
+SLF4J(W): See https://www.slf4j.org/codes.html#noProviders for further details.
+Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+WARNING: A Java agent has been loaded dynamically (C:\Users\Trae\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+Java HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::arrayBaseOffset has been called by com.esotericsoftware.kryo.unsafe.UnsafeUtil (file:/C:/Users/Trae/.m2/repository/com/esotericsoftware/kryo/5.6.2/kryo-5.6.2.jar)
+WARNING: Please consider reporting this to the maintainers of class com.esotericsoftware.kryo.unsafe.UnsafeUtil
+WARNING: sun.misc.Unsafe::arrayBaseOffset will be removed in a future release
+classification,start_utc,end_utc,seconds,completed,successful,failed,ops_sec,mean_ms,p50_ms,p95_ms,p99_ms,max_ms,jvm_bytes_op,jvm_cpu_ns_op,gc_ms,gc_count,peak_heap_mib,peak_nonheap_mib,pg_peak_active,pg_peak_waiting,pg_total,redis_hget_delta,redis_connected_clients,system_cpu_percent,cap_reached
+warm-up,2026-12-05T15:10:02.490525200Z,2026-12-05T15:10:04.490962100Z,2.000354,3369,3369,0,1684.20,0.593106,0.487500,0.907300,1.502600,42.059400,4572.32,482338.97,0,0,80.29,75.57,0,0,8,3369,4,0.00,false
+measured,2026-12-05T15:10:05.000000100Z,2026-12-05T15:10:10.000182300Z,5.000264,10480,10480,0,2095.89,0.476486,0.433300,0.712900,1.104100,6.731500,4235.96,244513.36,0,0,136.29,77.68,0,0,8,10480,4,53.10,false

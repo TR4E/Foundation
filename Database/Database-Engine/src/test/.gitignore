@@ -1,0 +1,5 @@
+# Preserve historical evidence referenced by the reconstruction and its scorer.
+!/unified/recheck/etc/check-runner.log
+!/unified/round-one-two/etc/initial-test-qualification.log
+!/unified/round-one-two/etc/matrix-rerun-before-pool-probe.log
+!/unified/round-one-two/etc/inputs/*.log

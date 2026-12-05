@@ -150,7 +150,7 @@ try {
                 $label = "warm-$workers-$run-$revision"
                 $profile = Join-Path $profiles "$label.jfr"
                 $revisionClassPath = if ($revision -eq 'R3') { "$historical;$harness;$classpath" } else { "$harness;$classpath" }
-                $hash = if ($revision -eq 'R3') { '92fd3c8ef2c410570f6cc5dab98c8108364141c8' } else { 'e717c6655f330a7ffee816ae45ed7398e8c292fb' }
+                $hash = if ($revision -eq 'R3') { '6547e6d9323e53d276b83ee8a07c8fb12eac2603' } else { '4714eb78339dcfbe5645955fb7d5c6e129f5dc62' }
                 $result = Invoke-Bounded $java ($flags + @('-cp',(& $quote $revisionClassPath),'me.trae.foundation.database.engine.integration.RoundFiveWarmReads',"$workers",(& $quote $profile))) $label 75 -Sample
                 $lines = @(Get-Content -LiteralPath $result.stdout | Where-Object { $_ -match '^(classification|warm-up|measured),' })
                 if ($lines.Count -ge 2) {

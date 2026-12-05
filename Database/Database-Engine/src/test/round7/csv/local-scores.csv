@@ -1,0 +1,11 @@
+criterion,points,available,status
+Original regression,10,10,passed
+"Tier, tenant and numeric matrix",10,10,passed
+Bounds and missing state,10,10,passed
+Immediate property eligibility,0,10,failed
+Concurrent mutation accounting,0,10,failed
+Independent processes and abrupt termination,10,10,passed
+Manual committed and uncommitted resolution,10,10,passed
+"Backend interruption, lock and revision protection",10,10,passed
+"Scheduler, direct registration and cleanup",10,10,passed
+Shutdown admission,0,10,failed

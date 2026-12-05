@@ -1,0 +1,52 @@
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by lombok.permit.Permit
+WARNING: Please consider reporting this to the maintainers of class lombok.permit.Permit
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+SLF4J(W): No SLF4J providers were found.
+SLF4J(W): Defaulting to no-operation (NOP) logger implementation
+SLF4J(W): See https://www.slf4j.org/codes.html#noProviders for further details.
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#1],SUCCESSFUL
+Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+WARNING: A Java agent has been loaded dynamically (C:\Users\Trae\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+Java HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::arrayBaseOffset has been called by com.esotericsoftware.kryo.unsafe.UnsafeUtil (file:/C:/Users/Trae/.m2/repository/com/esotericsoftware/kryo/5.6.2/kryo-5.6.2.jar)
+WARNING: Please consider reporting this to the maintainers of class com.esotericsoftware.kryo.unsafe.UnsafeUtil
+WARNING: sun.misc.Unsafe::arrayBaseOffset will be removed in a future release
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#2],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#3],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#4],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#5],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#6],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#7],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#8],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#9],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#10],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#11],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacyConvertedGroupTest,convertedGroupMovesBetweenKeysAndNullWithoutSharingMutableValues,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacyConvertedGroupTest]/[test-template:convertedGroupMovesBetweenKeysAndNullWithoutSharingMutableValues(me.trae.foundation.database.api.tier.Tier)]/[test-template-invocation:#1],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacyConvertedGroupTest,convertedGroupMovesBetweenKeysAndNullWithoutSharingMutableValues,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacyConvertedGroupTest]/[test-template:convertedGroupMovesBetweenKeysAndNullWithoutSharingMutableValues(me.trae.foundation.database.api.tier.Tier)]/[test-template-invocation:#2],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacyConvertedGroupTest,convertedGroupMovesBetweenKeysAndNullWithoutSharingMutableValues,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacyConvertedGroupTest]/[test-template:convertedGroupMovesBetweenKeysAndNullWithoutSharingMutableValues(me.trae.foundation.database.api.tier.Tier)]/[test-template-invocation:#3],SUCCESSFUL
+phase,workers,attempts,seconds,successful_ops_per_second,mean_ms,p50_ms,p95_ms,p99_ms,max_ms,errors,error_percent,heap_start_mib,heap_peak_mib,heap_end_mib,nonheap_peak_mib,pool_avg_active,pool_peak_active,pool_peak_waiters,pool_peak_total,samples
+reconstructed-mixed,16,960,5.395426,177.93,49.252899,39.941600,134.104100,213.955500,857.555700,0,0.0000,32.96,50.09,17.16,83.98,5.77,8,5,8,1081
+reconstructed_oracle,240,240,240,25
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacyMixedContentionTest,mixedHotAndDisjointWorkReconcilesAuthoritativeRowsAndRedisIndexes,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacyMixedContentionTest]/[method:mixedHotAndDisjointWorkReconcilesAuthoritativeRowsAndRedisIndexes()],SUCCESSFUL
+pool_pressure,SQLTransientConnectionException,mutation_consumers=0,failure_callbacks=1,retry=committed
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacyPoolPressureTest,exhaustedPostgresPoolRejectsBeforeMutationAndRecovers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacyPoolPressureTest]/[method:exhaustedPostgresPoolRejectsBeforeMutationAndRecovers()],SUCCESSFUL
+
+Test run finished after 15362 ms
+[         7 containers found      ]
+[         0 containers skipped    ]
+[         7 containers started    ]
+[         0 containers aborted    ]
+[         7 containers successful ]
+[         0 containers failed     ]
+[        16 tests found           ]
+[         0 tests skipped         ]
+[        16 tests started         ]
+[         0 tests aborted         ]
+[        16 tests successful      ]
+[         0 tests failed          ]
+

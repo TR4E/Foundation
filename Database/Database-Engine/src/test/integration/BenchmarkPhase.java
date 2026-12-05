@@ -94,8 +94,10 @@ final class BenchmarkPhase {
             start.countDown();
         }
 
-        if (firstError.get() != null) {
-            System.err.printf("%s with %d workers, first failure: %s%n", phase, workers, firstError.get());
+        final Throwable failure = firstError.get();
+        if (failure != null) {
+            System.err.printf("%s with %d workers, first failure:%n", phase, workers);
+            failure.printStackTrace(System.err);
         }
 
         return errors.get();

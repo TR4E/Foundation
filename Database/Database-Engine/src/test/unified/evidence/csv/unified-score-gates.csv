@@ -1,0 +1,77 @@
+round,category,verified_fraction,basis
+1,Functional correctness,0.5,Half for mapped behavior; exact original case roster unavailable
+1,Data integrity,1.0,Mapped workload and current regression assertions
+1,Thread safety,1.0,Mapped workload and current regression assertions
+1,Distributed concurrency,1.0,Mapped workload and current regression assertions
+1,Cache consistency,1.0,Mapped workload and current regression assertions
+1,Index correctness,1.0,Mapped workload and current regression assertions
+1,Tenant isolation,1.0,Mapped workload and current regression assertions
+1,Serialization and ValueConverters,1.0,Mapped workload and current regression assertions
+1,Fault tolerance,1.0,Mapped workload and current regression assertions
+1,Crash recovery,1.0,Mapped workload and current regression assertions
+1,Resource management,0.0,Closed-Holder allocation defect
+2,Functional correctness,0.5,Half for mapped behavior; exact original case roster unavailable
+2,Data integrity,1.0,Mapped workload and current regression assertions
+2,Thread safety,1.0,Mapped workload and current regression assertions
+2,Distributed concurrency,1.0,Mapped workload and current regression assertions
+2,Cache consistency,1.0,Mapped workload and current regression assertions
+2,Index correctness,1.0,Mapped workload and current regression assertions
+2,Tenant isolation,1.0,Mapped workload and current regression assertions
+2,Serialization and ValueConverters,1.0,Mapped workload and current regression assertions
+2,Fault tolerance,1.0,Mapped workload and current regression assertions
+2,Crash recovery,1.0,Mapped workload and current regression assertions
+2,Resource management,0.0,Closed-Holder allocation defect
+3,Functional correctness,1.0,Mapped workload and current regression assertions
+3,Data integrity,1.0,Mapped workload and current regression assertions
+3,Thread safety,1.0,Mapped workload and current regression assertions
+3,Distributed concurrency,1.0,Mapped workload and current regression assertions
+3,Cache consistency,1.0,Mapped workload and current regression assertions
+3,Index correctness,1.0,Mapped workload and current regression assertions
+3,Tenant isolation,1.0,Mapped workload and current regression assertions
+3,Serialization and ValueConverters,1.0,Mapped workload and current regression assertions
+3,Fault tolerance,1.0,Mapped workload and current regression assertions
+3,Crash recovery,1.0,Mapped workload and current regression assertions
+3,Resource management,0.0,Closed-Holder allocation defect
+4,Functional correctness,1.0,Mapped workload and current regression assertions
+4,Data integrity,1.0,Mapped workload and current regression assertions
+4,Thread safety,1.0,Mapped workload and current regression assertions
+4,Distributed concurrency,1.0,Mapped workload and current regression assertions
+4,Cache consistency,1.0,Mapped workload and current regression assertions
+4,Index correctness,1.0,Mapped workload and current regression assertions
+4,Tenant isolation,1.0,Mapped workload and current regression assertions
+4,Serialization and ValueConverters,1.0,Mapped workload and current regression assertions
+4,Fault tolerance,1.0,Mapped workload and current regression assertions
+4,Crash recovery,1.0,Mapped workload and current regression assertions
+4,Resource management,0.0,Closed-Holder allocation defect
+5,Functional correctness,1.0,Mapped workload and current regression assertions
+5,Data integrity,1.0,Mapped workload and current regression assertions
+5,Thread safety,1.0,Mapped workload and current regression assertions
+5,Distributed concurrency,1.0,Mapped workload and current regression assertions
+5,Cache consistency,1.0,Mapped workload and current regression assertions
+5,Index correctness,1.0,Mapped workload and current regression assertions
+5,Tenant isolation,1.0,Mapped workload and current regression assertions
+5,Serialization and ValueConverters,1.0,Mapped workload and current regression assertions
+5,Fault tolerance,1.0,Mapped workload and current regression assertions
+5,Crash recovery,1.0,Mapped workload and current regression assertions
+5,Resource management,0.0,Closed-Holder allocation defect
+6,Functional correctness,1.0,Mapped workload and current regression assertions
+6,Data integrity,1.0,Mapped workload and current regression assertions
+6,Thread safety,1.0,Mapped workload and current regression assertions
+6,Distributed concurrency,1.0,Mapped workload and current regression assertions
+6,Cache consistency,1.0,Mapped workload and current regression assertions
+6,Index correctness,1.0,Mapped workload and current regression assertions
+6,Tenant isolation,1.0,Mapped workload and current regression assertions
+6,Serialization and ValueConverters,1.0,Mapped workload and current regression assertions
+6,Fault tolerance,1.0,Mapped workload and current regression assertions
+6,Crash recovery,1.0,Mapped workload and current regression assertions
+6,Resource management,0.0,Closed-Holder allocation defect
+7,Original regression,1.0,Round Seven rubric; closed admission includes backend allocations
+7,"Tier, tenant and numeric matrix",1.0,Round Seven rubric; closed admission includes backend allocations
+7,Bounds and missing state,1.0,Round Seven rubric; closed admission includes backend allocations
+7,Immediate property eligibility,1.0,Round Seven rubric; closed admission includes backend allocations
+7,Concurrent mutation accounting,1.0,Round Seven rubric; closed admission includes backend allocations
+7,Independent processes and abrupt termination,1.0,Round Seven rubric; closed admission includes backend allocations
+7,Manual committed and uncommitted resolution,1.0,Round Seven rubric; closed admission includes backend allocations
+7,"Backend interruption, lock and revision protection",1.0,Round Seven rubric; closed admission includes backend allocations
+7,"Scheduler, direct registration and cleanup",1.0,Round Seven rubric; closed admission includes backend allocations
+7,Shutdown admission,0.0,Round Seven rubric; closed admission includes backend allocations

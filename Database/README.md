@@ -7,7 +7,7 @@
   <a href="https://maven.apache.org/"><img alt="Maven" src="https://img.shields.io/badge/Maven-Multi--module-C71A36?logo=apachemaven&logoColor=white"></a>
   <a href="https://www.postgresql.org/"><img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white"></a>
   <a href="https://redis.io/"><img alt="Redis 7" src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white"></a>
-  <a href="TEST.md"><img alt="90 tests passed" src="https://img.shields.io/badge/Tests-90%2F90-44cc11"></a>
+  <a href="TEST.md#unified-rounds-17-recheck"><img alt="139 of 139 unified tests passed" src="https://img.shields.io/badge/Tests-139%2F139-2ea44f"></a>
 </p>
 
 Foundation Database gives each `Holder<E>` a typed entity model, a storage policy, and a coherence policy. A Holder can start with in-process storage and use the same CRUD and lookup API with Redis, PostgreSQL, or both. The Engine coordinates cache population, index ownership, and write ordering behind those calls.
@@ -16,15 +16,23 @@ Foundation Database gives each `Holder<E>` a typed entity model, a storage polic
 
 | Verification result | Outcome |
 | --- | --- |
-| Technical score | **100/100 (10/10)** in two consecutive rounds |
-| Verification campaigns | **Five**, with the tested release gate passed in round five |
-| Automated tests | **90/90 passed (100%)**, including all 86 original cases |
+| Historical technical score | **100/100 (10/10)** in Rounds Four and Five |
+| Unified technical recheck | **690.90/700**. Rounds Three through Seven each scored 100/100. |
+| Unified automated tests | **139/139 passed**, including the original U-01 case and two shutdown ordering regressions. |
 | Module assessments | **10/10** for each of the six modules |
 | Round-five defects and resource leaks | **0** newly confirmed production defects, **0** confirmed leaks within the tested duration |
 | Controlled warm-read comparison | **4,764,721** measured calls, **0** errors, up to **1,000** concurrent workers |
 | Retention and cleanup | **20** entity churn cycles and **10** initialization and shutdown cycles |
 
 Round five added concurrent mutation, backend interruption, profiling, and retention evidence without changing production code during the campaign. The scores cover the verified technical rubric and tested release criteria. [Full test and benchmark evidence](TEST.md#verification-evidence) · [Installation guide](INSTALLATION.md).
+
+Round Seven verifies immediate and buffered numerical mutations. The first attempt scored **70/100** after reproducing four defects, including silent loss of accepted deltas. The repeat scored **100/100** under the same numerical rubric, passed all 136 tests, and reconciled the **100-million-call** workload across all 2,000 entities. The numerical release gate passed within the tested scope. [Fix verification](TEST.md#round-seven-fix-verification) · [Original failed attempt](TEST.md#round-seven-numerical-mutations) · [Numerical mutation usage](INSTALLATION.md#numerical-mutations).
+
+The unified recheck passed the local release gate and raised the assessment from **626.36/700 to 690.90/700**. A closed Engine now rejects Holder construction before it creates PostgreSQL storage or opens a Redis subscription. All **117,301,440** numerical submissions reconciled again. The original Round One and Two case rosters remain unavailable, so both scores retain a coverage deduction. [Unified recheck and raw evidence](TEST.md#unified-rounds-17-recheck) · [Prior unified result](TEST.md#unified-rounds-17-verification).
+
+A separate reconstruction of the Round One and Two requirements passed **106/106 tests** and scored **91.67/100 for each round**. All correctness and reliability criteria passed. One run of the 1,000-worker indexed-update workload missed the zero-error stress criterion. The diagnostic repeat completed without errors. [Independent replacement criteria and results](TEST.md#reconstructed-round-one-and-round-two-verification).
+
+Both platform launchers live in the Database module root and run the same checked-in verification plans, Java classes, and scoring scripts. The Windows launcher uses the current working tree. Ubuntu resolves the repository default branch or a published ref selected by the caller. The Windows verification passed all 139 unified cases and 16 additional reconstruction cases. Both reconstruction suites met all 12 replacement criteria on that run. [Windows launcher](run-database-docker.ps1) · [Ubuntu launcher](run-database-ubuntu.sh) · [Shared runner verification](TEST.md#shared-runner-verification) · [Platform commands and evidence layout](TEST.md#reproducing-tests).
 
 ## Contents
 

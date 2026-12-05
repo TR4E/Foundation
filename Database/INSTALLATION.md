@@ -213,6 +213,7 @@ public final class Account extends Entity {
     private String email, displayName, sessionNote;
     private UUID reference;
     private Coordinate coordinate;
+    private Long buttonClicks = 0L, blocksBroken = 0L;
 
     public Account(final UUID id) {
         super(id);
@@ -332,6 +333,24 @@ public final class AccountProperties {
             Account::setCoordinate,
             Set.of(),
             new CoordinateConverter()
+    );
+
+    public static final Property<Account, Long> BUTTON_CLICKS = Property.create(
+            Account.class,
+            Long.class,
+            "button_clicks",
+            Account::getButtonClicks,
+            Account::setButtonClicks,
+            Set.of()
+    );
+
+    public static final Property<Account, Long> BLOCKS_BROKEN = Property.create(
+            Account.class,
+            Long.class,
+            "blocks_broken",
+            Account::getBlocksBroken,
+            Account::setBlocksBroken,
+            Set.of()
     );
 }
 ```
@@ -483,9 +502,38 @@ An operation can fail because of a PostgreSQL connection issue, a revision confl
 
 Lookup overloads accept one tier or a set of assigned tiers. A cache-only ID miss raises an exception when the authoritative tier was excluded and absence cannot be confirmed. Cache property lookups require an index tag and index only non-null values. PostgreSQL supports equality and null matching for searchable persistent properties and converts lookup values internally. For bulk access, see the lower-level [`Storage` contract](Database-API/README.md#storage-contracts).
 
+## Numerical mutations
+
+`increment` and `decrement` use the current mutation snapshot and the normal synchronous success and failure callbacks. Use a registered `Integer`, `Long`, `Float`, or `Double` property with a non-null current value and amount. Both immediate methods report an unregistered descriptor through `onFailure` before applying a delta. Integer arithmetic rejects overflow. Floating-point arithmetic follows Java rounding and rejects a non-finite result. Zero is a valid amount. A negative amount reverses the operation.
+
+```java
+accounts.increment(account, AccountProperties.BUTTON_CLICKS, 1L, () -> System.out.println("Click saved"), Throwable::printStackTrace);
+accounts.decrement(account, AccountProperties.BUTTON_CLICKS, 1L, () -> System.out.println("Click removed"), Throwable::printStackTrace);
+```
+
+`incrementBuffered` and `decrementBuffered` validate and accumulate deltas in the Holder's JVM. Normal return means the submission was accepted in memory. Reads expose stored values, and the buffer supplies no pending-value view. The Engine attempts a flush with a one-second fixed delay and a constructed `EntityHolder` joins that schedule automatically. Call `registerHolder` when the application also needs lookup via `getHolder`.
+
+The Minecraft block-break event can supply its account to the first method. A Spring Boot controller can supply its response handlers to the second. Choose the immediate operation when the response depends on a backend write. A buffered submission acknowledges local acceptance and can be lost if the JVM exits before the flush.
+
+```java
+void onBlockBroken(final Holder<Account> accounts, final Account account) {
+    accounts.incrementBuffered(account, AccountProperties.BLOCKS_BROKEN, 1L);
+}
+
+void recordClick(final Holder<Account> accounts, final Account account, final Runnable onSuccess, final Consumer<Throwable> onFailure) {
+    accounts.increment(account, AccountProperties.BUTTON_CLICKS, 1L, onSuccess, onFailure);
+}
+```
+
+The Spring example uses `java.util.function.Consumer`. Handle an ambiguous commit before retrying a request. There is no native multi-entity backend batch, automatic idempotent replay, or crash-durable buffer. [Round Seven fix verification](TEST.md#round-seven-fix-verification).
+
+When a flush retains a failure, inspect `getFailedBufferedMutations()` on the concrete `EntityHolder` and independently determine the authoritative outcome. Call `resolveBufferedMutationFailure(id, false)` to restore a confirmed uncommitted delta. Pass `true` for a confirmed committed delta to release it without replay. Later accepted deltas for that ID remain pending until resolution. A failure callback alone leaves the authoritative outcome ambiguous.
+
 ## Shutdown
 
-Stop accepting storage work and let outstanding operations finish before closing the drivers. Concrete drivers implement `AutoCloseable`, so try-with-resources closes the PostgreSQL pool and the Redis client and its connections. Closing a driver ends its lifecycle. To start again after shutdown, construct a new Engine and drivers. Redis provider operations release their leases, cancel renewal, and clear thread-local lease state when they finish. LOCAL storage follows the lifecycle of the Holder and its JVM.
+Stop accepting storage work and let outstanding operations finish. Call `database.close()` while the drivers are still open. The Engine stops scheduling, closes admission for buffered submissions and Holder registration, then attempts its final flush. Calls admitted before the registry closes remain eligible to flush. Buffered submissions and Holder registration after admission closes throw `IllegalStateException`. Resolve reported failures before releasing the drivers. Concrete drivers implement `AutoCloseable`. Closing a driver ends its lifecycle. To start again, construct a new Engine and drivers. Redis provider operations release their leases, cancel renewal, and clear thread-local lease state when they finish. LOCAL storage follows the lifecycle of the Holder and its JVM.
+
+Finish shutdown before disposing of the drivers. The Engine serializes Holder initialization with shutdown. Construction admitted before shutdown finishes registering first. After shutdown closes admission, new construction is rejected before creating PostgreSQL storage or opening a Redis subscription. Construct replacement Holders on a fresh Engine. [Unified lifecycle recheck](TEST.md#u-01-shutdown-admission-recheck).
 
 ## Troubleshooting
 

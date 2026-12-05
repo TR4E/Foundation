@@ -15,6 +15,8 @@ import me.trae.foundation.database.api.tenant.TenantScope;
 import me.trae.foundation.database.api.tier.Tier;
 import me.trae.foundation.database.concurrency.InFlight;
 import me.trae.foundation.database.concurrency.KeyLock;
+import me.trae.foundation.database.engine.mutation.FailedBufferedMutation;
+import me.trae.foundation.database.engine.registry.BufferedMutationRegistry;
 import me.trae.foundation.database.engine.registry.IndexRegistry;
 import me.trae.foundation.database.engine.registry.PropertyRegistry;
 
@@ -66,6 +68,7 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
     private final Tier authoritativeTier;
 
     private final PropertyRegistry<E> propertyRegistry;
+    private final BufferedMutationRegistry<E> bufferedMutationRegistry;
     private final IndexRegistry<E> indexRegistry;
 
     private final Map<Tier, Storage<UUID, E>> storages;
@@ -79,53 +82,249 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
     private final Consumer<UUID> publisher;
 
     protected EntityHolder(final Database database, final Class<E> entityType, final Class<?> propertyType, final String namespace, final String tableName, final Set<Tier> assignedTiers, final TenantScope tenantScope, final CoherenceScope coherenceScope) {
-        if (assignedTiers.isEmpty()) {
-            throw new IllegalArgumentException("Holder must have at least one assigned tier");
+        synchronized (database) {
+            database.requireOpen();
+
+            if (assignedTiers.isEmpty()) {
+                throw new IllegalArgumentException("Holder must have at least one assigned tier");
+            }
+
+            if (tenantScope == null) {
+                throw new IllegalArgumentException("Invalid tenant scope");
+            }
+
+            if (coherenceScope == null) {
+                throw new IllegalArgumentException("Invalid coherence scope");
+            }
+
+            if (coherenceScope == CoherenceScope.DISTRIBUTED && !assignedTiers.contains(Tier.REDIS)) {
+                throw new IllegalArgumentException("Distributed coherence requires Redis");
+            }
+
+            this.database = database;
+            this.entityType = entityType;
+            this.namespace = namespace;
+            this.tableName = tableName;
+            this.assignedTiers = Set.copyOf(assignedTiers);
+            this.tenantScope = tenantScope;
+            this.coherenceScope = coherenceScope;
+
+            this.authoritativeTier = this.resolveAuthoritativeTier();
+
+            this.propertyRegistry = new PropertyRegistry<>(entityType, propertyType);
+            this.bufferedMutationRegistry = new BufferedMutationRegistry<>(this.propertyRegistry.getPropertyMap().values());
+
+            final Map<Tier, Storage<UUID, E>> storages = new EnumMap<>(Tier.class);
+
+            for (final Tier tier : this.assignedTiers) {
+                final String name = tier == Tier.POSTGRES ? this.tableName : this.namespace;
+
+                storages.put(tier, database.getStorageProvider(tier).createEntityStorage(entityType, name, this.propertyRegistry.getPropertyMap(), this.tenantScope));
+            }
+
+            this.storages = Map.copyOf(storages);
+
+            this.indexRegistry = new IndexRegistry<>(database, this.propertyRegistry, namespace, this.assignedTiers, this.tenantScope);
+
+            this.persistentStorage = this.resolvePersistentStorage();
+
+            this.distributedStorageProvider = this.resolveDistributedStorageProvider();
+
+            this.distributedNamespace = this.distributedStorageProvider != null ? this.storages.get(Tier.REDIS).getNamespace() : null;
+
+            this.publisher = this.coherenceScope == CoherenceScope.DISTRIBUTED ? this.distributedStorageProvider.openChannel(this.distributedNamespace, this::invalidateLocal) : null;
+
+            this.database.registerBufferedMutation(this::flushBufferedMutations, this::hasBufferedMutations, this.bufferedMutationRegistry::close);
+        }
+    }
+
+    @Override
+    public final void save(final E entity, final Runnable onSuccess, final Consumer<Throwable> onFailure) {
+        this.mutate(entity.getId(), () -> {
+            final Storage<UUID, E> authoritativeStorage = this.storages.get(this.authoritativeTier);
+
+            if (authoritativeStorage.contains(entity.getId())) {
+                throw new DuplicateEntityException(entity.getId());
+            }
+
+            final E copy = this.propertyRegistry.copy(entity);
+
+            this.verifyLease();
+            final Runnable rollback = this.indexRegistry.reserveUnique(null, copy);
+
+            if (this.authoritativeTier == Tier.POSTGRES) {
+                try {
+                    this.preparePersistentMutation(copy.getId());
+                    this.verifyLease();
+                    authoritativeStorage.save(copy.getId(), copy);
+                } catch (final RuntimeException exception) {
+                    this.rollback(rollback, exception);
+
+                    throw exception;
+                }
+            } else {
+                this.write(this.authoritativeTier, copy);
+            }
+
+            for (final Tier tier : WRITE_ORDER) {
+                if (tier == this.authoritativeTier || !this.assignedTiers.contains(tier)) {
+                    continue;
+                }
+
+                this.write(tier, copy);
+            }
+        }, onSuccess, onFailure);
+    }
+
+    @Override
+    public final void delete(final E entity, final Runnable onSuccess, final Consumer<Throwable> onFailure) {
+        this.mutate(entity.getId(), () -> {
+            final UUID id = entity.getId();
+
+            final Optional<MutationSnapshot<E>> result = this.getMutationSnapshot(id);
+
+            if (result.isEmpty()) {
+                for (final Tier tier : WRITE_ORDER) {
+                    if (tier == this.authoritativeTier || !this.assignedTiers.contains(tier)) {
+                        continue;
+                    }
+
+                    this.remove(tier, id);
+                }
+
+                return;
+            }
+
+            final MutationSnapshot<E> snapshot = result.get();
+
+            if (this.persistentStorage != null) {
+                this.preparePersistentMutation(id);
+
+                this.verifyLease();
+                if (!this.persistentStorage.delete(id, snapshot.revision())) {
+                    throw new ConcurrentModificationException("Entity %s revision has changed".formatted(id));
+                }
+
+                this.indexRegistry.delete(Tier.REDIS, snapshot.entity());
+            } else {
+                this.remove(this.authoritativeTier, id);
+            }
+
+            for (final Tier tier : WRITE_ORDER) {
+                if (tier == this.authoritativeTier || !this.assignedTiers.contains(tier)) {
+                    continue;
+                }
+
+                this.remove(tier, id);
+            }
+        }, onSuccess, onFailure);
+    }
+
+    @Override
+    public final void update(final E entity, final Consumer<E> update, final Runnable onSuccess, final Consumer<Throwable> onFailure) {
+        final AtomicReference<PreparedUpdate<E>> preparedUpdate = new AtomicReference<>();
+
+        this.mutate(entity.getId(), () -> {
+            final UUID id = entity.getId();
+
+            final MutationSnapshot<E> snapshot = this.getMutationSnapshot(id).orElseThrow();
+
+            final E previous = snapshot.entity();
+
+            final PreparedUpdate<E> prepared = preparedUpdate.get();
+
+            final E updated;
+
+            if (prepared == null) {
+                updated = this.propertyRegistry.copy(previous);
+
+                update.accept(updated);
+
+                preparedUpdate.set(new PreparedUpdate<>(snapshot, updated));
+            } else {
+                if (snapshot.revision() != prepared.snapshot().revision() || !this.propertyRegistry.changes(prepared.snapshot().entity(), previous, false).isEmpty()) {
+                    throw new ConcurrentModificationException("Entity %s changed during reservation recovery".formatted(id));
+                }
+
+                updated = prepared.updated();
+            }
+
+            if (!previous.getId().equals(updated.getId())) {
+                throw new IllegalArgumentException("Entity ID cannot be modified");
+            }
+
+            final Map<String, Object> changes = this.propertyRegistry.changes(previous, updated, false);
+
+            if (changes.isEmpty()) {
+                return;
+            }
+
+            this.verifyLease();
+
+            final Runnable rollback = this.indexRegistry.reserveUnique(previous, updated);
+
+            if (this.persistentStorage != null) {
+                final Map<String, Object> persistentChanges = this.propertyRegistry.changes(previous, updated, true);
+
+                if (!persistentChanges.isEmpty()) {
+                    try {
+                        this.preparePersistentMutation(id);
+
+                        this.verifyLease();
+
+                        if (!this.persistentStorage.update(id, snapshot.revision(), persistentChanges)) {
+                            throw new ConcurrentModificationException("Entity %s revision has changed".formatted(id));
+                        }
+                    } catch (final RuntimeException exception) {
+                        this.rollback(rollback, exception);
+
+                        throw exception;
+                    }
+
+                    this.indexRegistry.update(Tier.REDIS, previous, updated);
+                }
+            } else {
+                this.write(this.authoritativeTier, updated);
+            }
+
+            for (final Tier tier : WRITE_ORDER) {
+                if (tier == this.authoritativeTier || !this.assignedTiers.contains(tier)) {
+                    continue;
+                }
+
+                this.write(tier, updated);
+            }
+        }, onSuccess, onFailure);
+    }
+
+    @Override
+    public final <Value extends Number> void increment(final E entity, final Property<E, Value> property, final Value amount, final Runnable onSuccess, final Consumer<Throwable> onFailure) {
+        if (!this.propertyRegistry.contains(property)) {
+            onFailure.accept(new IllegalArgumentException("Property is not registered"));
+            return;
         }
 
-        if (tenantScope == null) {
-            throw new IllegalArgumentException("Invalid tenant scope");
+        this.update(entity, updated -> property.set(updated, this.calculate(property.get(updated), amount, false)), onSuccess, onFailure);
+    }
+
+    @Override
+    public final <Value extends Number> void decrement(final E entity, final Property<E, Value> property, final Value amount, final Runnable onSuccess, final Consumer<Throwable> onFailure) {
+        if (!this.propertyRegistry.contains(property)) {
+            onFailure.accept(new IllegalArgumentException("Property is not registered"));
+            return;
         }
 
-        if (coherenceScope == null) {
-            throw new IllegalArgumentException("Invalid coherence scope");
-        }
+        this.update(entity, updated -> property.set(updated, this.calculate(property.get(updated), amount, true)), onSuccess, onFailure);
+    }
 
-        if (coherenceScope == CoherenceScope.DISTRIBUTED && !assignedTiers.contains(Tier.REDIS)) {
-            throw new IllegalArgumentException("Distributed coherence requires Redis");
-        }
+    @Override
+    public final <Value extends Number> void incrementBuffered(final E entity, final Property<E, Value> property, final Value amount) {
+        this.bufferedMutationRegistry.increment(entity, property, amount);
+    }
 
-        this.database = database;
-        this.entityType = entityType;
-        this.namespace = namespace;
-        this.tableName = tableName;
-        this.assignedTiers = Set.copyOf(assignedTiers);
-        this.tenantScope = tenantScope;
-        this.coherenceScope = coherenceScope;
-
-        this.authoritativeTier = this.resolveAuthoritativeTier();
-
-        this.propertyRegistry = new PropertyRegistry<>(entityType, propertyType);
-
-        final Map<Tier, Storage<UUID, E>> storages = new EnumMap<>(Tier.class);
-
-        for (final Tier tier : this.assignedTiers) {
-            final String name = tier == Tier.POSTGRES ? this.tableName : this.namespace;
-
-            storages.put(tier, database.getStorageProvider(tier).createEntityStorage(entityType, name, this.propertyRegistry.getPropertyMap(), this.tenantScope));
-        }
-
-        this.storages = Map.copyOf(storages);
-
-        this.indexRegistry = new IndexRegistry<>(database, this.propertyRegistry, namespace, this.assignedTiers, this.tenantScope);
-
-        this.persistentStorage = this.resolvePersistentStorage();
-
-        this.distributedStorageProvider = this.resolveDistributedStorageProvider();
-
-        this.distributedNamespace = this.distributedStorageProvider != null ? this.storages.get(Tier.REDIS).getNamespace() : null;
-
-        this.publisher = this.coherenceScope == CoherenceScope.DISTRIBUTED ? this.distributedStorageProvider.openChannel(this.distributedNamespace, this::invalidateLocal) : null;
+    @Override
+    public final <Value extends Number> void decrementBuffered(final E entity, final Property<E, Value> property, final Value amount) {
+        this.bufferedMutationRegistry.decrement(entity, property, amount);
     }
 
     @Override
@@ -270,160 +469,20 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         return Set.copyOf(entities.values());
     }
 
-    @Override
-    public final void save(final E entity, final Runnable onSuccess, final Consumer<Throwable> onFailure) {
-        this.mutate(entity.getId(), () -> {
-            final Storage<UUID, E> authoritativeStorage = this.storages.get(this.authoritativeTier);
-
-            if (authoritativeStorage.contains(entity.getId())) {
-                throw new DuplicateEntityException(entity.getId());
-            }
-
-            final E copy = this.propertyRegistry.copy(entity);
-
-            this.verifyLease();
-            final Runnable rollback = this.indexRegistry.reserveUnique(null, copy);
-
-            if (this.authoritativeTier == Tier.POSTGRES) {
-                try {
-                    this.preparePersistentMutation(copy.getId());
-                    this.verifyLease();
-                    authoritativeStorage.save(copy.getId(), copy);
-                } catch (final RuntimeException exception) {
-                    this.rollback(rollback, exception);
-
-                    throw exception;
-                }
-            } else {
-                this.write(this.authoritativeTier, copy);
-            }
-
-            for (final Tier tier : WRITE_ORDER) {
-                if (tier == this.authoritativeTier || !this.assignedTiers.contains(tier)) {
-                    continue;
-                }
-
-                this.write(tier, copy);
-            }
-        }, onSuccess, onFailure);
+    public final void flushBufferedMutations() {
+        this.bufferedMutationRegistry.flush((mutation, onFailure) -> this.update(mutation.entity(), updated -> mutation.changes().forEach((property, amount) -> this.applyBufferedMutation(updated, property, amount)), () -> {}, onFailure));
     }
 
-    @Override
-    public final void delete(final E entity, final Runnable onSuccess, final Consumer<Throwable> onFailure) {
-        this.mutate(entity.getId(), () -> {
-            final UUID id = entity.getId();
-
-            final Optional<MutationSnapshot<E>> result = this.getMutationSnapshot(id);
-
-            if (result.isEmpty()) {
-                for (final Tier tier : WRITE_ORDER) {
-                    if (tier == this.authoritativeTier || !this.assignedTiers.contains(tier)) {
-                        continue;
-                    }
-
-                    this.remove(tier, id);
-                }
-
-                return;
-            }
-
-            final MutationSnapshot<E> snapshot = result.get();
-
-            if (this.persistentStorage != null) {
-                this.preparePersistentMutation(id);
-
-                this.verifyLease();
-                if (!this.persistentStorage.delete(id, snapshot.revision())) {
-                    throw new ConcurrentModificationException("Entity %s revision has changed".formatted(id));
-                }
-
-                this.indexRegistry.delete(Tier.REDIS, snapshot.entity());
-            } else {
-                this.remove(this.authoritativeTier, id);
-            }
-
-            for (final Tier tier : WRITE_ORDER) {
-                if (tier == this.authoritativeTier || !this.assignedTiers.contains(tier)) {
-                    continue;
-                }
-
-                this.remove(tier, id);
-            }
-        }, onSuccess, onFailure);
+    public final boolean hasBufferedMutations() {
+        return !this.bufferedMutationRegistry.isEmpty();
     }
 
-    @Override
-    public final void update(final E entity, final Consumer<E> update, final Runnable onSuccess, final Consumer<Throwable> onFailure) {
-        final AtomicReference<PreparedUpdate<E>> preparedUpdate = new AtomicReference<>();
+    public final Map<UUID, FailedBufferedMutation<E>> getFailedBufferedMutations() {
+        return this.bufferedMutationRegistry.getFailures();
+    }
 
-        this.mutate(entity.getId(), () -> {
-            final UUID id = entity.getId();
-
-            final MutationSnapshot<E> snapshot = this.getMutationSnapshot(id).orElseThrow();
-
-            final E previous = snapshot.entity();
-
-            final PreparedUpdate<E> prepared = preparedUpdate.get();
-
-            final E updated;
-
-            if (prepared == null) {
-                updated = this.propertyRegistry.copy(previous);
-
-                update.accept(updated);
-
-                preparedUpdate.set(new PreparedUpdate<>(snapshot, updated));
-            } else {
-                if (snapshot.revision() != prepared.snapshot().revision() || !this.propertyRegistry.changes(prepared.snapshot().entity(), previous, false).isEmpty()) {
-                    throw new ConcurrentModificationException("Entity %s changed during reservation recovery".formatted(id));
-                }
-
-                updated = prepared.updated();
-            }
-
-            if (!previous.getId().equals(updated.getId())) {
-                throw new IllegalArgumentException("Entity ID cannot be modified");
-            }
-
-            final Map<String, Object> changes = this.propertyRegistry.changes(previous, updated, false);
-
-            if (changes.isEmpty()) {
-                return;
-            }
-
-            this.verifyLease();
-            final Runnable rollback = this.indexRegistry.reserveUnique(previous, updated);
-
-            if (this.persistentStorage != null) {
-                final Map<String, Object> persistentChanges = this.propertyRegistry.changes(previous, updated, true);
-
-                if (!persistentChanges.isEmpty()) {
-                    try {
-                        this.preparePersistentMutation(id);
-                        this.verifyLease();
-                        if (!this.persistentStorage.update(id, snapshot.revision(), persistentChanges)) {
-                            throw new ConcurrentModificationException("Entity %s revision has changed".formatted(id));
-                        }
-                    } catch (final RuntimeException exception) {
-                        this.rollback(rollback, exception);
-
-                        throw exception;
-                    }
-
-                    this.indexRegistry.update(Tier.REDIS, previous, updated);
-                }
-            } else {
-                this.write(this.authoritativeTier, updated);
-            }
-
-            for (final Tier tier : WRITE_ORDER) {
-                if (tier == this.authoritativeTier || !this.assignedTiers.contains(tier)) {
-                    continue;
-                }
-
-                this.write(tier, updated);
-            }
-        }, onSuccess, onFailure);
+    public final void resolveBufferedMutationFailure(final UUID id, final boolean committed) {
+        this.bufferedMutationRegistry.resolveFailure(id, committed);
     }
 
     private Optional<MutationSnapshot<E>> getMutationSnapshot(final UUID id) {
@@ -803,6 +862,49 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
             return this.indexRegistry.repairUniqueReservation(property, exception, current.orElse(null));
         });
+    }
+
+    @SuppressWarnings("unchecked")
+    private <Value extends Number> Value calculate(final Value current, final Value amount, final boolean subtract) {
+        if (current == null || amount == null) {
+            throw new IllegalArgumentException("Numeric values cannot be null");
+        }
+
+        final Number result = switch (current) {
+            case final Integer value -> subtract ? Math.subtractExact(value, amount.intValue()) : Math.addExact(value, amount.intValue());
+            case final Long value -> subtract ? Math.subtractExact(value, amount.longValue()) : Math.addExact(value, amount.longValue());
+            case final Float value -> subtract ? value - amount.floatValue() : value + amount.floatValue();
+            case final Double value -> subtract ? value - amount.doubleValue() : value + amount.doubleValue();
+            default -> throw new IllegalArgumentException("Unsupported numeric type: " + current.getClass().getName());
+        };
+
+        if ((result instanceof final Double value && !Double.isFinite(value)) || (result instanceof final Float floatValue && !Float.isFinite(floatValue))) {
+            throw new ArithmeticException("Non-finite numeric result");
+        }
+
+        return (Value) result;
+    }
+
+    private <Value> void applyBufferedMutation(final E entity, final Property<E, Value> property, final Number amount) {
+        final Value current = property.get(entity);
+
+        if (current == null) {
+            throw new IllegalArgumentException("Numeric property cannot be null");
+        }
+
+        final Number result = switch (current) {
+            case final Integer value -> Math.toIntExact(Math.addExact(value.longValue(), amount.longValue()));
+            case final Long value -> Math.addExact(value, amount.longValue());
+            case final Float value -> (float) (value.doubleValue() + amount.doubleValue());
+            case final Double value -> value + amount.doubleValue();
+            default -> throw new IllegalArgumentException("Unsupported numeric property");
+        };
+
+        if ((result instanceof final Float floatValue && !Float.isFinite(floatValue)) || (result instanceof final Double doubleValue && !Double.isFinite(doubleValue))) {
+            throw new ArithmeticException("Non-finite numeric result");
+        }
+
+        property.set(entity, property.getValueType().cast(result));
     }
 
     private record Lookup(UUID id, Set<Tier> tiers) {

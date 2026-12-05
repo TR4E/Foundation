@@ -67,6 +67,12 @@ The default conditional methods and `createIndex` throw `UnsupportedOperationExc
 | `TenantScope` | `SHARED`, `ISOLATED` | Select shared backend data or tenant-partitioned Redis keys and PostgreSQL rows. |
 | `CoherenceScope` | `STANDALONE`, `DISTRIBUTED` | Select standalone cache behavior or Redis-based cross-instance coherence. |
 
+## Numerical mutations
+
+`Holder` exposes `increment` and `decrement` with synchronous completion callbacks and `incrementBuffered` and `decrementBuffered` for local accumulation. Use the registered property instance and matching `Integer`, `Long`, `Float`, or `Double` amount. An unregistered immediate descriptor invokes the failure callback. A closed registry rejects buffered submissions synchronously. An accepted buffered call can still fail during a later flush. The Engine owns scheduling and the concrete Holder exposes inspection and manual resolution. [Installation guide](../INSTALLATION.md#numerical-mutations) · [Round Seven fix verification](../TEST.md#round-seven-fix-verification).
+
+The `Database.requireOpen()` contract gives construction and registration a shared admission check. The Engine calls it before Holder initialization can allocate resources. The unified recheck reruns the API assertions and verifies the contract against both shutdown orderings. [Unified lifecycle recheck](../TEST.md#u-01-shutdown-admission-recheck).
+
 ## Usage
 
 Given a `Database` with `AccountHolder` registered, query a typed property directly. The [installation guide](../INSTALLATION.md#holder-registration) supplies the sample definitions and registration.

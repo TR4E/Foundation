@@ -1,0 +1,146 @@
+SLF4J(W): No SLF4J providers were found.
+SLF4J(W): Defaulting to no-operation (NOP) logger implementation
+SLF4J(W): See https://www.slf4j.org/codes.html#noProviders for further details.
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#1],SUCCESSFUL
+Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+WARNING: A Java agent has been loaded dynamically (C:\Users\Trae\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+Java HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::arrayBaseOffset has been called by com.esotericsoftware.kryo.unsafe.UnsafeUtil (file:/C:/Users/Trae/.m2/repository/com/esotericsoftware/kryo/5.6.2/kryo-5.6.2.jar)
+WARNING: Please consider reporting this to the maintainers of class com.esotericsoftware.kryo.unsafe.UnsafeUtil
+WARNING: sun.misc.Unsafe::arrayBaseOffset will be removed in a future release
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#2],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#3],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#4],FAILED
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#5],FAILED
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#6],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#7],FAILED
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#8],FAILED
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#9],FAILED
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#10],FAILED
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest,sharedScopePreservesOwnershipAcrossItsStorageTiers,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest]/[test-template:sharedScopePreservesOwnershipAcrossItsStorageTiers(java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope)]/[test-template-invocation:#11],FAILED
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacyConvertedGroupTest,convertedGroupMovesBetweenKeysAndNullWithoutSharingMutableValues,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacyConvertedGroupTest]/[test-template:convertedGroupMovesBetweenKeysAndNullWithoutSharingMutableValues(me.trae.foundation.database.api.tier.Tier)]/[test-template-invocation:#1],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacyConvertedGroupTest,convertedGroupMovesBetweenKeysAndNullWithoutSharingMutableValues,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacyConvertedGroupTest]/[test-template:convertedGroupMovesBetweenKeysAndNullWithoutSharingMutableValues(me.trae.foundation.database.api.tier.Tier)]/[test-template-invocation:#2],SUCCESSFUL
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacyConvertedGroupTest,convertedGroupMovesBetweenKeysAndNullWithoutSharingMutableValues,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacyConvertedGroupTest]/[test-template:convertedGroupMovesBetweenKeysAndNullWithoutSharingMutableValues(me.trae.foundation.database.api.tier.Tier)]/[test-template-invocation:#3],SUCCESSFUL
+phase,workers,attempts,seconds,successful_ops_per_second,mean_ms,p50_ms,p95_ms,p99_ms,max_ms,errors,error_percent,heap_start_mib,heap_peak_mib,heap_end_mib,nonheap_peak_mib,pool_avg_active,pool_peak_active,pool_peak_waiters,pool_peak_total,samples
+reconstructed-mixed,16,960,5.626482,170.62,52.103868,40.183300,137.729000,235.396500,1599.829300,0,0.0000,63.53,106.44,106.44,84.23,5.80,8,5,8,1127
+reconstructed_oracle,240,240,240,25
+round12_case,me.trae.foundation.database.engine.integration.UnifiedLegacyMixedContentionTest,mixedHotAndDisjointWorkReconcilesAuthoritativeRowsAndRedisIndexes,[engine:junit-jupiter]/[class:me.trae.foundation.database.engine.integration.UnifiedLegacyMixedContentionTest]/[method:mixedHotAndDisjointWorkReconcilesAuthoritativeRowsAndRedisIndexes()],SUCCESSFUL
+
+Test run finished after 12399 ms
+[         6 containers found      ]
+[         0 containers skipped    ]
+[         6 containers started    ]
+[         0 containers aborted    ]
+[         6 containers successful ]
+[         0 containers failed     ]
+[        15 tests found           ]
+[         0 tests skipped         ]
+[        15 tests started         ]
+[         0 tests aborted         ]
+[         8 tests successful      ]
+[         7 tests failed          ]
+
+
+Failures (7):
+  JUnit Jupiter:UnifiedLegacySharedScopeTest:sharedScopePreservesOwnershipAcrossItsStorageTiers(Set, CoherenceScope):[4] [REDIS, LOCAL], STANDALONE
+    MethodSource [className = 'me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest', methodName = 'sharedScopePreservesOwnershipAcrossItsStorageTiers', methodParameterTypes = 'java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope']
+    => java.lang.IllegalStateException: Entity absence cannot be confirmed from the requested tiers
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$fetch$0(EntityHolder.java:558)
+       me.trae.foundation.database.redis.storage.RedisStorageProvider.execute(RedisStorageProvider.java:108)
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$execute$1(EntityHolder.java:765)
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$execute$0(EntityHolder.java:772)
+       me.trae.foundation.database.concurrency.KeyLock.execute(KeyLock.java:28)
+       me.trae.foundation.database.engine.holder.EntityHolder.execute(EntityHolder.java:759)
+       me.trae.foundation.database.engine.holder.EntityHolder.fetch(EntityHolder.java:540)
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$findById$0(EntityHolder.java:358)
+       me.trae.foundation.database.concurrency.InFlight.execute(InFlight.java:38)
+       me.trae.foundation.database.engine.holder.EntityHolder.findById(EntityHolder.java:358)
+       [...]
+  JUnit Jupiter:UnifiedLegacySharedScopeTest:sharedScopePreservesOwnershipAcrossItsStorageTiers(Set, CoherenceScope):[5] [REDIS, LOCAL], DISTRIBUTED
+    MethodSource [className = 'me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest', methodName = 'sharedScopePreservesOwnershipAcrossItsStorageTiers', methodParameterTypes = 'java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope']
+    => java.lang.IllegalStateException: Entity absence cannot be confirmed from the requested tiers
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$fetch$0(EntityHolder.java:558)
+       me.trae.foundation.database.redis.storage.RedisStorageProvider.execute(RedisStorageProvider.java:108)
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$execute$1(EntityHolder.java:765)
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$execute$0(EntityHolder.java:772)
+       me.trae.foundation.database.concurrency.KeyLock.execute(KeyLock.java:28)
+       me.trae.foundation.database.engine.holder.EntityHolder.execute(EntityHolder.java:759)
+       me.trae.foundation.database.engine.holder.EntityHolder.fetch(EntityHolder.java:540)
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$findById$0(EntityHolder.java:358)
+       me.trae.foundation.database.concurrency.InFlight.execute(InFlight.java:38)
+       me.trae.foundation.database.engine.holder.EntityHolder.findById(EntityHolder.java:358)
+       [...]
+  JUnit Jupiter:UnifiedLegacySharedScopeTest:sharedScopePreservesOwnershipAcrossItsStorageTiers(Set, CoherenceScope):[7] [POSTGRES, LOCAL], STANDALONE
+    MethodSource [className = 'me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest', methodName = 'sharedScopePreservesOwnershipAcrossItsStorageTiers', methodParameterTypes = 'java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope']
+    => java.lang.IllegalStateException: Entity absence cannot be confirmed from the requested tiers
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$fetch$0(EntityHolder.java:558)
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$execute$1(EntityHolder.java:762)
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$execute$0(EntityHolder.java:772)
+       me.trae.foundation.database.concurrency.KeyLock.execute(KeyLock.java:28)
+       me.trae.foundation.database.engine.holder.EntityHolder.execute(EntityHolder.java:759)
+       me.trae.foundation.database.engine.holder.EntityHolder.fetch(EntityHolder.java:540)
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$findById$0(EntityHolder.java:358)
+       me.trae.foundation.database.concurrency.InFlight.execute(InFlight.java:38)
+       me.trae.foundation.database.engine.holder.EntityHolder.findById(EntityHolder.java:358)
+       me.trae.foundation.database.api.holder.Holder.findById(Holder.java:49)
+       [...]
+  JUnit Jupiter:UnifiedLegacySharedScopeTest:sharedScopePreservesOwnershipAcrossItsStorageTiers(Set, CoherenceScope):[8] [REDIS, POSTGRES], STANDALONE
+    MethodSource [className = 'me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest', methodName = 'sharedScopePreservesOwnershipAcrossItsStorageTiers', methodParameterTypes = 'java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope']
+    => java.lang.IllegalStateException: Entity absence cannot be confirmed from the requested tiers
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$fetch$0(EntityHolder.java:558)
+       me.trae.foundation.database.redis.storage.RedisStorageProvider.execute(RedisStorageProvider.java:108)
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$execute$1(EntityHolder.java:765)
+       me.trae.foundation.database.postgres.storage.PostgresStorage.lambda$execute$0(PostgresStorage.java:195)
+       org.jooq.impl.DefaultDSLContext.connectionResult(DefaultDSLContext.java:727)
+       me.trae.foundation.database.postgres.storage.PostgresStorage.execute(PostgresStorage.java:179)
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$execute$0(EntityHolder.java:769)
+       me.trae.foundation.database.concurrency.KeyLock.execute(KeyLock.java:28)
+       me.trae.foundation.database.engine.holder.EntityHolder.execute(EntityHolder.java:759)
+       me.trae.foundation.database.engine.holder.EntityHolder.fetch(EntityHolder.java:540)
+       [...]
+  JUnit Jupiter:UnifiedLegacySharedScopeTest:sharedScopePreservesOwnershipAcrossItsStorageTiers(Set, CoherenceScope):[9] [REDIS, POSTGRES], DISTRIBUTED
+    MethodSource [className = 'me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest', methodName = 'sharedScopePreservesOwnershipAcrossItsStorageTiers', methodParameterTypes = 'java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope']
+    => java.lang.IllegalStateException: Entity absence cannot be confirmed from the requested tiers
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$fetch$0(EntityHolder.java:558)
+       me.trae.foundation.database.redis.storage.RedisStorageProvider.execute(RedisStorageProvider.java:108)
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$execute$1(EntityHolder.java:765)
+       me.trae.foundation.database.postgres.storage.PostgresStorage.lambda$execute$0(PostgresStorage.java:195)
+       org.jooq.impl.DefaultDSLContext.connectionResult(DefaultDSLContext.java:727)
+       me.trae.foundation.database.postgres.storage.PostgresStorage.execute(PostgresStorage.java:179)
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$execute$0(EntityHolder.java:769)
+       me.trae.foundation.database.concurrency.KeyLock.execute(KeyLock.java:28)
+       me.trae.foundation.database.engine.holder.EntityHolder.execute(EntityHolder.java:759)
+       me.trae.foundation.database.engine.holder.EntityHolder.fetch(EntityHolder.java:540)
+       [...]
+  JUnit Jupiter:UnifiedLegacySharedScopeTest:sharedScopePreservesOwnershipAcrossItsStorageTiers(Set, CoherenceScope):[10] [POSTGRES, REDIS, LOCAL], STANDALONE
+    MethodSource [className = 'me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest', methodName = 'sharedScopePreservesOwnershipAcrossItsStorageTiers', methodParameterTypes = 'java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope']
+    => java.lang.IllegalStateException: Entity absence cannot be confirmed from the requested tiers
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$fetch$0(EntityHolder.java:558)
+       me.trae.foundation.database.redis.storage.RedisStorageProvider.execute(RedisStorageProvider.java:108)
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$execute$1(EntityHolder.java:765)
+       me.trae.foundation.database.postgres.storage.PostgresStorage.lambda$execute$0(PostgresStorage.java:195)
+       org.jooq.impl.DefaultDSLContext.connectionResult(DefaultDSLContext.java:727)
+       me.trae.foundation.database.postgres.storage.PostgresStorage.execute(PostgresStorage.java:179)
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$execute$0(EntityHolder.java:769)
+       me.trae.foundation.database.concurrency.KeyLock.execute(KeyLock.java:28)
+       me.trae.foundation.database.engine.holder.EntityHolder.execute(EntityHolder.java:759)
+       me.trae.foundation.database.engine.holder.EntityHolder.fetch(EntityHolder.java:540)
+       [...]
+  JUnit Jupiter:UnifiedLegacySharedScopeTest:sharedScopePreservesOwnershipAcrossItsStorageTiers(Set, CoherenceScope):[11] [POSTGRES, REDIS, LOCAL], DISTRIBUTED
+    MethodSource [className = 'me.trae.foundation.database.engine.integration.UnifiedLegacySharedScopeTest', methodName = 'sharedScopePreservesOwnershipAcrossItsStorageTiers', methodParameterTypes = 'java.util.Set, me.trae.foundation.database.api.coherence.CoherenceScope']
+    => java.lang.IllegalStateException: Entity absence cannot be confirmed from the requested tiers
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$fetch$0(EntityHolder.java:558)
+       me.trae.foundation.database.redis.storage.RedisStorageProvider.execute(RedisStorageProvider.java:108)
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$execute$1(EntityHolder.java:765)
+       me.trae.foundation.database.postgres.storage.PostgresStorage.lambda$execute$0(PostgresStorage.java:195)
+       org.jooq.impl.DefaultDSLContext.connectionResult(DefaultDSLContext.java:727)
+       me.trae.foundation.database.postgres.storage.PostgresStorage.execute(PostgresStorage.java:179)
+       me.trae.foundation.database.engine.holder.EntityHolder.lambda$execute$0(EntityHolder.java:769)
+       me.trae.foundation.database.concurrency.KeyLock.execute(KeyLock.java:28)
+       me.trae.foundation.database.engine.holder.EntityHolder.execute(EntityHolder.java:759)
+       me.trae.foundation.database.engine.holder.EntityHolder.fetch(EntityHolder.java:540)
+       [...]

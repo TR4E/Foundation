@@ -1,0 +1,10 @@
+gate,passed
+historical matrix,False
+sustained replay,True
+mixed oracle,True
+retention oracle,True
+all existing cases,True
+all added cases,True
+round one defect triggers,True
+round two defect triggers,True
+redis replacement paths,True

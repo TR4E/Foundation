@@ -19,7 +19,7 @@ Application classes implement the `Entity` interface and own their UUID. The [in
 | Verification result | Outcome |
 | --- | --- |
 | Historical technical score | **100/100 (10/10)** in Rounds Four and Five |
-| Unified technical recheck | **690.90/700**. Rounds Three through Seven each scored 100/100. |
+| Historical unified recheck | **690.90/700** under the earlier rubric, which included historical source preservation. |
 | Unified automated tests | **139/139 passed**, including the original U-01 case and two shutdown ordering regressions. |
 | Module assessments | **10/10** for each of the six modules |
 | Round-five defects and resource leaks | **0** newly confirmed production defects, **0** confirmed leaks within the tested duration |
@@ -30,7 +30,7 @@ Round five added concurrent mutation, backend interruption, profiling, and reten
 
 Round Seven verifies immediate and buffered numerical mutations. The first attempt scored **70/100** after reproducing four defects, including silent loss of accepted deltas. The repeat scored **100/100** under the same numerical rubric, passed all 136 tests, and reconciled the **100-million-call** workload across all 2,000 entities. The numerical release gate passed within the tested scope. [Fix verification](TEST.md#round-seven-fix-verification) · [Original failed attempt](TEST.md#round-seven-numerical-mutations) · [Numerical mutation usage](INSTALLATION.md#numerical-mutations).
 
-The unified recheck passed the local release gate and raised the assessment from **626.36/700 to 690.90/700**. A closed Engine now rejects Holder construction before it creates PostgreSQL storage or opens a Redis subscription. All **117,301,440** numerical submissions reconciled again. The original Round One and Two case rosters remain unavailable, so both scores retain a coverage deduction. [Unified recheck and raw evidence](TEST.md#unified-rounds-17-recheck) · [Prior unified result](TEST.md#unified-rounds-17-verification).
+The unified recheck passed the local release gate and raised the assessment from **626.36/700 to 690.90/700** under the rubric in use at the time. A closed Engine now rejects Holder construction before it creates PostgreSQL storage or opens a Redis subscription. All **117,301,440** numerical submissions reconciled again. Current unified runs score executable verification and report historical source preservation separately. [Current scoring](TEST.md#current-unified-scoring) · [Unified recheck and raw evidence](TEST.md#unified-rounds-17-recheck) · [Prior unified result](TEST.md#unified-rounds-17-verification).
 
 A separate reconstruction of the Round One and Two requirements passed **106/106 tests** and scored **91.67/100 for each round**. All correctness and reliability criteria passed. One run of the 1,000-worker indexed-update workload missed the zero-error stress criterion. The diagnostic repeat completed without errors. [Independent replacement criteria and results](TEST.md#reconstructed-round-one-and-round-two-verification).
 

@@ -8,7 +8,7 @@
   <a href="https://www.postgresql.org/"><img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white"></a>
   <a href="https://redis.io/"><img alt="Redis 7" src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white"></a>
   <a href="#unified-rounds-17-recheck"><img alt="139 of 139 unified tests passed" src="https://img.shields.io/badge/Tests-139%2F139-2ea44f"></a>
-  <a href="#unified-rounds-17-recheck"><img alt="Unified verified score 690.90 out of 700" src="https://img.shields.io/badge/Unified%20score-690.90%2F700-2ea44f"></a>
+  <a href="#unified-rounds-17-recheck"><img alt="Historical unified score 690.90 out of 700" src="https://img.shields.io/badge/Historical%20unified%20score-690.90%2F700-2ea44f"></a>
 </p>
 
 <p align="center"><strong>Unified Rounds 1–7 recheck · 139/139 tests passed · 100 million buffered submissions reconciled · Local release gate passed</strong></p>
@@ -37,6 +37,7 @@ Round five reran all 86 original cases, added four cross-module integration test
 - [Unified Rounds 1–7 verification](#unified-rounds-17-verification)
 - [Unified Rounds 1–7 recheck](#unified-rounds-17-recheck)
 - [Reconstructed Round One and Round Two verification](#reconstructed-round-one-and-round-two-verification)
+- [Current unified scoring](#current-unified-scoring)
 - [Shared runner verification](#shared-runner-verification)
 - [Reproducing tests](#reproducing-tests)
 - [Verification evidence](#verification-evidence)
@@ -647,7 +648,7 @@ All **137 existing cases and two new cases passed** on one production snapshot, 
 | Seven | 90.00/100 | 100/100 | All ten numerical criteria passed. |
 | **Combined** | **626.36/700** | **690.90/700** | **Local release gate passed** |
 
-The calculation retains the previous eleven equally weighted categories for Rounds One through Six and the ten-category numerical rubric for Round Seven. The earlier resource and shutdown deductions were restored by the three shared shutdown cases. Round One and Two still reserve half of their functional category for the unavailable original rosters. Searches covered local Git history, reflogs, unreachable commits, and the retained archives. The reconstruction maps documented requirements to assertions executed in this run and uses no invented case IDs. The two recovered historical selections contain 83 and 86 original cases respectively. [Scoring gates](Database-Engine/src/test/unified/recheck/csv/unified-score-gates.csv) · [Roster search](Database-Engine/src/test/unified/recheck/etc/historical-roster-search.txt) · [Reconstructed requirements](Database-Engine/src/test/unified/recheck/csv/reconstructed-requirements.csv) · [Source-level roster matches](Database-Engine/src/test/unified/recheck/csv/unified-roster-match.csv).
+That historical calculation retained eleven equally weighted categories for Rounds One through Six and the ten-category numerical rubric for Round Seven. The three shared shutdown cases restored the earlier resource and shutdown deductions. Round One and Two each reserved half of their functional category for the unavailable original rosters under that rubric. Searches covered local Git history, reflogs, unreachable commits, and the retained archives. The reconstruction maps documented requirements to assertions executed in this run and uses no invented case IDs. The two recovered historical selections contain 83 and 86 original cases respectively. [Historical scoring gates](Database-Engine/src/test/unified/recheck/csv/unified-score-gates.csv) · [Roster search](Database-Engine/src/test/unified/recheck/etc/historical-roster-search.txt) · [Reconstructed requirements](Database-Engine/src/test/unified/recheck/csv/reconstructed-requirements.csv) · [Source-level roster matches](Database-Engine/src/test/unified/recheck/csv/unified-roster-match.csv).
 
 ### U-01 shutdown admission recheck
 
@@ -728,13 +729,27 @@ The workloads above completed with zero operation errors. The 100-million-call n
 
 The first unified run completed the workloads and returned exit 1 because of a report phase-name mismatch and an incorrect JFR entry point. The corrected report pipeline returned exit 0 against the preserved logs and recordings. The supplemental Windows run also reproduced the two expected converter failures on the archived R3 sources and passed all eight converter checks on the archived R4 sources. The final Windows launcher passed the 90-case `tests-only` profile and exited cleanly. A WSL check exercised actual systemd CPU, memory, swap and process limits, the inherited file-size limit, and timeout cleanup. Native end-to-end execution on the dedicated Ubuntu server and full-length advanced soaks remain unverified for this refactor. [Original run status](Database-Engine/src/test/unified/refactor/etc/run-status.txt) · [Report replay](Database-Engine/src/test/unified/refactor/etc/replay-status.txt) · [Supplemental Windows phases](Database-Engine/src/test/unified/refactor/csv/supplemental-phases.csv) · [Final Windows smoke](Database-Engine/src/test/unified/refactor/etc/windows-final-smoke.txt) · [WSL scope check](Database-Engine/src/test/unified/refactor/etc/wsl-scope-check.txt) · [Final audit](Database-Engine/src/test/unified/refactor/etc/final-audit.txt).
 
+## Current unified scoring
+
+`unified-round-scores.csv` assesses each round out of 100 using the current campaign's executable criteria. The combined technical assessment sums all seven scores. A **700/700** requires full current verification for every round. The release gate also checks the full regression results and shared shutdown cases. Published historical scores remain unchanged.
+
+| Rounds | Evidence required for full credit |
+| --- | --- |
+| One and Two | All twelve independently reconstructed criteria for each round, the named defect-trigger replays, and shared shutdown checks. The reconstructed criteria require live case results, persistence checks, sustained warm reads, retention, and the zero-error benchmark matrix. |
+| Three and Four | The named current regression methods and their expected invocation counts, the archived converter controls that establish the before-and-after behavior, and the full benchmark matrix. `unified-current-case-coverage.csv` identifies missing or unexpected cases. |
+| Five | The regression suite, full benchmark matrix, controlled warm-read comparison with JFR evidence, and authoritative retention and lifecycle checks. |
+| Six | The required workload matrix, fault recovery, lifecycle and safety checks, JFR evidence, and the full configured soak. |
+| Seven | The ten numerical criteria, reconciled benchmark workloads and steady-state soak, and shared shutdown admission checks. |
+
+`unified-historical-roster-preservation.csv` reports original assessments and source preservation separately. Rounds One and Two have unavailable original rosters. Rounds Three and Four report exact source matches against their manifests. Rounds Five through Seven have no source-roster audit in the unified profile. A missing original roster or a changed historical source does not reduce a current technical score when the independent executable criteria pass. The [reconstructed criteria](Database-Engine/src/test/unified/csv/round-one-two-criteria.csv), [current case manifest](Database-Engine/src/test/unified/csv/current-executable-cases.csv), and [historical source manifests](Database-Engine/src/test/unified/csv/historical-rosters.csv) describe the evidence for each assessment.
+
 ## Reproducing tests
 
 The [Windows launcher](run-database-docker.ps1) and [Ubuntu launcher](run-database-ubuntu.sh) live in the Database module root. They use the same [campaign](Database-Engine/src/test/py/campaign.py), [workload plans](Database-Engine/src/test/py/campaign_workloads.py), Java classes, and scoring scripts. All six modules keep Maven-managed tests in their standard `src/test/java/` packages. Engine integration classes live in `src/test/integration/`. Each Engine round keeps Java harnesses directly under the round directory, Python under `py/`, tabular evidence under `csv/`, and logs, JFR recordings, and reports under `etc/`. The historical runner sources are archived with their evidence.
 
 Unified mode runs the Round Six smoke and a separate full mixed-workload soak with the configured `--soak-seconds` duration, 180 seconds by default. The full soak earns credit only with a duration-limited run, successful calls, authoritative reconciliation, and both GC checkpoints. Check `soak-results.csv` for measurements and `round6-soak-status.csv` for the verdict, including an operation-budget or deadline cap. The historical standalone `round6` profile retains its smoke workload, and the advanced profiles retain their separate scalability sweeps.
 
-`unified-roster-match.csv` records each Round Three and Four source comparison. The verifier normalizes CRLF to LF and accepts a uniquely relocated source in the same module only when its SHA-256 matches the historical manifest. Actual source edits still lose exact-roster credit. Unified exits nonzero for incomplete required Round Three or Four roster evidence or an incomplete Round Six full soak, even when all 139 current regression tests pass. The documented Round One and Two historical-roster deductions remain in effect.
+`unified-roster-match.csv` records each Round Three and Four source comparison. The verifier normalizes CRLF to LF and accepts a uniquely relocated source in the same module only when its SHA-256 matches the historical manifest. The historical preservation report retains this strict comparison. Unified still exits nonzero when required current evidence is missing or fails, including an incomplete Round Six full soak.
 
 Add ordinary cases to the owning module’s Maven test package. Register a new benchmark or verification workload in the shared Python plan and keep its Java entry point beside the other harnesses for that round. Historical scoring gates continue to use the case counts and operation budgets defined for their original scope.
 

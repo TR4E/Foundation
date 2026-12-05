@@ -207,6 +207,7 @@ if mode == "unified":
 else:
     workload_ok = perf_ok and scale_ok
 gate = original_ok and integrity_ok and fault_ok and life_ok and soak_ok and audit_ok and workload_ok and all(r["status"] != "scheduled" or phases.get("r6-" + r["phase"]) == 0 for r in plan)
+write("round6-verification-gate.csv", ("status",), [{"status": "PASS" if gate else "INCOMPLETE"}])
 summary = [
     f"Round six profile: {mode}",
     f"Campaign gate: {'PASS' if gate else 'FAILED OR INCOMPLETE'}",

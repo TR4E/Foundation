@@ -195,8 +195,7 @@ def reconstruction_phases(contents):
 
 
 def reconstructed_report(run):
-    # Scorer inputs are a view of the same live results. They do not replace the
-    # original unified historical roster scores or the preserved reconstruction.
+    # The independent scorer receives a view of the current campaign evidence.
     root = run.results
     (root / "existing.log").write_text(read(root / "engine-tests.log"), encoding="utf-8")
     contents = read(root / "phases.csv")
@@ -345,7 +344,8 @@ def main():
                     "round5/RoundFiveWarmReads.java", "round5/RoundFiveRetention.java", "round6/RunRoundSixIntegration.java",
                     "round6/py/report.py", "round7/RunNumericalIntegration.java", "round7/py/report.py", "round7/py/admission-comparison.py",
                     "unified/RunHistoricalChecks.java", "unified/py/report.py", "unified/py/score-round-one-two.py",
-                    "unified/csv/round-one-two-criteria.csv", "unified/csv/historical-rosters.csv", "round6/etc/docker-guard.sh",
+                    "unified/csv/round-one-two-criteria.csv", "unified/csv/current-executable-cases.csv",
+                    "unified/csv/historical-rosters.csv", "round6/etc/docker-guard.sh",
                     "py/docker_backend.py", "py/jdk_metadata.py")
         missing = [source for source in required if not (test / source).is_file()]
         if missing:

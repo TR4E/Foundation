@@ -167,18 +167,29 @@ class VerificationTest(unittest.TestCase):
             self.assertEqual(1, reports(TEST, self.root, "unified", 180))
             self.assertEqual(0, reports(TEST, self.root, "round6", 180))
 
-    def test_unified_scores_require_exact_rosters_and_full_soak(self):
+    def test_current_technical_scores_separate_rosters_and_require_independent_evidence(self):
         reporter = load(HERE / "report.py", "unified_report")
         found = {"engine-tests": 48, "numerical-previous-tests": 5, "numerical-integrity": 41, "historical-1": 5, "historical-2": 4,
                  "historical-3": 41, "historical-4": 44, "historical-shutdown-resources": 1, "historical-shutdown-resources-repeat": 1,
-                 "historical-shutdown-ordering": 2, "historical-shutdown-ordering-repeat": 2}
+                 "historical-shutdown-ordering": 2, "historical-shutdown-ordering-repeat": 2, "archived-R4-converter": 8}
+        criteria = rows(reporter.CRITERIA / "round-one-two-criteria.csv")
+        cases = rows(reporter.CRITERIA / "current-executable-cases.csv")
+        affirmed = [{**row, "status": "passed", "unmet_requirements": ""} for row in criteria]
+        phases = list(found) + ["maven-tests", "benchmark-reads", "benchmark-mutations", "reconstructed-report",
+                                "numerical-lifecycle", "numerical-outages", "numerical-soak", "numerical-jfr-summary"]
         inputs = {
             "surefire.csv": [{"module": "Database-API", "tests": 42}],
+            "reactor-cases.csv": [{**row, "status": "passed"} for row in cases if row["scope"] == "reactor" for _ in range(int(row["invocations"]))],
+            "current-executable-cases.csv": cases,
+            "round-one-two-criteria.csv": criteria,
+            "criterion-results.csv": affirmed,
+            "phases.csv": [{"phase": phase, "exit_code": "0"} for phase in phases] + [{"phase": "archived-R3-converter", "exit_code": "1"}],
             "lifecycle-retention.csv": [{"checkpoint": "closed", "redis_clients": "0", "pg_sessions": "0", "lease_queue": "0"}] * 10,
             "memory-retention.csv": [{"checkpoint": name, "local_entities": "0", "local_unique_keys": "0", "local_group_keys": "0",
                                        "key_lock_entries": "0", "in_flight_entries": "0"}
                                       for name in ("steady-initial-forced-gc", "steady-end-forced-gc", *["cycle-cleanup"] * 20)],
-            "numerical-scores.csv": [{"criterion": name, "points": "10"} for name in ("Shutdown admission", *map(str, range(9)))],
+            "numerical-scores.csv": [{"criterion": name, "points": "10"} for name in (
+                "Shutdown admission", "Scheduler, direct registration and cleanup", "Concurrent mutation accounting", *map(str, range(7)))],
             "numerical-persistence.csv": [{"verified_calls": 3_258_373, "result": "verified"}] * 35
                                           + [{"verified_calls": 3_258_385, "result": "verified"}],
         }
@@ -186,10 +197,20 @@ class VerificationTest(unittest.TestCase):
                 "historical-shutdown-resources.log": "closed-holder-resources,attempts=3,postgres_table=false,redis_subscriptions=0",
                 "historical-shutdown-resources-repeat.log": "closed-holder-resources,attempts=3,postgres_table=false,redis_subscriptions=0",
                 "round6-faults.log": "2026,1,postgres,kill-start,true,1,1,1,passed\n2026,1,redis,kill-start,true,1,1,1,passed",
-                "round6-network.log": "2026,redis,1,1,1,passed"}
+                "round6-network.log": "2026,redis,1,1,1,passed",
+                "archived-R3-converter.log": "localUniqueIndexUsesTheSameConverterEqualityAsLookups,FAILED\nunchangedConvertedSnapshotAllowsRecoveryWithoutReplayingUpdate,FAILED"}
+        for number in ("1", "2", "3", "4"):
+            accepted = {"3", "4"} if number == "4" else {number}
+            logs[f"historical-{number}.log"] = "\n".join(
+                f"historical_case,{number},{row['class']},{row['method']},SUCCESSFUL"
+                for row in cases if row["scope"] in accepted for _ in range(int(row["invocations"])))
+
+        def junit(_, name):
+            return [8, 6, 2, 0, 0] if name == "archived-R3-converter" else [found[name], found[name], 0, 0, 0]
+
         with patch.object(reporter, "csv_rows", side_effect=lambda path: inputs.get(path.name, [])), \
              patch.object(reporter, "read", side_effect=lambda path: logs.get(path.name, "")), \
-             patch.object(reporter, "junit", side_effect=lambda _, name: [found[name], found[name], 0, 0, 0]), \
+             patch.object(reporter, "junit", side_effect=junit), \
              patch.object(reporter, "legacy", return_value=[{"attempts": 12_000, "errors": 0}] * 47 + [{"attempts": 16_000, "errors": 0}]), \
              patch.object(reporter, "warm", return_value=[{"classification": "measured", "workers": workers, "failed": 0} for workers in ("1", "1000") for _ in range(5)]), \
              patch.object(reporter, "round6", return_value=[{"failed": 0}] * 16), patch("builtins.print"):
@@ -198,15 +219,34 @@ class VerificationTest(unittest.TestCase):
                 self.assertEqual(expected_score, rows(self.root / "unified-round-scores.csv")[-1]["current_score"])
 
             inputs["round6-soak-status.csv"] = [{"status": "PASS", "reason": "duration verified"}]
+            for filename in ("baseline-full-verification.csv", "round6-verification-gate.csv", "numerical-verification-gate.csv"):
+                inputs[filename] = [{"status": "PASS"}]
             inputs["unified-roster-match.csv"] = [{"round": number, "path": str(i), "matches": "true"}
                                                   for number, count in (("3", 35), ("4", 36)) for i in range(count)]
-            run("690.9", 0)
+            run("700.0", 0)
             for row in inputs["unified-roster-match.csv"]:
                 if int(row["path"]) < 7:
                     row["matches"] = "false"
-            run("681.8", 1)
+            run("700.0", 0)
+            self.assertEqual(["UNAVAILABLE", "UNAVAILABLE", "PARTIAL", "PARTIAL"],
+                             [row["status"] for row in rows(self.root / "unified-historical-roster-preservation.csv")[:4]])
+
+            criterion = next(row for row in affirmed if row["round"] == "1" and row["criterion"] == "Performance and stress")
+            criterion["status"] = "unmet"
+            run("691.67", 1)
+            criterion["status"] = "passed"
+
+            original = logs["historical-3.log"]
+            first = original.splitlines()[0].split(",")
+            logs["historical-3.log"] = original.replace(first[3], "unrelatedReplacement", 1)
+            run("668.18", 1)
+            logs["historical-3.log"] = original
+
             inputs["round6-soak-status.csv"] = []
-            run("677.25", 1)
+            run("695.45", 1)
+            inputs["round6-soak-status.csv"] = [{"status": "PASS", "reason": "duration verified"}]
+            inputs["numerical-verification-gate.csv"] = [{"status": "FAILED"}]
+            run("690.0", 1)
 
 
 if __name__ == "__main__":

@@ -47,8 +47,8 @@ With --extreme: schedule extended checks and a one-hour soak within six hours.
 With --ultimate: schedule the extended checks and a separately bounded 24-hour soak.
 With --numerical: run Round Seven against the current revision with bounded mutation,
 recovery, lifecycle, and application simulation workloads.
-With --unified: run Rounds 1–7 on the same revision, retain per-round evidence,
-and report the seven scores. CPU, memory, timeout, disk and ownership guards still apply.
+With --unified: run Rounds 1–7 on the same revision and report seven current technical
+scores plus a separate historical roster audit. CPU, memory, timeout, disk and ownership guards still apply.
 Advanced plans stop escalating on headroom, timeout, verification or latency gates.
 
 Advanced options (positive decimal integers):

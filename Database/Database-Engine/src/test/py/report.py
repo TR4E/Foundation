@@ -122,6 +122,7 @@ full_clean = (
     and all(stages.get(name) == 0 for name in ("benchmark-reads", "benchmark-mutations", "retention", "jfr-summary"))
 )
 gate = test_clean and (mode != "full" or full_clean)
+write("baseline-full-verification.csv", [{"status": "PASS" if test_clean and full_clean else "INCOMPLETE"}])
 categories = (
     "Functional correctness", "Data integrity", "Thread safety", "Distributed concurrency",
     "Cache consistency", "Index correctness", "Tenant isolation", "Serialization and ValueConverters",

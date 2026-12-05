@@ -126,6 +126,7 @@ volume = next((row[-1] for row in persistence if row[0] == "numerical-volume-100
 failed = any(not ok and attempted for _, ok, attempted in checks) or (persistence and reported != verified) or failed_phase or soak_failed
 gate = "FAILED" if failed else (
     "PASSED WITHIN TESTED SCOPE" if score == 100 and persistence and reported == verified and soak_verified else "UNVERIFIED")
+export("numerical-verification-gate.csv", ("status",), [("PASS" if gate == "PASSED WITHIN TESTED SCOPE" else gate,)])
 report = (
     "# Round Seven numerical mutation verification\n\n"
     f"- Release gate: {gate}\n"

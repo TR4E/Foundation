@@ -1,0 +1,8 @@
+Test run finished after 21276 ms
+[        48 tests found           ]
+[         0 tests skipped         ]
+[        48 tests started         ]
+[         0 tests aborted         ]
+[        48 tests successful      ]
+[         0 tests failed          ]
+Maven exit 0, Engine integration exit 0, benchmark exit 0.

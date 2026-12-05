@@ -1,0 +1,8 @@
+Test run finished after 20643 ms
+[        44 tests found           ]
+[         0 tests skipped         ]
+[        44 tests started         ]
+[         0 tests aborted         ]
+[        44 tests successful      ]
+[         0 tests failed          ]
+Maven exit 0, Engine integration exit 0, benchmark exit 0.

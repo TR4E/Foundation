@@ -1,0 +1,10 @@
+﻿Initial and final HEAD: 343183b5aa4101470bb851f816f9266d848d628d
+Initial tracked and untracked status: clean.
+Tracked working tree, staged changes, production, POMs, documentation, original tests and historical benchmark files: unchanged.
+Final regression process completed UTC: 2026-12-05T08:11:45.3531190Z
+Elapsed from campaign capture to regression completion: 27.33 minutes.
+Original suite baseline: 86 passing. Combined final run: 90 passing.
+20 JFR recordings scrubbed of startup environment, system property and JVM-information events. Original sensitive metadata was replaced in-place in new round-five evidence.
+Test-owned JVMs, compilation and wrapper processes, and disposable containers: zero remaining.
+Historical isolation used Git archive snapshots and classpath overlays. No temporary Git worktrees were created.
+Campaign-owned temporary snapshots and generated Maven reports were removed after exporting redacted regression summaries.

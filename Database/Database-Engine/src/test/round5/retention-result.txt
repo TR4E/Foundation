@@ -1,0 +1,2 @@
+Steady-state workload: 88413 reads, 1401 acknowledged updates
+Verified 2000 persistent entities and 1401 committed increments

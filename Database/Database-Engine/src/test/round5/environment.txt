@@ -1,0 +1,20 @@
+﻿Campaign started UTC: 2026-12-05T07:44:25.6215459+00:00
+Original HEAD: 343183b5aa4101470bb851f816f9266d848d628d
+Original Git status: clean
+R3 commit: 92fd3c8ef2c410570f6cc5dab98c8108364141c8
+R4 commit: e717c6655f330a7ffee816ae45ed7398e8c292fb
+Host: Microsoft Windows 10 Pro, build 19045
+CPU: Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz, 8 physical cores, 8 logical processors
+Visible host memory: 63.92 GiB
+Java: Oracle JDK 25.0.5.0.3+1-LTS-2
+Maven: 3.9.14; offline; JAVA_HOME set for campaign processes only
+Docker: Desktop Linux engine 29.9.3; 4 CPUs; 8,330,461,184 bytes (7.76 GiB)
+PostgreSQL: 17.11; image 266d3c257594; pool four per Engine, eight over two
+Redis: 7.4.12; image 8da19c7399dc; AOF yes, appendfsync everysec
+Backend transport: host loopback; disposable containers; ports 25432 and 26379
+Benchmark and retention JVMs: -Xms256m -Xmx1g -XX:+UseG1GC
+Benchmark phases: 1 and 1,000 virtual workers; 2,000 entities; per-JVM 2s/100,000 warm-up then 5s/750,000 measured; 75s JVM deadline
+Retention: 10 virtual workers; 2,000 active entities; 180s/90,000 calls; 20x100 entity churn; 10 lifecycle repetitions; 620s JVM deadline
+JFR: profile configuration; 24 MiB cap; park/read/write 10/5/5ms; monitor enter 5ms; matched on both revisions
+Original suite: two disposable backend restart cases; original 86 test invocations; 6 minute process-tree deadline
+Campaign deadline: 45 minutes from initial capture

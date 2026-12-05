@@ -124,7 +124,27 @@ integrity_ok = phases.get("round6-integrity") == 0 and new_found == new_passed =
 fault_ok = phases.get("round6-faults") == phases.get("round6-network") == 0 and len(faults) >= 2 and all(r["outcome"] == "passed" and r["unavailable_verified"] == "true" for r in faults) and len(network) == 1 and network[0]["outcome"] == "passed"
 life_ok = phases.get("round6-lifecycle") == 0 and bool(lifecycle) and lifecycle[-1]["checkpoint"] == "final-gc" and all(r["renewal_queue"] == "0" for r in lifecycle)
 soaks = [r for r in results if r["phase"] == "soak"]
-soak_ok = phases.get("r6-soak") == 0 and len(soaks) == 1 and soaks[0]["stop_reason"] == "duration" and float(soaks[0]["seconds"]) >= soak_target and int(soaks[0]["failed"]) == 0 and int(soaks[0]["successful"]) > 0
+soak_phase = phases.get("r6-soak")
+soak_plan = next((row["status"] for row in reversed(plan) if row["phase"] == "soak"), "not scheduled")
+checkpoints = {row["checkpoint"]: row for row in memory if row["phase"] == "soak" and row.get("checkpoint") in {"initial-gc", "final-gc"}}
+reconciled = bool(re.search(r"(?m)^Authority reconciliation passed: \d+ durable entities and \d+ committed increments$", read(root / "r6-soak.log")))
+if any(int(row["failed"]) for row in soaks) or soak_phase not in (None, 0, 124, 125):
+    soak_status, soak_reason = "FAIL", "workload or reconciliation failed"
+elif soak_phase in (124, 125):
+    soak_status, soak_reason = "INCOMPLETE", "timed out" if soak_phase == 124 else "resource safeguard stopped the phase"
+elif soak_phase is None:
+    soak_status, soak_reason = ("UNVERIFIED" if mode == "round6" else "INCOMPLETE"), soak_plan
+elif len(soaks) != 1 or not reconciled or len(checkpoints) != 2:
+    soak_status, soak_reason = "INCOMPLETE", "missing measurement, reconciliation, or GC checkpoints"
+elif soaks[0]["stop_reason"] != "duration" or float(soaks[0]["seconds"]) < soak_target or int(soaks[0]["successful"]) == 0:
+    soak_status, soak_reason = "INCOMPLETE", "required duration and successful workload were not demonstrated"
+else:
+    soak_status, soak_reason = "PASS", "duration, authoritative reconciliation, and GC checkpoints verified"
+soak_ok = soak_status == "PASS"
+write("round6-soak-status.csv", ("status", "reason", "target_seconds", "measured_seconds", "successful", "failed"), [
+    {"status": soak_status, "reason": soak_reason, "target_seconds": soak_target,
+     **{key: soaks[0][field] for key, field in (("measured_seconds", "seconds"), ("successful", "successful"), ("failed", "failed")) if len(soaks) == 1}},
+])
 completed_levels = sum(len(v) == 3 for v in grouped.values())
 scale_ok = completed_levels >= 2 and any(r["phase"].startswith("entities-") for r in results) and any(r["phase"].startswith("jvms-") for r in results)
 perf_ok = phases.get("round6-jfr-summary") == 0 and bool(profiling) and completed_levels >= 2
@@ -153,10 +173,15 @@ categories = (
     ("Operational safety", audit_ok, phases.get("round6-guard-denial") is not None, "guard denial and campaign cleanup; no claims about shared host SLAs"),
 )
 checks = [{"category": name, "assessment": status(ok, ran), "criterion": criterion} for name, ok, ran, criterion in categories]
-if soaks and not soak_ok and phases.get("r6-soak") == 0:
+if soak_status != "PASS":
     for check in checks:
         if check["category"] in {"Data integrity", "Sustained reliability", "Resource retention"}:
-            check["assessment"] = "INCOMPLETE"
+            if check["category"] == "Data integrity" and new_found is not None and not integrity_ok:
+                check["assessment"] = "FAIL"
+            elif check["category"] == "Resource retention" and lifecycle and not life_ok:
+                check["assessment"] = "FAIL"
+            else:
+                check["assessment"] = soak_status
 write("technical-scores.csv", ("category", "assessment", "criterion"), checks)
 passed = sum(row["assessment"] == "PASS" for row in checks[:11])
 eligible = all(row["assessment"] in {"PASS", "FAIL"} for row in checks[:11])
@@ -172,7 +197,16 @@ test_rows.append(dict(module="Database-Engine", suite="Original cross-module", t
 test_rows.append(dict(module="Database-Engine", suite="RoundSixIntegrityTest", tests=new_found, failures=junit("round6-integrity.log", "failed"), errors=0, skipped=junit("round6-integrity.log", "skipped")))
 write("test-results.csv", ("module", "suite", "tests", "failures", "errors", "skipped"), test_rows)
 
-gate = original_ok and integrity_ok and fault_ok and life_ok and soak_ok and perf_ok and audit_ok and scale_ok and all(r["status"] != "scheduled" or phases.get("r6-" + r["phase"]) == 0 for r in plan)
+if mode == "unified":
+    expected = {name: 1 for name in ("read", "hot", "mixed", "cold", "missing", "unique", "group", "indexed", "count", "local", "redis", "postgres", "payload", "soak-smoke")}
+    expected["jvms-2"] = 2
+    workload_ok = all(phases.get("r6-" + phase) == 0 and len(per_phase[phase]) == count
+                      and all(int(row["failed"]) == 0 and int(row["successful"]) > 0 for row in per_phase[phase])
+                      for phase, count in expected.items())
+    workload_ok = workload_ok and phases.get("round6-jfr-summary") == 0 and bool(profiling)
+else:
+    workload_ok = perf_ok and scale_ok
+gate = original_ok and integrity_ok and fault_ok and life_ok and soak_ok and audit_ok and workload_ok and all(r["status"] != "scheduled" or phases.get("r6-" + r["phase"]) == 0 for r in plan)
 summary = [
     f"Round six profile: {mode}",
     f"Campaign gate: {'PASS' if gate else 'FAILED OR INCOMPLETE'}",
@@ -180,11 +214,12 @@ summary = [
     f"Original suite: {'90/90 passed' if original_ok else 'failed or incomplete'}",
     f"Added suite: {new_passed if new_passed is not None else 'unrecorded'}/{new_found if new_found is not None else 5} passed",
     f"Measured workload calls: {sum(int(r['successful']) for r in results)} successful, {sum(int(r['failed']) for r in results)} failed",
-    f"Fault recovery: {status(fault_ok, bool(faults))}; lifecycle: {status(life_ok, bool(lifecycle))}; soak: {'INCOMPLETE' if soaks and not soak_ok and phases.get('r6-soak') == 0 else status(soak_ok, bool(soaks))}",
+    f"Fault recovery: {status(fault_ok, bool(faults))}; lifecycle: {status(life_ok, bool(lifecycle))}; soak: {soak_status} ({soak_reason})",
     "CPU rate, allocation, latency and throughput belong to the recorded quotas and host conditions.",
     "Shared-backend JVM shards do not establish multi-machine coherence. Replica failover, network partitions and production maximum capacity remain unverified.",
 ]
-checkpoints = {row.get("checkpoint"): row for row in memory if row["phase"] == "soak" and row.get("checkpoint") in {"initial-gc", "final-gc"}}
+if mode == "unified":
+    summary.append("Unified uses the historical Round Six workload matrix plus the configured full soak. Advanced scalability sweeps are outside this profile.")
 if len(checkpoints) == 2:
     start_heap = int(checkpoints["initial-gc"]["heap_used"])
     end_heap = int(checkpoints["final-gc"]["heap_used"])
@@ -195,7 +230,7 @@ report.extend(f"| {r['category']} | {r['assessment']} | {r['criterion']} |" for 
 (root / "verification-report.md").write_text("\n".join(report) + "\n", encoding="utf-8")
 (root / "confirmed-defects.md").write_text("# Defect classification\n\nThe automated runner does not independently establish a production defect. Investigate any failed invariant and reproduce it before classifying its cause. See the phase logs and verification report.\n", encoding="utf-8")
 packet = ["Foundation Database round-six evidence"]
-for name in ("summary.txt", "environment.txt", "audit.txt", "phases.csv", "test-results.csv", "module-scores.csv", "technical-scores.csv", "benchmark-results.csv", "benchmark-comparison.csv", "historical-matrix-comparison.csv", "scalability-results.csv", "soak-results.csv", "fault-recovery-results.csv", "network-fault-results.csv", "lifecycle-retention.csv", "safeguards.txt"):
+for name in ("summary.txt", "environment.txt", "audit.txt", "phases.csv", "test-results.csv", "module-scores.csv", "technical-scores.csv", "benchmark-results.csv", "benchmark-comparison.csv", "historical-matrix-comparison.csv", "scalability-results.csv", "soak-results.csv", "round6-soak-status.csv", "fault-recovery-results.csv", "network-fault-results.csv", "lifecycle-retention.csv", "safeguards.txt"):
     body = read(root / name)
     if body:
         packet.extend((f"--- {name} ---", body))

@@ -23,10 +23,11 @@ def round_six(run, cp, historical=False):
     budget = a.max_operations
     if historical:
         budget = min(budget, 2_000_000)
+    size, workers = min(a.max_entities, 2000), min(a.max_workers, 10)
 
     def sample(name, workload, tier, size, workers, seconds, rate, amount=None, forks=1, gc=("G1GC",), payload=0, checkpoints=False):
         nonlocal budget
-        amount = min(amount or rate * seconds, budget)
+        amount = min(rate * seconds if amount is None else amount, budget)
         if workload == "cold":
             amount = min(amount, size)
         line = (name, workload, tier, size, workers, forks, "/".join(gc), amount, seconds)
@@ -45,6 +46,7 @@ def round_six(run, cp, historical=False):
         code = 1
         try:
             if not run.safe("r6-" + name):
+                code = 125
                 return False
             for index in range(forks):
                 def shard(value):
@@ -106,7 +108,6 @@ def round_six(run, cp, historical=False):
                         payload=4096 if name == "payload" else 0, checkpoints=name == "soak-smoke") and ok
         ok = sample("jvms-2", "read", "distributed", 32, 4, 2, 120, forks=2, gc=("G1GC", "ZGC")) and ok
     else:
-        size, workers = min(a.max_entities, 2000), min(a.max_workers, 10)
         cases = [(f"{tier}-{kind}", kind, tier) for tier in ("local", "redis", "postgres", "distributed")
                  for kind in ("read", "mixed") if (tier, kind) != ("distributed", "read")]
         cases.extend(("distributed-" + kind, kind, "distributed") for kind in ("hot", "cold", "missing", "unique", "group", "indexed", "count"))
@@ -141,11 +142,14 @@ def round_six(run, cp, historical=False):
                    extra=run.mutation_environment()) and ok
     ok = run.stage("round6-network", "RoundSixRedisNetwork", cp, (15,), limit=100) and ok
     ok = run.stage("round6-lifecycle", "RoundSixLifecycle", cp, (3 if historical else a.lifecycle_cycles,), limit=a.lifecycle_cycles * 8 + 40) and ok
-    if not historical:
+    if not historical or a.profile == "unified":
         if a.profile == "ultimate" and time.monotonic() < run.deadline:
             run.deadline = time.monotonic() + a.soak_seconds + 240
+        if budget <= a.soak_seconds * a.rate:
+            append_csv(plan, ("soak", "mixed", "distributed", size, workers, 1, "G1GC", budget, a.soak_seconds, "operation-budget"))
+            return False
         if run.deadline - time.monotonic() < a.soak_seconds + 100:
-            append_csv(plan, ("soak", "mixed", "distributed", size, workers, 1, "G1GC", 0, a.soak_seconds, "campaign-deadline"))
+            append_csv(plan, ("soak", "mixed", "distributed", size, workers, 1, "G1GC", budget, a.soak_seconds, "campaign-deadline"))
             return False
         ok = sample("soak", "mixed", "distributed", size, workers, a.soak_seconds, a.rate, amount=budget, checkpoints=True) and ok
     return ok

@@ -1,0 +1,213 @@
+import csv
+import hashlib
+import importlib.util
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+
+HERE = Path(__file__).resolve().parent
+TEST = HERE.parents[1]
+sys.path.insert(0, str(TEST / "py"))
+
+from campaign_runtime import append_csv, write_csv
+from campaign_workloads import round_six
+from campaign import reports
+
+
+def load(filename, name):
+    spec = importlib.util.spec_from_file_location(name, filename)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+verify = load(HERE / "verify-rosters.py", "verify_rosters").verify
+FIELDS = ("workload", "tiers", "dataset", "workers", "jvm_index", "jvms", "seconds", "warmup_calls", "budget",
+          "attempted", "successful", "failed", "ops_sec", "mean_ms", "p50_ms", "p90_ms", "p95_ms", "p99_ms",
+          "p999_ms", "max_ms", "cpu_ns_per_call", "bytes_per_call", "heap_peak_bytes", "nonheap_peak_bytes",
+          "gc_count", "gc_ms", "stop_reason")
+
+
+def rows(path):
+    with path.open(encoding="utf-8", newline="") as stream:
+        return list(csv.DictReader(stream))
+
+
+class VerificationTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+    def test_roster_normalizes_line_endings_and_requires_unique_exact_content(self):
+        original = b"class Case {}\n"
+        expected = hashlib.sha256(original).hexdigest()
+        module = Path("Database/Database-Engine/src/test")
+        paths = [module / group / "Case.java" for group in ("original", "moved", "duplicate")]
+        manifest = self.root / "manifest.csv"
+        output = self.root / "roster.csv"
+        write_csv(manifest, ("round", "path", "normalized_sha256"), ((3, str(paths[0]).replace("/", "\\"), expected),))
+
+        def save(path, content):
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_bytes(content)
+
+        def status(expected_status, matched):
+            verify(self.root, manifest, output)
+            row = rows(output)[0]
+            self.assertEqual(expected_status, row["status"])
+            self.assertEqual(str(matched).lower(), row["matches"])
+
+        status("missing", False)
+        save(paths[1], original.replace(b"\n", b"\r\n"))
+        status("relocated", True)
+        save(paths[2], original)
+        status("ambiguous", False)
+        save(paths[0], b"class Case { int changed; }\n")
+        status("changed", False)
+        save(paths[0], original.replace(b"\n", b"\r\n"))
+        status("exact", True)
+        (self.root / paths[0]).unlink()
+        (self.root / paths[2]).unlink()
+        save(paths[1], b"class Case { int changed; }\n")
+        status("relocated-changed", False)
+
+    def run_historical_plan(self, profile, budget, remaining):
+        runtime = self.root / f"{profile}-{budget}-{remaining}"
+        runtime.mkdir()
+        work = runtime / "work"
+        work.mkdir()
+        profiling = runtime / "profiling"
+        profiling.mkdir()
+        write_csv(runtime / "phases.csv", ("phase", "exit_code", "elapsed_seconds"))
+        run = SimpleNamespace(args=SimpleNamespace(profile=profile, max_operations=budget, soak_seconds=180, rate=500,
+                                                   max_workers=1000, max_entities=2000, fault_cycles=1, lifecycle_cycles=3),
+                              results=runtime, root=runtime, work=work, profiling=profiling, deadline=time.monotonic() + remaining,
+                              safe=lambda _: True, mutation_environment=lambda: {}, stage=lambda *args, **kwargs: True,
+                              java_command=lambda _name, _cp, arguments, _flags: arguments, environment={}, process_options={}, failure=False)
+
+        def child(arguments, stdout, **kwargs):
+            stdout.write(",".join(FIELDS) + "\n")
+            metrics = (arguments[0], "distributed", "24", "4", "1", "1", arguments[4], "1", "1", "1", "1")
+            stdout.write(",".join(metrics + ("0",) * 15 + ("duration",)) + "\n")
+            return SimpleNamespace(poll=lambda: 0)
+
+        with patch("campaign_workloads.subprocess.Popen", side_effect=child), patch("campaign_workloads.stop"):
+            passed = round_six(run, "classpath", historical=True)
+        return passed, {row["phase"]: row for row in rows(runtime / "round6-plan.csv")}
+
+    def test_unified_schedules_duration_alongside_historical_smoke(self):
+        passed, plan = self.run_historical_plan("unified", 185_000_000, 1000)
+        self.assertTrue(passed)
+        self.assertEqual("4", plan["soak-smoke"]["target_seconds"])
+        self.assertEqual("180", plan["soak"]["target_seconds"])
+        self.assertEqual("exit-0", plan["soak"]["status"])
+        self.assertGreater(int(plan["soak"]["budget"]), 90_000)
+
+    def test_historical_only_budget_cutoff_and_deadline(self):
+        passed, plan = self.run_historical_plan("round6", 3_000_000, 1000)
+        self.assertTrue(passed)
+        self.assertNotIn("soak", plan)
+        passed, plan = self.run_historical_plan("unified", 90_000, 1000)
+        self.assertFalse(passed)
+        self.assertEqual("operation-budget", plan["soak"]["status"])
+        passed, plan = self.run_historical_plan("unified", 185_000_000, 120)
+        self.assertFalse(passed)
+        self.assertEqual("campaign-deadline", plan["soak"]["status"])
+
+    def test_report_preserves_smoke_and_requires_duration_and_reconciliation(self):
+        phase_path = self.root / "phases.csv"
+        columns = ("phase", "exit_code", "elapsed_seconds")
+        write_csv(phase_path, columns, (("r6-soak-smoke", 0, 4),))
+
+        def result(phase, seconds, stop):
+            folder = self.root / "samples" / phase
+            folder.mkdir(parents=True, exist_ok=True)
+            values = ("mixed", "distributed", 24, 4, 1, 1, seconds, 1, 100, 25, 25) + (0,) * 15 + (stop,)
+            write_csv(folder / "jvm-0.log", FIELDS, (values,))
+            return folder
+
+        result("soak-smoke", 4, "duration")
+
+        def report(status):
+            process = subprocess.run([sys.executable, "-B", str(TEST / "round6/py/report.py"), str(self.root), "unified", "180"],
+                                     check=False, capture_output=True, text=True, timeout=30)
+            self.assertFalse(process.stderr, process.stderr)
+            self.assertEqual(status, rows(self.root / "round6-soak-status.csv")[0]["status"])
+
+        report("INCOMPLETE")
+        self.assertEqual([], rows(self.root / "soak-results.csv"))
+        append_csv(phase_path, ("r6-soak", 0, 181))
+        folder = result("soak", 180, "budget")
+        report("INCOMPLETE")
+        (self.root / "r6-soak.log").write_text("Authority reconciliation passed: 24 durable entities and 5 committed increments\n", encoding="utf-8")
+        write_csv(folder / "jvm-0-memory.csv", ("checkpoint", "heap_used"), (("initial-gc", 1000), ("final-gc", 1010)))
+        report("INCOMPLETE")
+        result("soak", 179.99, "duration")
+        report("INCOMPLETE")
+        result("soak", 180, "duration")
+        report("PASS")
+        self.assertEqual(["soak"], [row["phase"] for row in rows(self.root / "soak-results.csv")])
+        append_csv(phase_path, ("r6-soak", 125, 181))
+        report("INCOMPLETE")
+        append_csv(phase_path, ("r6-soak", 1, 181))
+        report("FAIL")
+
+    def test_unified_propagates_round_six_gate_failure(self):
+        def reporter(command, **kwargs):
+            return SimpleNamespace(returncode=int(Path(command[2]) == TEST / "round6/py/report.py"))
+
+        with patch("campaign.subprocess.run", side_effect=reporter):
+            self.assertEqual(1, reports(TEST, self.root, "unified", 180))
+            self.assertEqual(0, reports(TEST, self.root, "round6", 180))
+
+    def test_unified_scores_require_exact_rosters_and_full_soak(self):
+        reporter = load(HERE / "report.py", "unified_report")
+        found = {"engine-tests": 48, "numerical-previous-tests": 5, "numerical-integrity": 41, "historical-1": 5, "historical-2": 4,
+                 "historical-3": 41, "historical-4": 44, "historical-shutdown-resources": 1, "historical-shutdown-resources-repeat": 1,
+                 "historical-shutdown-ordering": 2, "historical-shutdown-ordering-repeat": 2}
+        inputs = {
+            "surefire.csv": [{"module": "Database-API", "tests": 42}],
+            "lifecycle-retention.csv": [{"checkpoint": "closed", "redis_clients": "0", "pg_sessions": "0", "lease_queue": "0"}] * 10,
+            "memory-retention.csv": [{"checkpoint": name, "local_entities": "0", "local_unique_keys": "0", "local_group_keys": "0",
+                                       "key_lock_entries": "0", "in_flight_entries": "0"}
+                                      for name in ("steady-initial-forced-gc", "steady-end-forced-gc", *["cycle-cleanup"] * 20)],
+            "numerical-scores.csv": [{"criterion": name, "points": "10"} for name in ("Shutdown admission", *map(str, range(9)))],
+            "numerical-persistence.csv": [{"verified_calls": 3_258_373, "result": "verified"}] * 35
+                                          + [{"verified_calls": 3_258_385, "result": "verified"}],
+        }
+        logs = {"retention.log": "Verified 2000 persistent entities", "round6-lifecycle.log": "final-gc",
+                "historical-shutdown-resources.log": "closed-holder-resources,attempts=3,postgres_table=false,redis_subscriptions=0",
+                "historical-shutdown-resources-repeat.log": "closed-holder-resources,attempts=3,postgres_table=false,redis_subscriptions=0",
+                "round6-faults.log": "2026,1,postgres,kill-start,true,1,1,1,passed\n2026,1,redis,kill-start,true,1,1,1,passed",
+                "round6-network.log": "2026,redis,1,1,1,passed"}
+        with patch.object(reporter, "csv_rows", side_effect=lambda path: inputs.get(path.name, [])), \
+             patch.object(reporter, "read", side_effect=lambda path: logs.get(path.name, "")), \
+             patch.object(reporter, "junit", side_effect=lambda _, name: [found[name], found[name], 0, 0, 0]), \
+             patch.object(reporter, "legacy", return_value=[{"attempts": 12_000, "errors": 0}] * 47 + [{"attempts": 16_000, "errors": 0}]), \
+             patch.object(reporter, "warm", return_value=[{"classification": "measured", "workers": workers, "failed": 0} for workers in ("1", "1000") for _ in range(5)]), \
+             patch.object(reporter, "round6", return_value=[{"failed": 0}] * 16), patch("builtins.print"):
+            def run(expected_score, exit_code):
+                self.assertEqual(exit_code, reporter.main(self.root))
+                self.assertEqual(expected_score, rows(self.root / "unified-round-scores.csv")[-1]["current_score"])
+
+            inputs["round6-soak-status.csv"] = [{"status": "PASS", "reason": "duration verified"}]
+            inputs["unified-roster-match.csv"] = [{"round": number, "path": str(i), "matches": "true"}
+                                                  for number, count in (("3", 35), ("4", 36)) for i in range(count)]
+            run("690.9", 0)
+            for row in inputs["unified-roster-match.csv"]:
+                if int(row["path"]) < 7:
+                    row["matches"] = "false"
+            run("681.8", 1)
+            inputs["round6-soak-status.csv"] = []
+            run("677.25", 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

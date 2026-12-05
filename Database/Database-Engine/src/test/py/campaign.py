@@ -314,8 +314,8 @@ def reports(test, results, profile, soak_seconds):
                 section_text = read(path)
                 (results / ("round6-" + name)).write_text(section_text, encoding="utf-8")
                 path.write_text(read(results / ("baseline-" + name)) + "\n" + section_text, encoding="utf-8")
-        if profile in ("unified", "round6") and section == "round6":
-            continue  # The historical smoke workload does not satisfy a long-soak gate.
+        if profile == "round6" and section == "round6":
+            continue  # Standalone historical replay has no full-soak gate.
         failed |= code != 0
     return int(failed)
 

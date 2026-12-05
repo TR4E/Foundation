@@ -85,8 +85,15 @@ def main(root):
     seven_tests = junit(root, "numerical-integrity")
     focused = [junit(root, f"historical-{index}") for index in range(1, 5)]
     roster = csv_rows(root / "unified-roster-match.csv")
-    exact_roster = {str(index): sum(r["round"] == str(index) and r["matches"] == "true" for r in roster) ==
-                    expected for index, expected in ((3, 35), (4, 36))}
+    roster_counts = {}
+    exact_roster = {}
+    for number, expected in (("3", 35), ("4", 36)):
+        entries = [row for row in roster if row["round"] == number]
+        matched = [row for row in entries if row["matches"] == "true"]
+        roster_counts[number] = len(matched), expected
+        exact_roster[number] = (len(entries) == len(matched) == expected
+                                and len({row["path"] for row in entries}) == expected
+                                and len({row.get("current_path", row["path"]) for row in matched} - {""}) == expected)
     resource_test = junit(root, "historical-shutdown-resources")
     repeat = junit(root, "historical-shutdown-resources-repeat")
     ordering = junit(root, "historical-shutdown-ordering")
@@ -131,6 +138,10 @@ def main(root):
     r6_lifecycle = "final-gc" in read(root / "round6-lifecycle.log")
     r6_ok = clean(six_tests, 5) and r6_recovery and r6_lifecycle and len(r6_samples) >= 16 and all(
         int(row["failed"]) == 0 for row in r6_samples)
+    soak_evidence = csv_rows(root / "round6-soak-status.csv")
+    soak_status = soak_evidence[0]["status"] if len(soak_evidence) == 1 else "INCOMPLETE"
+    soak_reason = soak_evidence[0]["reason"] if len(soak_evidence) == 1 else "full-soak verification record is missing"
+    soak_ok = soak_status == "PASS"
 
     current_numerical = csv_rows(root / "numerical-persistence.csv")
     numerical_ok = (len(current_numerical) == 36 and
@@ -198,9 +209,9 @@ def main(root):
                 elif category == "Cache consistency" and index == 5 and not warm_ok:
                     fraction *= .5
                     reason = "Core coherence tests retained; warmed multi-Engine replay incomplete"
-                elif category == "Data integrity" and index == 6 and not r6_ok:
+                elif category == "Data integrity" and index == 6 and not (r6_ok and soak_ok):
                     fraction *= .5
-                    reason = "Core integrity tests retained; prior Round Six workload suite incomplete"
+                    reason = "Core integrity tests retained; Round Six workload or full soak incomplete"
                 elif index == 6 and category in ("Cache consistency", "Fault tolerance", "Crash recovery") and not r6_recovery:
                     fraction *= .5
                     reason = "Core cases retained; Round Six abrupt recovery or disconnect probe unavailable"
@@ -226,7 +237,8 @@ def main(root):
         score_rows.append([index, first_historical[index - 1], score, counts[1] + shared_checks[1], failures, int(confirmed), verdict])
 
     combined = round(sum(row[2] for row in score_rows), 2)
-    ready = (clean(unique, 139) and clean_resource and legacy_ok and warm_ok and r5_retention and r6_ok and
+    ready = (clean(unique, 139) and clean_resource and legacy_ok and warm_ok and r5_retention and r6_ok and soak_ok
+             and all(exact_roster.values()) and clean(focused[2], 41) and
              numerical_ok and len(old_points) == 10 and all(points == 10 for points in old_points.values()))
     tested = "BLOCKED" if confirmed or unique[2] else "PASS WITHIN TESTED SCOPE" if ready else "INCOMPLETE"
     write(root, "unified-round-scores.csv",
@@ -240,6 +252,9 @@ def main(root):
         f"Confirmed defects: {int(confirmed)}",
         f"Legacy matrix: {len(legacy_samples)} phases and {sum(int(r['attempts']) for r in legacy_samples):,} calls",
         f"Current sustained warm runs: {len(sustained)}",
+        f"Round Six full soak: {soak_status} ({soak_reason})",
+        *(f"Round {number} historical sources: {matched}/{expected} matched ({'PASS' if exact_roster[number] else 'INCOMPLETE'})"
+          for number, (matched, expected) in roster_counts.items()),
         f"Numerical: {len(current_numerical)} phases and {sum(int(row['verified_calls']) for row in current_numerical):,} reconciled submissions",
         "Rounds 1–2 show focused replays. Their exact historical rosters are unavailable.",
         "Round-level test counts reuse the same core tests and three shared shutdown checks. The total counts each unique case once.",
@@ -249,7 +264,7 @@ def main(root):
         stream.write("\n" + "\n".join(message) + "\n")
     with (root / "chatgpt-evidence.txt").open("a", encoding="utf-8") as stream:
         stream.write("\n" + "\n".join(message) + "\n")
-        for name in ("unified-round-scores.csv", "unified-score-gates.csv", "unified-test-counts.csv",
+        for name in ("unified-round-scores.csv", "unified-score-gates.csv", "unified-test-counts.csv", "unified-roster-match.csv", "round6-soak-status.csv",
                      "historical-shutdown-resources.log", "historical-shutdown-resources-repeat.log",
                      "historical-shutdown-ordering.log", "historical-shutdown-ordering-repeat.log"):
             stream.write(f"\n--- {name} ---\n{read(root / name)}")

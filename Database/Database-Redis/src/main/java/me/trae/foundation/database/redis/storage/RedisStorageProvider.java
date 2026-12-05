@@ -19,9 +19,8 @@ import java.nio.ByteBuffer;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
@@ -33,7 +32,7 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
     private static final long LOCK_TIMEOUT = 10_000L;
     private static final long LOCK_LEASE = 60_000L;
 
-    private static final ScheduledExecutorService RENEWER = Executors.newScheduledThreadPool(4, Thread.ofPlatform().daemon().name("redis-lease-", 0L).factory());
+    private static final ScheduledThreadPoolExecutor RENEWER = new ScheduledThreadPoolExecutor(4, Thread.ofPlatform().daemon().name("redis-lease-", 0L).factory());
 
     private final ThreadLocal<Runnable> leaseGuard = new ThreadLocal<>();
 
@@ -42,6 +41,10 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
     private String tenant;
 
     private volatile RedisDriver redisDriver;
+
+    static {
+        RENEWER.setRemoveOnCancelPolicy(true);
+    }
 
     @Override
     public Tier getTier() {

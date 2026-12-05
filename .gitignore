@@ -42,6 +42,3 @@ Thumbs.db
 *.jfr
 *.tar.gz
 *.env
-
-# Database text reports
-/Database/**/*.txt

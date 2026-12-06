@@ -201,6 +201,7 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
                 this.preparePersistentMutation(id);
 
                 this.verifyLease();
+
                 if (!this.persistentStorage.delete(id, snapshot.revision())) {
                     throw new ConcurrentModificationException("Entity %s revision has changed".formatted(id));
                 }

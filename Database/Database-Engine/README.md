@@ -19,6 +19,7 @@ Database-Engine turns the Database-API contracts into a working entity lifecycle
 - [Coherence and concurrency](#coherence-and-concurrency)
 - [Properties and indexes](#properties-and-indexes)
 - [Recovery](#recovery)
+- [Numerical mutations](#numerical-mutations)
 - [Usage](#usage)
 - [Benchmark results](#benchmark-results)
 - [Installation and build](#installation-and-build)
@@ -65,13 +66,15 @@ When a persistent insert or update fails, the Engine attempts to release newly r
 
 Mutation retries are bounded by the number of indexed properties. A prepared update carries the application's changes across recovery, and its snapshot and revision are checked before reuse. This preserves single execution of the mutation consumer even when the Engine retries reservation recovery. A changed snapshot or revision ends recovery with a conflict. In the crash test, PostgreSQL committed the updated entity before the writer halted. A second engine read the committed data, repopulated Redis, and reclaimed the stale unique value.
 
+When both Redis and PostgreSQL participate, PostgreSQL can retry a connection-class failure once before entering the guarded supplier. The retry cannot replay an application mutation or a supplier that already started. A later Redis failure can still follow a successful PostgreSQL commit. [PostgreSQL recovery verification](../TEST.md#postgresql-recovery-and-lifecycle).
+
 ## Numerical mutations
 
 Immediate numerical mutations delegate to the normal update path. Buffered submissions use a per-Holder registry that combines deltas by UUID and property. A direct or registered Holder joins the Engine scheduler during construction. Each flush applies one group of deltas for a drained entity through the ordinary update path. A failed drain retains its deltas and cause, and further submissions for that UUID wait behind the failure while other entities and Holders continue.
 
 Use `getFailedBufferedMutations()` to inspect failures and `resolveBufferedMutationFailure(id, committed)` only after confirming the authoritative outcome. Boolean `false` restores confirmed uncommitted deltas into the pending state. Boolean `true` removes a confirmed committed failure without replaying it. The buffer is JVM-local and reads expose stored state. Shutdown closes buffered admission before the final drain. Leave drivers open until that drain and any required resolution finish. [Installation guide](../INSTALLATION.md#numerical-mutations) · [Round Seven fix verification](../TEST.md#round-seven-fix-verification).
 
-Holder construction calls `Database.requireOpen()` under the same monitor that the Engine uses to close admission. The recheck verified both orderings: construction admitted first finishes registering, and shutdown admitted first rejects waiting construction before storage or Pub/Sub setup. All 105 Engine and cross-module cases passed in this recheck. [Unified lifecycle recheck](../TEST.md#u-01-shutdown-admission-recheck).
+Holder construction calls `Database.requireOpen()` under the same monitor that the Engine uses to close admission. The recheck verified both orderings: construction admitted first finishes registering, and shutdown admitted first rejects waiting construction before storage or Pub/Sub setup. All 105 Engine and cross-module cases also passed in the later Windows Unified run. The corrected lifecycle fixture closed Engines before their drivers and verified per-cycle scheduler and backend cleanup. [Unified lifecycle recheck](../TEST.md#u-01-shutdown-admission-recheck).
 
 The reconstructed early-round suites verify CRUD, unique ownership, group membership, and `MEMORY` behavior for every valid tier and coherence combination under both tenant scopes. A cache-only ID miss raises when the request excludes the authoritative tier. The new suite checks that authoritative reads confirm rejected and deleted IDs are absent. [Reconstructed coverage](../TEST.md#reconstructed-results).
 
@@ -111,11 +114,13 @@ The [historical benchmark tables](../TEST.md#benchmark-results) show all worker 
 
 In round five's controlled R3/R4 comparison, 1,000-worker median warm-read throughput was 85,099.91 and 90,074.70 ops/sec respectively. At one worker it was 2,161.37 and 1,951.16 ops/sec. The observed throughput ranges overlapped at both worker counts, and the historical slowdown did not reproduce. R4 allocated more per read at both worker counts. [Controlled benchmark, raw runs, and JFR evidence](../TEST.md#round-five-controlled-warm-read-comparison).
 
+The post-fix Windows Unified warm-read median at 1,000 workers was 161,441.95 ops/sec. The bounded Ultimate mixed soak ran for 180.08 seconds at 499.76 ops/sec and reconciled all 17,999 committed increments. The Unified create burst separately hit the PostgreSQL pool checkout deadline. [Post-fix measurements](../TEST.md#post-fix-performance).
+
 ## Installation and build
 
 Use `me.trae.foundation.database:Database-Engine:1.0-SNAPSHOT`. It pulls in Database-API and Database-Concurrency. Add the LOCAL, REDIS, and POSTGRES libraries for the assigned tiers.
 
-**Verified results.** 56/56 tests passed with a score of 10/10, including 48 cross-module integration cases. The four new tests verified that concurrent updates through a stale caller preserve both committed changes, rejected working copies stay invisible to peer readers, an update and delete coordinate through an advisory lock, and indexed mutations succeed after repeated backend connection interruptions. All prior Engine coverage passed. [Round-five integration tests](../TEST.md#round-five-integration-tests).
+**Verified results.** 105/105 Engine and cross-module cases passed in the reported Windows post-fix Unified run. The historical Round Five result was 56/56 and 10/10, including 48 cross-module integration cases. Its four new tests verified that concurrent updates through a stale caller preserve both committed changes, rejected working copies stay invisible to peer readers, an update and delete coordinate through an advisory lock, and indexed mutations succeed after repeated backend connection interruptions. All prior Engine coverage passed. [Round-five integration tests](../TEST.md#round-five-integration-tests).
 
 A separate three-minute workload independently reconciled 2,000 authoritative entities and all 1,401 acknowledged increments. Over 20 churn cycles the entity stores, indexes, and coordination entries returned to their asserted baselines. Ten initialization and shutdown cycles returned backend connections to their observer baselines. [Retention and lifecycle evidence](../TEST.md#round-five-retention-and-resource-lifecycle).
 

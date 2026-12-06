@@ -19,6 +19,7 @@ Database-Concurrency provides synchronous entry points for coordinating work wit
 - [In-flight requests](#in-flight-requests)
 - [Distributed leases](#distributed-leases)
 - [Backpressure](#backpressure)
+- [Mutation accumulation](#mutation-accumulation)
 - [Usage](#usage)
 - [Installation and build](#installation-and-build)
 
@@ -69,12 +70,12 @@ public String loadCatalog(final UUID catalogId, final Supplier<String> loader) t
 
 Import `InFlight` from `me.trae.foundation.database.concurrency`, `UUID` from `java.util`, `Supplier` from `java.util.function`, and `TimeoutException` from `java.util.concurrent`. Use the Holder directly for database lookups and mutations. The Engine already uses the concurrency primitives on those paths.
 
-The unified recheck repeated hot and disjoint keys, overlapping accumulation and drainage, and 60 direct admission-lock measurements. All 2,000 entity totals matched after the 100-million-call replay. Multiple local JVMs shared the test backends through loopback. [Unified recheck](../TEST.md#current-workload-measurements).
+The post-fix Windows Unified replay reconciled all 100 million buffered calls across 2,000 entities. The corrected lifecycle fixture verifies that per-key lock and in-flight maps return to zero after each cycle. [Unified replay](../TEST.md#latest-verification) · [Lifecycle checks](../TEST.md#postgresql-recovery-and-lifecycle).
 
 ## Installation and build
 
 Use `me.trae.foundation.database:Database-Concurrency:1.0-SNAPSHOT` for standalone primitives. It has no Database backend dependency.
 
-**Verified results.** 5/5 tests passed with a score of 10/10. The suite checks leader and follower behavior, timeout and failure handling, per-key exclusion, permit restoration, and key-entry cleanup after churn.
+**Verified results.** 5/5 module tests passed in the reported Windows post-fix Unified run. Round Five assessed the module at 10/10. The suite checks leader and follower behavior, timeout and failure handling, per-key exclusion, permit restoration, and key-entry cleanup after churn.
 
 Return to the [Database guide](../README.md), follow the [central installation guide](../INSTALLATION.md), or review [tests and benchmarks](../TEST.md).

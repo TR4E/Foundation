@@ -71,7 +71,7 @@ The default conditional methods and `createIndex` throw `UnsupportedOperationExc
 
 `Holder` exposes `increment` and `decrement` with synchronous completion callbacks and `incrementBuffered` and `decrementBuffered` for local accumulation. Use the registered property instance and matching `Integer`, `Long`, `Float`, or `Double` amount. An unregistered immediate descriptor invokes the failure callback. A closed registry rejects buffered submissions synchronously. An accepted buffered call can still fail during a later flush. The Engine owns scheduling and the concrete Holder exposes inspection and manual resolution. [Installation guide](../INSTALLATION.md#numerical-mutations) · [Round Seven fix verification](../TEST.md#round-seven-fix-verification).
 
-The `Database.requireOpen()` contract gives construction and registration a shared admission check. The Engine calls it before Holder initialization can allocate resources. The unified recheck reruns the API assertions and verifies the contract against both shutdown orderings. [Unified lifecycle recheck](../TEST.md#u-01-shutdown-admission-recheck).
+The `Database.requireOpen()` contract gives construction and registration a shared admission check. The Engine calls it before Holder initialization can allocate resources. The shutdown recheck verified the contract against both construction and shutdown orderings. [Unified lifecycle recheck](../TEST.md#u-01-shutdown-admission-recheck).
 
 ## Usage
 
@@ -88,6 +88,6 @@ final Optional<Account> account = accounts.findByProperty(AccountProperties.EMAI
 
 Use `me.trae.foundation.database:Database-API:1.0-SNAPSHOT` for a contracts-only dependency. API has no backend or Concurrency dependency. Engine and all three storage providers depend on it.
 
-**Verified results.** 4/4 tests passed with a score of 10/10. The suite covers property tags and accessors, converter stored types, default entity-provider delegation, and unsupported conditional defaults. All four cases passed in the final 90-case framework suite. [Module test evidence](../TEST.md#module-scores).
+**Verified results.** 4/4 module tests passed in the reported Windows post-fix Unified run. Round Five assessed the module at 10/10. The suite covers property tags and accessors, converter stored types, default entity-provider delegation, and unsupported conditional defaults. [Latest verification](../TEST.md#latest-verification) · [Historical module assessment](../TEST.md#module-scores).
 
 Return to the [Database guide](../README.md), follow the [central installation guide](../INSTALLATION.md), or review [tests and benchmarks](../TEST.md).

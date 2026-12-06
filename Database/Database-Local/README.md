@@ -45,6 +45,8 @@ LOCAL state lives in the JVM heap for the lifetime of its store. Memory use depe
 
 Round-five churn exercised LOCAL through the Engine. The LOCAL entity store and its unique and group index maps returned to zero after each of 20 create, read, update, and delete cycles. The assertions cover Holder-coordinated index cleanup across several maps. Direct `LocalStorage` calls provide their individual map operations. [Cleanup measurements](../TEST.md#repeated-entity-churn).
 
+The post-fix Windows restart harness verified peer LOCAL repopulation and matching unique and group lookups across all three tiers. That workload uses Engine-coordinated cache and index behavior. [Restart and index checks](../TEST.md#postgresql-recovery-and-lifecycle).
+
 ## Numerical mutations
 
 For LOCAL-only Holders, the stored counter and the Engine's pending buffered deltas live in JVM memory. The Engine applies a flush through normal entity and index updates in this provider. The state ends with the process, including work flushed to LOCAL. [Round Seven fix verification](../TEST.md#round-seven-fix-verification).
@@ -81,10 +83,12 @@ Round four measured 128,000 warm Holder ID reads per worker count over a 2,000-e
 
 The unified recheck recorded a 29.32M reads/sec LOCAL burst and reconciled every entity in the 100-million-call buffered workload. LOCAL measurements cover in-process state. [Unified recheck](../TEST.md#current-workload-measurements).
 
+The post-fix Windows Ultimate matrix also recorded 26.80 million LOCAL ID reads/sec at 1,000 workers with zero errors. Both figures are short-window measurements. [Post-fix campaign](../TEST.md#latest-verification).
+
 ## Installation and build
 
 Use `me.trae.foundation.database:Database-Local:1.0-SNAPSHOT`. The module depends on Database-API. Add Database-Engine when using registered Holders and entity-copy and index coordination.
 
-**Verified results.** 5/5 tests passed with a score of 10/10. Coverage includes atomic unique ownership, group update races, bulk lookups, and provider discovery.
+**Verified results.** 5/5 module tests passed in the reported Windows post-fix Unified run. Round Five assessed the module at 10/10. Coverage includes atomic unique ownership, group update races, bulk lookups, and provider discovery.
 
 Return to the [Database guide](../README.md), follow the [central installation guide](../INSTALLATION.md), or review [tests and benchmarks](../TEST.md).

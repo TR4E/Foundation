@@ -63,11 +63,13 @@ A guarded write checks the current Redis token in the same script as the mutatio
 
 Construct `RedisDriver` with `RedisSettings`, call `open()`, then initialize the discovered provider with the open driver. `close()` releases the command connection and shuts down the Lettuce client. Tests verified client reconnect, persisted Redis restart recovery, and subscription cleanup. Round five repeatedly disconnected the identified test Redis client and verified subsequent indexed mutations. All ten driver lifecycle cycles returned Redis connections to the observer baseline. [Interruption tests](../TEST.md#round-five-integration-tests) · [Lifecycle results](../TEST.md#repeated-resource-lifecycle). Redis-backed durability follows the deployment's persistence settings.
 
+In the corrected post-fix Windows fixture, each Engine closes before its drivers. Across 100 cycles, the Redis client count and Pub/Sub channels returned to the observer baseline after each cycle and the renewal queue was empty. Bounded Ultimate also passed all three abrupt Redis restart cycles. [Recovery and lifecycle results](../TEST.md#postgresql-recovery-and-lifecycle).
+
 ## Numerical mutation traffic
 
 The Engine accumulates buffered numerical submissions in JVM memory. During a flush, a distributed Holder uses the Redis lease, cache, index, and publication paths of a normal write. A submission is therefore a different unit from a Redis command or a persisted delta. [Round Seven command counts and recovery evidence](../TEST.md#round-seven-fix-verification).
 
-The Round Seven repeat interrupted the disposable Redis backend with a pending numerical delta. The Engine retained the failed drain, recovered the same endpoint, and replayed the delta after verification that PostgreSQL had yet to commit it. [Outage evidence](../Database-Engine/src/test/round7/recheck/csv/outages.csv).
+The Round Seven repeat interrupted the disposable Redis backend with a pending numerical delta. The Engine retained the failed drain. After Redis recovered on the same endpoint, the test confirmed that PostgreSQL had yet to commit the delta, resolved it as uncommitted, and flushed it once. [Outage evidence](../Database-Engine/src/test/round7/recheck/csv/outages.csv).
 
 ## Usage
 
@@ -88,6 +90,6 @@ The reconstructed Round Two suite passed 14 named Redis integration paths coveri
 
 Use `me.trae.foundation.database:Database-Redis:1.0-SNAPSHOT`. It depends on Database-API, Database-Concurrency, Lettuce 7.9.0.RELEASE, and Kryo 5.6.2. Add Database-Engine for Holders and cache orchestration.
 
-**Verified results.** 11/11 tests passed with a score of 10/10. Coverage includes binary entity round-trips, tenant namespaces, Lua ownership, Pub/Sub, lease expiry and renewal, reconnect, and shutdown cleanup.
+**Verified results.** 11/11 module tests passed in the reported Windows post-fix Unified run. Round Five assessed the module at 10/10. Coverage includes binary entity round-trips, tenant namespaces, Lua ownership, Pub/Sub, lease expiry and renewal, reconnect, and shutdown cleanup.
 
 Return to the [Database guide](../README.md), follow the [central installation guide](../INSTALLATION.md), or review [tests and benchmarks](../TEST.md).

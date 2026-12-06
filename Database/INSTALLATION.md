@@ -24,6 +24,7 @@ Use the same entity and property definitions across all four profiles below. The
 - [Holder registration](#holder-registration)
 - [Storage profiles](#storage-profiles)
 - [Entity operations](#entity-operations)
+- [Numerical mutations](#numerical-mutations)
 - [Shutdown](#shutdown)
 - [Troubleshooting](#troubleshooting)
 
@@ -35,8 +36,8 @@ Use the same entity and property definitions across all four profiles below. The
 | --- | --- |
 | JDK 25 and Maven | Compile and run Foundation. Check the JVM selected by Maven with `mvn -version`. |
 | Foundation artifacts | Install from this repository or resolve the same coordinates from your artifact repository. |
-| Redis | Required for any Holder that assigns `Tier.REDIS`. The suite verified Redis 7.4.12. |
-| PostgreSQL | Required for any Holder that assigns `Tier.POSTGRES`. The suite verified PostgreSQL 17.11. |
+| Redis | Required for any Holder that assigns `Tier.REDIS`. The reported Windows post-fix campaign used Redis 7.4.12. |
+| PostgreSQL | Required for any Holder that assigns `Tier.POSTGRES`. The reported Windows post-fix campaign used PostgreSQL 17.11. |
 | Lombok annotation processing | Required in your application when copying the annotated examples below. Foundation's provided Lombok dependency stays out of the application runtime. |
 
 ## Dependency
@@ -391,22 +392,20 @@ The first `"accounts"` is the cache namespace. The second is the PostgreSQL tabl
 
 ## Storage profiles
 
-Choose one profile and use the same entity and Holder definitions. The examples use `Database` from `me.trae.foundation.database.api`, `DatabaseEngine` from `me.trae.foundation.database.engine`, and the tier and scope imports in `AccountHolder`. For remote profiles, use the settings from [Driver settings](#driver-settings). Run the code in [Entity operations](#entity-operations) after registration. For the remote profiles below, it belongs inside the try-with-resources block so the drivers remain open while the Holder serves requests.
+Choose one profile and use the same entity and Holder definitions. The examples use `Database` from `me.trae.foundation.database.api`, `DatabaseEngine` from `me.trae.foundation.database.engine`, and the tier and scope imports in `AccountHolder`. For remote profiles, use the settings from [Driver settings](#driver-settings). Run the code in [Entity operations](#entity-operations) after registration. Run that code inside the try-with-resources block for the selected profile. Each remote profile declares the Engine last so Java closes it while its drivers are still open.
 
 ### LOCAL only
 
 ```java
-final Database database = new DatabaseEngine("shop");
-
-database.registerHolder(new AccountHolder(database, Set.of(Tier.LOCAL), TenantScope.SHARED, CoherenceScope.STANDALONE));
+try (final Database database = new DatabaseEngine("shop")) {
+    database.registerHolder(new AccountHolder(database, Set.of(Tier.LOCAL), TenantScope.SHARED, CoherenceScope.STANDALONE));
+}
 ```
 
 ### LOCAL and POSTGRES standalone
 
 ```java
-final Database database = new DatabaseEngine("shop");
-
-try (final PostgresDriver postgres = new PostgresDriver(postgresSettings)) {
+try (final PostgresDriver postgres = new PostgresDriver(postgresSettings); final Database database = new DatabaseEngine("shop")) {
     postgres.open();
 
     PostgresStorageProvider.class.cast(database.getStorageProvider(Tier.POSTGRES)).initialize(database, postgres);
@@ -420,9 +419,7 @@ try (final PostgresDriver postgres = new PostgresDriver(postgresSettings)) {
 Redis is the authoritative tier in this profile. The deployment's Redis persistence policy governs durability.
 
 ```java
-final Database database = new DatabaseEngine("shop");
-
-try (final RedisDriver redis = new RedisDriver(redisSettings)) {
+try (final RedisDriver redis = new RedisDriver(redisSettings); final Database database = new DatabaseEngine("shop")) {
     redis.open();
 
     RedisStorageProvider.class.cast(database.getStorageProvider(Tier.REDIS)).initialize(database, redis);
@@ -436,9 +433,7 @@ try (final RedisDriver redis = new RedisDriver(redisSettings)) {
 PostgreSQL holds persistent state. Redis supplies the distributed lease and remote cache. LOCAL holds process-local copies.
 
 ```java
-final Database database = new DatabaseEngine("shop");
-
-try (final PostgresDriver postgres = new PostgresDriver(postgresSettings); final RedisDriver redis = new RedisDriver(redisSettings)) {
+try (final PostgresDriver postgres = new PostgresDriver(postgresSettings); final RedisDriver redis = new RedisDriver(redisSettings); final Database database = new DatabaseEngine("shop")) {
     postgres.open();
     redis.open();
 
@@ -538,8 +533,9 @@ Finish shutdown before disposing of the drivers. The Engine serializes Holder in
 | Provider is uninitialized | Open its driver and initialize the discovered provider before constructing the Holder. |
 | Property could not be registered | Use an accessible public static field, a unique property name, the matching entity class, and one cache index tag. |
 | Distributed Holder rejected | Include `Tier.REDIS` and initialize its provider. |
+| PostgreSQL operation fails after a restart | Confirm backend readiness and inspect the exception. The advisory-lock path retries class `08` once before it starts the operation. If execution began and the commit is uncertain, check authoritative state before retrying. A pool checkout timeout can also indicate saturation. |
 | PostgreSQL tenant scope mismatch | Use the same scope as the existing table or select a table configured for the intended scope. |
 | Property cannot be searched using the selected tiers | Use the registered property, select an assigned tier, and verify that the tier can search the property's value. |
 | Redis tenant or namespace rejected | Use a nonblank isolated tenant without colons and reserve the `tenant:` prefix for generated namespaces. |
 
-Return to the [Database guide](README.md) or review the [round-five test results and benchmark evidence](TEST.md#verification-evidence).
+Return to the [Database guide](README.md) or review the [verification results and archive status](TEST.md#latest-verification).

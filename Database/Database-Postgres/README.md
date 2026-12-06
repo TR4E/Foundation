@@ -74,11 +74,15 @@ The schema chooses the converter's stored type when a property has a `ValueConve
 
 `PersistentStorage.execute` acquires a session advisory lock keyed by schema, table, tenant scope, and entity UUID. It reuses the leased connection within the operation and releases the lock before returning the connection to the pool. The Engine uses this lock around Redis-coordinated operations when both tiers are present. PostgreSQL supplies transaction and revision guarantees for its own writes. The Engine reconciles caches and reservations across backends. A Redis failure can follow a committed PostgreSQL write because the backends commit independently.
 
+The advisory-lock path evicts a connection when lock acquisition fails. It retries at most once for SQLSTATE class `08` before invoking the supplier. Once the supplier starts, failures propagate without replay, including when a commit outcome is ambiguous. The change applies to `PostgresStorage.execute`. Verify backend readiness and handle checkout timeouts separately. [Recovery verification](../TEST.md#postgresql-recovery-and-lifecycle).
+
 ## Driver lifecycle
 
-Create a `PostgresDriver` with `PostgresSettings`, call `open()`, then initialize the discovered provider. The driver closes its HikariCP pool at shutdown. The tests verify connection replacement, pool exhaustion and recovery, and successful reads and writes after a PostgreSQL restart. Round five observed a delete waiting for an update's advisory lock and verified indexed mutations after three targeted PostgreSQL session interruptions paired with Redis reconnects. A separate steady workload checked PostgreSQL directly and found 2,000 entities and all 1,401 acknowledged increments. [Round-five test cases](../TEST.md#round-five-integration-tests) · [Steady-state evidence](../TEST.md#steady-state-memory-retention).
+Create a `PostgresDriver` with `PostgresSettings`, call `open()`, then initialize the discovered provider. Close the Engine first so its final flush can still use the driver. Closing the driver then releases its HikariCP pool. The tests verify connection replacement, pool exhaustion and recovery, and successful reads and writes after a PostgreSQL restart. Round five observed a delete waiting for an update's advisory lock and verified indexed mutations after three targeted PostgreSQL session interruptions paired with Redis reconnects. A separate steady workload checked PostgreSQL directly and found 2,000 entities and all 1,401 acknowledged increments. [Round-five test cases](../TEST.md#round-five-integration-tests) · [Steady-state evidence](../TEST.md#steady-state-memory-retention).
 
 The reconstructed suites hold all four pool connections deliberately and verify that a Holder update fails before its mutation consumer runs. The original PostgreSQL row and Redis index owner survive the rejection. The next update commits after the pool recovers. The reconstructed benchmark also reports the first-run saturation and the clean diagnostic repeat separately. [Pool and benchmark evidence](../TEST.md#performance-and-resource-observations).
+
+The post-fix Windows harness passed 50 abrupt PostgreSQL restarts using separate reader and writer pools and verified committed rows, revisions, and Redis indexes after each restart. The Windows Unified create burst still encountered pool checkout saturation. Both variants reproduced the timeout in a separate comparison. [Restart and lifecycle results](../TEST.md#postgresql-recovery-and-lifecycle) · [Windows performance comparison](../TEST.md#post-fix-performance).
 
 ## Numerical delta persistence
 
@@ -109,7 +113,7 @@ Round-four ID reads used one four-connection pool. The direct bulk phases used t
 | Batch insert | 150 / 21.5 | 830 / 31.8 | 985 / 362.6 | 980 / 1,000.0 |
 | Batch delete | 195 / 20.1 | 990 / 28.0 | 974 / 391.5 | 988 / 1,004.0 |
 
-[Benchmark methodology and connection pool measurements](../TEST.md#benchmark-results).
+The post-fix Windows Ultimate matrix measured 6,626.90 PostgreSQL ID reads/sec at 1,000 workers with P99 of 262.43 ms and zero errors. [Historical methodology and pool measurements](../TEST.md#benchmark-results) · [Post-fix campaign](../TEST.md#latest-verification).
 
 The unified campaign checks PostgreSQL rows independently of Holder reads during revision protection, recovery, churn, and numerical persistence. The shutdown recheck also queries PostgreSQL directly to confirm that Engine-rejected Holder construction creates zero tables. [Unified verification](../TEST.md#unified-rounds-17-verification) · [Shutdown recheck](../TEST.md#u-01-shutdown-admission-recheck).
 
@@ -117,6 +121,6 @@ The unified campaign checks PostgreSQL rows independently of Holder reads during
 
 Use `me.trae.foundation.database:Database-Postgres:1.0-SNAPSHOT`. It depends on Database-API, PostgreSQL JDBC 42.7.9, HikariCP 7.0.2, jOOQ 3.21.10, and Kryo 5.6.2. Add Database-Engine for tier selection and Holder lifecycle integration.
 
-**Verified results.** 9/9 tests passed with a score of 10/10. Coverage includes type mapping, converter round-trips, batch rollback, optimistic revisions, advisory locks, tenant isolation, pool recovery, and resource cleanup.
+**Verified results.** 9/9 module tests passed in the reported Windows post-fix Unified run. Round Five assessed the module at 10/10. Coverage includes type mapping, converter round-trips, batch rollback, optimistic revisions, advisory locks, tenant isolation, pool recovery, and resource cleanup.
 
 Return to the [Database guide](../README.md), follow the [central installation guide](../INSTALLATION.md), or review [tests and benchmarks](../TEST.md).

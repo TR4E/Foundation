@@ -41,7 +41,7 @@ The message and embed classes are in `me.trae.foundation.discord.webhook`; the r
 
 ## Quick start
 
-The examples assume `webhookUrl` is supplied by your application.
+The Java examples are method-body snippets with imports omitted. They assume `webhookUrl` is supplied by your application.
 
 ```java
 final DiscordWebhook discordWebhook = new DiscordWebhook(webhookUrl, "Deployment complete.");
@@ -80,7 +80,7 @@ discordWebhook.dispatchAsynchronous();
 | `url, content, embed` | Text with one embed |
 | `url, content, embeds` | Text with a list of embeds |
 
-`DiscordWebhook` exposes getters for `url`, `content`, and `embeds`, with no setters. Its fields are final, but a supplied embed list is retained directly and the embed objects remain mutable. Finish configuring the payload before dispatching it.
+`DiscordWebhook` exposes getters for `url`, `content`, and `embeds`, with no setters. Its fields are final, but a supplied embed list is retained directly and the embed objects remain mutable. Supply an empty list when there are no embeds. Finish configuring the payload before dispatching it.
 
 ## Embeds
 
@@ -92,10 +92,10 @@ Create an empty `DiscordEmbed()`, or supply `title`, `title, description`, or `t
 | `description` | `String` | Omitted when null |
 | `url` | `String` | Omitted when null |
 | `color` | `Color` | Omitted when null; serialized as `getRGB() & 0xFFFFFF` |
-| `timestamp` | `Instant` | `Instant.now()` at creation; serialized using `toString()`, or omitted when null |
+| `timestamp` | `Instant` | Defaults to `Instant.now()` in the no-argument and convenience constructors. The full constructor uses the supplied value. Serialized using `toString()`, or omitted when null |
 | `author` | `DiscordAuthor` | Omitted when null |
 | `footer` | `DiscordFooter` | Omitted when null |
-| `fields` | `List<DiscordField>` | Starts empty; omitted when empty |
+| `fields` | `List<DiscordField>` | Starts empty in the no-argument and convenience constructors. The full constructor uses the supplied list. Omitted when empty |
 
 ```java
 final DiscordEmbed discordEmbed = new DiscordEmbed("Service status");
@@ -109,7 +109,7 @@ discordEmbed.setColor(new Color(87, 242, 135));
 discordEmbed.setTimestamp(null);
 ```
 
-`addField(field)` appends one field, and `addFields(fields)` appends a list of fields in order. `getFields()` exposes the mutable list for removing or clearing entries. `setFields(fields)` replaces the list directly without copying it.
+`addField(field)` appends one field, and `addFields(fields)` appends a list of fields in order. `getFields()` exposes the current list. Supply a non-null mutable list to the full constructor or `setFields(fields)` if you plan to add or remove fields later. Both retain the supplied list directly.
 
 ## Authors, footers, and fields
 
@@ -121,7 +121,7 @@ These three types have no-argument constructors, getters, and setters, as well a
 | `DiscordFooter` | `text` or `text, iconUrl` | `text`, `iconUrl` |
 | `DiscordField` | `name, value` or `name, value, inline` | `name`, `value`, `inline` |
 
-The two-argument field constructor defaults `inline` to `false`. Author and footer icon URLs serialize as `icon_url`.
+The no-argument and two-argument field constructors default `inline` to `false`. Author and footer icon URLs serialize as `icon_url`.
 
 ```java
 final DiscordAuthor discordAuthor = new DiscordAuthor(
@@ -150,9 +150,9 @@ Both dispatch modes POST `application/json` to the supplied URL and discard the 
 | `dispatchSynchronous()` | Waits for the HTTP request, with no callbacks |
 | `dispatchSynchronous(successConsumer, errorConsumer)` | Waits for the request and invokes the supplied callback on the calling thread |
 | `dispatchAsynchronous()` | Starts the HTTP request without waiting for completion, with no callbacks |
-| `dispatchAsynchronous(successConsumer, errorConsumer)` | Starts the request and invokes the supplied callback on completion, without scheduling it onto an application thread |
+| `dispatchAsynchronous(successConsumer, errorConsumer)` | Starts the request and invokes the supplied callbacks through the completion chain, with no dedicated callback executor |
 
-The response callback receives `HttpResponse<Void>`. Despite the parameter name `successConsumer`, it receives every completed HTTP response, including non-success status codes. Check `statusCode()` or the `UtilHttp` status helpers to distinguish accepted and rejected requests.
+The response callback receives the `HttpResponse<Void>` returned by the HTTP client, including responses with non-success status codes. Check `statusCode()` or the `UtilHttp` status helpers to distinguish accepted and rejected requests.
 
 ```java
 final DiscordWebhook discordWebhook = new DiscordWebhook(webhookUrl, "Deployment complete.");
@@ -163,7 +163,7 @@ discordWebhook.dispatchAsynchronous(
 );
 ```
 
-The error callback receives request failures such as connection or timeout errors. Without an error callback, those failures are consumed by `UtilHttp`. Payload construction happens before the HTTP helper is called, so serialization failures can still propagate to the caller in either mode. The library does not retry requests or queue messages for rate-limit handling.
+The error callback receives request failures such as connection or timeout errors, as well as exceptions thrown by the response callback. Without an error callback, those failures are consumed by `UtilHttp`. Payload construction happens before the HTTP helper is called, so serialization failures can still propagate to the caller in either mode. Discord-Webhook adds no retry logic or rate-limit queue.
 
 The shared HTTP helper defaults to a ten-second request timeout. `UtilHttp.setDefaultRequestTimeout(duration)` and `UtilHttp.setHttpClient(httpClient)` configure the shared HTTP behavior for all callers, including other Foundation modules.
 

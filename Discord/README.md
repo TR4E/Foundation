@@ -1,14 +1,14 @@
 <h1 align="center">Discord</h1>
 
-<p align="center">Discord webhook messages and embeds for Java applications.</p>
+<p align="center">Discord bots and webhook messages for Java applications.</p>
 
 <p align="center">
   <a href="https://openjdk.org/projects/jdk/25/"><img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?logo=openjdk&logoColor=white"></a>
   <a href="https://maven.apache.org/"><img alt="Maven" src="https://img.shields.io/badge/Maven-Multi--module-C71A36?logo=apachemaven&logoColor=white"></a>
-  <a href="https://discord.com/developers/docs/intro"><img alt="Discord" src="https://img.shields.io/badge/Discord-Webhooks-5865F2?logo=discord&logoColor=white"></a>
+  <a href="https://discord.com/developers/docs/intro"><img alt="Discord" src="https://img.shields.io/badge/Discord-Bots%20%26%20Webhooks-5865F2?logo=discord&logoColor=white"></a>
 </p>
 
-Foundation's Discord modules send messages through webhook URLs using Java's `HttpClient` and the shared [Utilities](../Utilities/README.md) helpers. The current module supports plain text, embeds, authors, footers, and fields, with synchronous and asynchronous dispatch.
+Use Discord-Bot-Framework to handle slash commands and Discord events in a JDA bot. Use Discord-Webhook to post text or embeds to a webhook URL, such as deployment notifications or service updates.
 
 ## Contents
 
@@ -25,38 +25,47 @@ Foundation's Discord modules send messages through webhook URLs using Java's `Ht
 
 | Module | Artifact | Purpose |
 | --- | --- | --- |
+| [Discord-Bot-Framework](Discord-Bot-Framework/README.md) | `me.trae.foundation.discord:Discord-Bot-Framework` | Start and stop a JDA bot, discover commands and listeners with Injector, and publish global or guild-specific slash commands |
 | [Discord-Webhook](Discord-Webhook/README.md) | `me.trae.foundation.discord:Discord-Webhook` | Compose webhook messages and embeds, serialize their payloads, and dispatch HTTP requests with optional response and error callbacks |
 
-`Discord` itself is a Maven parent and aggregator with `pom` packaging. Applications depend on `Discord-Webhook` directly. The library needs no bot connection, gateway session, or application framework; the webhook URL identifies the destination.
-
-See the [Webhook guide](Discord-Webhook/README.md) for usage examples, constructor options, embeds, and response handling.
+`Discord` is a Maven parent and aggregator with `pom` packaging. Add the individual library artifacts your application uses.
 
 ## Installation
 
-Requires JDK 25 and Maven. Build and install from the repository root:
+Use JDK 25 and Maven. Install both libraries and their reactor dependencies from the repository root.
 
 ```shell
-mvn -pl Discord/Discord-Webhook -am install
+mvn -pl Discord/Discord-Bot-Framework,Discord/Discord-Webhook -am install
 ```
 
-Then add the library to your application:
+Add the dependency for the library you want to use. Include both entries if your application needs a bot and webhook dispatch.
 
 ```xml
-<dependency>
-    <groupId>me.trae.foundation.discord</groupId>
-    <artifactId>Discord-Webhook</artifactId>
-    <version>1.0-SNAPSHOT</version>
-</dependency>
+<dependencies>
+    <!-- Discord Bot Framework -->
+    <dependency>
+        <groupId>me.trae.foundation.discord</groupId>
+        <artifactId>Discord-Bot-Framework</artifactId>
+        <version>1.0-SNAPSHOT</version>
+    </dependency>
+
+    <!-- Discord Webhook -->
+    <dependency>
+        <groupId>me.trae.foundation.discord</groupId>
+        <artifactId>Discord-Webhook</artifactId>
+        <version>1.0-SNAPSHOT</version>
+    </dependency>
+</dependencies>
 ```
 
-Utilities is included transitively. No Injector or Minecraft dependency is required.
+Both artifacts include [Utilities](../Utilities/README.md). The bot framework also brings in JDA and [Injector](../Injector/README.md). Follow the [bot quick start](Discord-Bot-Framework/README.md#quick-start) to register `/ping` or the [webhook quick start](Discord-Webhook/README.md#quick-start) to send your first message.
 
 ## Building
 
-Compile Discord-Webhook and its reactor dependencies from the repository root:
+Compile both libraries from the repository root. To compile a single library, pass its module path to `-pl`.
 
 ```shell
-mvn -pl Discord/Discord-Webhook -am compile
+mvn -pl Discord/Discord-Bot-Framework,Discord/Discord-Webhook -am compile
 ```
 
-Compilation does not send webhook requests. Return to the [Foundation README](../README.md).
+Return to the [Foundation README](../README.md).

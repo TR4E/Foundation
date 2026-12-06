@@ -1,11 +1,11 @@
 <h1 align="center">Foundation</h1>
 
-<p align="center">A modular Java toolkit for database storage, Discord webhooks, dependency injection, Minecraft platforms, Spring applications, and everyday utilities.</p>
+<p align="center">A modular Java toolkit for database storage, Discord bots and webhooks, dependency injection, Minecraft platforms, Spring applications, and everyday utilities.</p>
 
 <p align="center">
   <a href="https://openjdk.org/projects/jdk/25/"><img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?logo=openjdk&logoColor=white"></a>
   <a href="https://maven.apache.org/"><img alt="Maven" src="https://img.shields.io/badge/Maven-Multi--module-C71A36?logo=apachemaven&logoColor=white"></a>
-  <a href="https://discord.com/developers/docs/intro"><img alt="Discord" src="https://img.shields.io/badge/Discord-Webhooks-5865F2?logo=discord&logoColor=white"></a>
+  <a href="https://discord.com/developers/docs/intro"><img alt="Discord" src="https://img.shields.io/badge/Discord-Bots%20%26%20Webhooks-5865F2?logo=discord&logoColor=white"></a>
   <a href="https://www.minecraft.net/"><img alt="Minecraft" src="https://img.shields.io/badge/Minecraft-Integrations-62B47A?logo=minecraft&logoColor=white"></a>
   <a href="https://spring.io/projects/spring-boot"><img alt="Spring Boot" src="https://img.shields.io/badge/Spring%20Boot-Modules-6DB33F?logo=springboot&logoColor=white"></a>
 </p>
@@ -31,7 +31,7 @@ Foundation is organized as a Maven reactor. Each module can be used independentl
 | Module | What it provides |
 | --- | --- |
 | [Database](Database/README.md) | Typed entity storage across local memory, Redis, and PostgreSQL, with tenant isolation and distributed cache coherence |
-| [Discord](Discord/README.md) | Discord webhook messages and embeds with synchronous and asynchronous dispatch |
+| [Discord](Discord/README.md) | JDA bots with slash commands and event listeners, plus webhook messages and embeds |
 | [Injector](Injector/README.md) | Constructor-based dependency injection and component lifecycle management |
 | [Minecraft](Minecraft/README.md) | Shared Minecraft support and Paper/Velocity plugin frameworks |
 | [Spring](Spring/README.md) | Reusable Spring Boot web features |
@@ -52,10 +52,11 @@ Use the same typed Holder API for entity reads, writes, and property lookups acr
 
 ### Discord
 
-Discord webhook support for plain text and embeds, including authors, footers, fields, and timestamps. Messages use Java's `HttpClient` through Utilities, with synchronous and asynchronous dispatch and optional response and error callbacks. See the [Discord guide](Discord/README.md).
+Build bots with JDA and Injector, or send messages directly to a webhook URL. The bot framework manages startup, slash command registration, and event listeners. The webhook library sends text and embeds through Java's `HttpClient`, with synchronous and asynchronous dispatch and optional response and error callbacks. See the [Discord guide](Discord/README.md).
 
 | Maven module | Purpose |
 | --- | --- |
+| [Discord-Bot-Framework](Discord/Discord-Bot-Framework/README.md) | Bot lifecycle, slash commands, subcommands, autocomplete, and event listeners |
 | [Discord-Webhook](Discord/Discord-Webhook/README.md) | Message and embed objects, nested JSON serialization, and webhook HTTP dispatch |
 
 The [full Webhook example](Discord/Discord-Webhook/README.md#full-example) builds every payload type and shows the complete JSON output.
@@ -108,6 +109,7 @@ Choose the module family that matches your application, install it from source, 
 | Goal | Start with | Integration |
 | --- | --- | --- |
 | Store and retrieve typed entities | [Database installation guide](Database/INSTALLATION.md) | Add `Database-Engine` and the storage modules used by your Holders |
+| Run a Discord bot with slash commands | [Bot framework quick start](Discord/Discord-Bot-Framework/README.md#quick-start) | Add `Discord-Bot-Framework` and extend `Bot` |
 | Send Discord webhook messages | [Webhook quick start](Discord/Discord-Webhook/README.md#quick-start) | Add `Discord-Webhook`; Utilities is included transitively |
 | Add configuration, scheduling, or lifecycle annotations | [Injector extensions](Injector/Injector-Extensions/README.md) | Add only the individual extensions used by the application |
 | Wire components and control startup | [Injector quick start](Injector/README.md#quick-start) | Compile against `Injector-API`, with `Injector-Core` at runtime |
@@ -126,11 +128,11 @@ mvn clean install
 
 The root POM aggregates all module families and configures Java 25 compilation and JUnit tests.
 
-To install only a selected family and its reactor dependencies, run one of these commands from the repository root:
+To install selected modules from the repository root, use one of these commands.
 
 ```shell
 mvn -f Database/pom.xml install
-mvn -pl Discord/Discord-Webhook -am clean install
+mvn -pl Discord/Discord-Bot-Framework,Discord/Discord-Webhook -am clean install
 mvn -pl Injector/Injector-Extensions/Injector-Commons-Extension,Injector/Injector-Extensions/Injector-Configuration-Extension,Injector/Injector-Core,Injector/Injector-Extensions/Injector-Scheduler-Extension -am clean install
 ```
 
@@ -148,7 +150,7 @@ Java examples in the guides omit imports unless shown and may use Lombok. Founda
 Each family guide introduces its architecture and common usage; individual module guides explain configuration, API behavior, examples, and focused build commands.
 
 - [Database](Database/README.md) covers the framework and its modules. The [installation guide](Database/INSTALLATION.md) covers storage setup, and the [verification report](Database/TEST.md) records tests and benchmarks.
-- [Discord](Discord/README.md): module overview and installation; [Webhook](Discord/Discord-Webhook/README.md) covers messages, embeds, callbacks, and complete JSON examples.
+- [Discord](Discord/README.md) covers module selection and installation. The [bot framework guide](Discord/Discord-Bot-Framework/README.md) covers setup, slash commands, and listeners. The [webhook guide](Discord/Discord-Webhook/README.md) covers messages, embeds, callbacks, and complete JSON examples.
 - [Injector](Injector/README.md): application startup, constructor injection, providers, lifecycle, and optional extensions.
 - [Minecraft](Minecraft/README.md): Paper and Velocity plugin frameworks, addon system, commands, and optional features.
 - [Spring](Spring/README.md): [Common](Spring/Spring-Common/README.md), [Pages](Spring/Spring-Pages/README.md), [Ratelimit](Spring/Spring-Ratelimit/README.md), and [Security](Spring/Spring-Security/README.md).

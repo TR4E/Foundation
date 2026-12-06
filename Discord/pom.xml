@@ -15,7 +15,7 @@
     <packaging>pom</packaging>
 
     <modules>
-<!--        <module>Discord-Bot-Framework</module>-->
+        <module>Discord-Bot-Framework</module>
         <module>Discord-Webhook</module>
     </modules>
 

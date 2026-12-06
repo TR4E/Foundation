@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>me.trae.foundation.discord</groupId>
+        <artifactId>Discord</artifactId>
+        <version>1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>Discord-Bot-Framework</artifactId>
+
+    <dependencies>
+        <!-- Utilities -->
+        <dependency>
+            <groupId>me.trae.foundation</groupId>
+            <artifactId>Utilities</artifactId>
+            <version>1.0-SNAPSHOT</version>
+        </dependency>
+
+        <!-- Injector API -->
+        <dependency>
+            <groupId>me.trae.foundation.injector</groupId>
+            <artifactId>Injector-API</artifactId>
+            <version>1.0-SNAPSHOT</version>
+        </dependency>
+
+        <!-- Injector Core -->
+        <dependency>
+            <groupId>me.trae.foundation.injector</groupId>
+            <artifactId>Injector-Core</artifactId>
+            <version>1.0-SNAPSHOT</version>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- Injector Commons Extension -->
+        <dependency>
+            <groupId>me.trae.foundation.injector.extensions</groupId>
+            <artifactId>Injector-Commons-Extension</artifactId>
+            <version>1.0-SNAPSHOT</version>
+        </dependency>
+
+        <!-- Injector Scheduler Extension -->
+        <dependency>
+            <groupId>me.trae.foundation.injector.extensions</groupId>
+            <artifactId>Injector-Scheduler-Extension</artifactId>
+            <version>1.0-SNAPSHOT</version>
+        </dependency>
+
+        <!-- Injector Configuration Extension -->
+        <dependency>
+            <groupId>me.trae.foundation.injector.extensions</groupId>
+            <artifactId>Injector-Configuration-Extension</artifactId>
+            <version>1.0-SNAPSHOT</version>
+        </dependency>
+
+        <!-- JDA -->
+        <dependency>
+            <groupId>net.dv8tion</groupId>
+            <artifactId>JDA</artifactId>
+            <version>6.7.0</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>club.minnced</groupId>
+                    <artifactId>opus-java</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+    </dependencies>
+
+</project>

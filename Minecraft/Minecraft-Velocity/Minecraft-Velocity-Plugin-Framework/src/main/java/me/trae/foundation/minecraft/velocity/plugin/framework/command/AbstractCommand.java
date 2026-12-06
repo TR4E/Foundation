@@ -1,6 +1,7 @@
 package me.trae.foundation.minecraft.velocity.plugin.framework.command;
 
 import com.velocitypowered.api.command.CommandSource;
+import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.Setter;
 import me.trae.foundation.injector.api.Injector;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 
+@AllArgsConstructor
 @Getter
 public abstract class AbstractCommand<Parent, Sender extends CommandSource> {
 
@@ -46,16 +48,10 @@ public abstract class AbstractCommand<Parent, Sender extends CommandSource> {
     @SuppressWarnings("unchecked")
     private final Class<Sender> senderType = (Class<Sender>) UtilGeneric.getGenericParameter(this.getClass(), AbstractCommand.class, 1);
 
-    private final String label, description;
-    private final List<String> aliases;
-
     private final LinkedHashMap<String, AbstractCommand<?, ?>> childCommandMap = new LinkedHashMap<>();
 
-    public AbstractCommand(final String label, final String description, final List<String> aliases) {
-        this.label = label;
-        this.description = description;
-        this.aliases = aliases;
-    }
+    private final String label, description;
+    private final List<String> aliases;
 
     public final Parent getParent() {
         return Injector.INSTANCE.get(this.parentType);

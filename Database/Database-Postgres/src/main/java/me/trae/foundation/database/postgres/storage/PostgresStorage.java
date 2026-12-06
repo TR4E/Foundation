@@ -12,6 +12,7 @@ import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Query;
 import org.jooq.Record;
+import org.jooq.exception.DataAccessException;
 import org.jooq.impl.DSL;
 
 import java.sql.Connection;
@@ -23,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 @AllArgsConstructor
@@ -176,39 +178,52 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
 
         final DSLContext context = this.postgresDriver.getContext();
 
-        return context.connectionResult(connection -> {
-            final DSLContext lockedContext = DSL.using(connection, context.dialect(), context.settings());
+        for (int attempt = 0; ; attempt++) {
+            final AtomicBoolean supplierStarted = new AtomicBoolean();
 
             try {
-                lockedContext.execute("SELECT pg_advisory_lock(hashtextextended(?, 0))", key);
-            } catch (final RuntimeException exception) {
-                this.postgresDriver.evictConnection(connection);
+                return context.connectionResult(connection -> {
+                    final DSLContext lockedContext = DSL.using(connection, context.dialect(), context.settings());
 
-                throw exception;
-            }
+                    try {
+                        lockedContext.execute("SELECT pg_advisory_lock(hashtextextended(?, 0))", key);
+                    } catch (final RuntimeException exception) {
+                        this.postgresDriver.evictConnection(connection);
+                        throw exception;
+                    }
 
-            this.lockedContext.set(lockedContext);
+                    this.lockedContext.set(lockedContext);
 
-            final Value value;
+                    final Value value;
 
-            try {
-                value = supplier.get();
-            } catch (final RuntimeException | Error exception) {
-                try {
+                    try {
+                        supplierStarted.set(true);
+
+                        value = supplier.get();
+                    } catch (final RuntimeException | Error exception) {
+                        try {
+                            this.releaseLock(connection, lockedContext, key);
+                        } catch (final RuntimeException suppressed) {
+                            exception.addSuppressed(suppressed);
+                        }
+
+                        throw exception;
+                    } finally {
+                        this.lockedContext.remove();
+                    }
+
                     this.releaseLock(connection, lockedContext, key);
-                } catch (final RuntimeException suppressed) {
-                    exception.addSuppressed(suppressed);
+
+                    return value;
+                });
+            } catch (final DataAccessException exception) {
+                final String state = exception.sqlState();
+
+                if (attempt != 0 || supplierStarted.get() || !state.startsWith("08")) {
+                    throw exception;
                 }
-
-                throw exception;
-            } finally {
-                this.lockedContext.remove();
             }
-
-            this.releaseLock(connection, lockedContext, key);
-
-            return value;
-        });
+        }
     }
 
     public Optional<Long> getRevision(final UUID id) {

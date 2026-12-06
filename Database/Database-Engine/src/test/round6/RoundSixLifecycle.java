@@ -42,6 +42,7 @@ public final class RoundSixLifecycle {
 
                 final int redis = clients(observer);
                 final int postgres = sessions(observer);
+                final Set<String> subscriptionBaseline = Set.copyOf(observer.redis.getCommands().pubsubChannels());
                 final long schedulerBaseline = schedulerThreads();
                 final ScheduledThreadPoolExecutor renewal = ScheduledThreadPoolExecutor.class.cast(RoundSixData.field(RedisStorageProvider.class, null, "RENEWER"));
 
@@ -81,6 +82,7 @@ public final class RoundSixLifecycle {
 
                     assertEquals(redis, clients(observer));
                     assertEquals(postgres, sessions(observer));
+                    assertEquals(subscriptionBaseline, Set.copyOf(observer.redis.getCommands().pubsubChannels()), "Closed fixture retained a Redis subscription");
                     assertTrue(renewal.getQueue().isEmpty(), "Completed lease renewal remained queued");
                     assertEquals(schedulerBaseline, schedulerThreads(), "Closed fixture retained a buffered mutation scheduler");
                 }

@@ -56,6 +56,21 @@ if __name__ == "__main__":
             print(*(listener.getsockname()[1] for listener in sockets))
         sys.exit(0)
     environment = os.environ.copy()
+    if len(sys.argv) == 6 and sys.argv[1:-1] == ["kill", "--signal", "KILL", "--"]:
+        fault, target = ("kill", "--signal", "KILL"), sys.argv[-1]
+    elif len(sys.argv) == 4 and sys.argv[1:3] == ["start", "--"]:
+        fault, target = ("start",), sys.argv[-1]
+    else:
+        fault, target = None, None
+    if fault is not None:
+        targets = verify_owned(environment)
+        if target != environment["FOUNDATION_TEST_POSTGRES_CONTAINER"]:
+            raise SystemExit("PostgreSQL restart verification only accepts its owned PostgreSQL backend")
+        result = docker((*fault, "--", targets["PG"]), environment, 22)
+        if result.returncode:
+            raise SystemExit(f"Owned PostgreSQL {fault[0]} failed")
+        verify_owned(environment)
+        sys.exit(0)
     if sys.argv[1:] == ["verify"]:
         verify_owned(environment)
         sys.exit(0)

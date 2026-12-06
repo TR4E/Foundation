@@ -770,7 +770,13 @@ $runner = '.\run-database-docker.ps1'
 & $runner -Profile unified
 ```
 
-Use the same command in an IntelliJ terminal or External Tool with `Database` as the working directory. From the Foundation root, use `.\Database\run-database-docker.ps1`. IntelliJ and Maven also run the standard unit tests directly. Backend-dependent cases need the corresponding disposable connection environment. The Windows campaign provisions that environment. `-JavaHome` selects JDK 25 explicitly. `-Output` selects the evidence destination, which defaults to `target/database-verification` relative to the working directory. A unique directory and compressed archive are produced for each run.
+Use the same command in an IntelliJ terminal or External Tool with `Database` as the working directory. From the Foundation root, use `.\Database\run-database-docker.ps1`. IntelliJ and Maven also run the standard unit tests directly. Backend-dependent cases need the corresponding disposable connection environment. The Windows campaign provisions that environment. `-JavaHome` selects JDK 25 explicitly. `-Output` selects the evidence destination, which defaults to `target/database-verification` under the Foundation root. Set any custom destination outside the Database reactor's Maven build directories so reports survive `mvn clean`. A unique directory and compressed archive are produced for each run.
+
+Run the focused PostgreSQL restart and lifecycle recheck from the Foundation root with JDK 25 on `PATH` and Docker Desktop running. The recheck runs the existing test suites, then records retry boundaries, 50 abrupt PostgreSQL restarts and 100 driver lifecycle cycles in separate phase logs. [Retry checks](Database-Engine/src/test/round6/RoundSixPostgresRetryChecks.java) · [Restart and index checks](Database-Engine/src/test/round6/RoundSixPostgresRecovery.java) · [Lifecycle checks](Database-Engine/src/test/round6/RoundSixLifecycle.java).
+
+```powershell
+python -B Database/Database-Engine/src/test/round6/py/verify-postgres-recovery.py
+```
 
 For a fixture-level run after Maven has generated Surefire reports, use the [single-suite launcher](Database-Engine/src/test/run-engine-integration.ps1) with the same disposable connection environment. The fixture runner can invoke the original read and mutation benchmarks separately.
 

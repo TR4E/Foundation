@@ -112,7 +112,7 @@ public final class RoundSixFaults {
         }
     }
 
-    private static boolean speaksBackend(final int port, final boolean redis) {
+    static boolean speaksBackend(final int port, final boolean redis) {
         try (final Socket connection = new Socket()) {
             connection.connect(new InetSocketAddress("127.0.0.1", port), 500);
             connection.setSoTimeout(750);
@@ -134,7 +134,7 @@ public final class RoundSixFaults {
         }
     }
 
-    private static void awaitBackend(final Node node, final boolean redis) throws InterruptedException {
+    static void awaitBackend(final Node node, final boolean redis) throws InterruptedException {
         final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20L);
 
         while (System.nanoTime() < deadline) {
@@ -158,7 +158,7 @@ public final class RoundSixFaults {
         fail("Backend recovery deadline elapsed");
     }
 
-    private static void command(final String... arguments) throws IOException, InterruptedException {
+    static void command(final String... arguments) throws IOException, InterruptedException {
         final List<String> command = new ArrayList<>();
         final String bash = System.getenv("FOUNDATION_R6_GUARD_BASH");
 

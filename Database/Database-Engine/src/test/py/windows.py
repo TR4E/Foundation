@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from campaign import add_options, reports, run_campaign, set_options
-from campaign_runtime import Campaign, redact, win_headroom
+from campaign_runtime import MODULES, Campaign, redact, win_headroom
 from docker_backend import IMAGES, docker, verify_owned
 
 
@@ -129,7 +129,7 @@ def main():
     parser = argparse.ArgumentParser(description="Run the shared campaign on Windows with Docker Desktop")
     add_options(parser)
     parser.add_argument("--java-home", type=Path)
-    parser.add_argument("--output", type=Path, default=Path.cwd() / "target/database-verification")
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--postgres-port", type=int, default=0)
     parser.add_argument("--redis-port", type=int, default=0)
     args = parser.parse_args()
@@ -140,6 +140,11 @@ def main():
     if os.name != "nt":
         parser.error("Use the dedicated Ubuntu launcher on Linux")
     args.root = Path(__file__).resolve().parents[5]
+    args.output = (args.output or args.root / "target/database-verification").resolve()
+    reactor = args.root / "Database"
+    clean_targets = [reactor / "target", *(reactor / f"Database-{module}" / "target" for module in MODULES)]
+    if any(args.output.is_relative_to(target.resolve()) for target in clean_targets):
+        parser.error("--output must be outside the Database reactor's Maven clean directories")
     args.maven_repo = args.maven_settings = None
     args.commit = "working-tree"
     if args.java_home:

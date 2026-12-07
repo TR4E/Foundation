@@ -35,6 +35,7 @@ Database-Engine turns the Database-API contracts into a working entity lifecycle
 | [`StorageRegistry`](src/main/java/me/trae/foundation/database/engine/registry/StorageRegistry.java) | Discovers one `StorageProvider` per tier through `ServiceLoader`. |
 | [`PropertyRegistry<E>`](src/main/java/me/trae/foundation/database/engine/registry/PropertyRegistry.java) | Validates static property declarations, constructs copies, and computes changes. |
 | [`IndexRegistry<E>`](src/main/java/me/trae/foundation/database/engine/registry/IndexRegistry.java) | Coordinates LOCAL and REDIS group membership, unique ownership, rollback, and Redis reservation repair. |
+| [`PinSnapshotRegistry`](src/main/java/me/trae/foundation/database/engine/registry/PinSnapshotRegistry.java) | Tracks pinnable snapshots by identity and retires registrations on invalidation or verified replacement. |
 
 ## Storage orchestration
 
@@ -43,7 +44,7 @@ Database-Engine turns the Database-API contracts into a working entity lifecycle
 | Select authority | POSTGRES, then REDIS, then LOCAL, choosing the first assigned tier. |
 | Read by ID | LOCAL, then REDIS, then POSTGRES, within the requested tiers. The fetch path populates earlier requested tiers after a hit. Distributed LOCAL hits also check Redis. |
 | Find one by property | Check eligible tiers in read order and verify a returned entity against the queried value. |
-| Find all by property | Query PostgreSQL directly when it is requested and the property is persistent. For cache index searches, combine matching entities by UUID and verify candidates. |
+| Find all by property | Query PostgreSQL once when it is requested and the property is persistent. Batch eligible `MEMORY` reconstruction and return copies without filling the caches. For cache index searches, combine matching entities by UUID and verify candidates. |
 | Save, update, delete | Reserve new unique ownership where applicable, mutate the authoritative store, then reconcile assigned caches. Before a PostgreSQL insert, persistent update, or delete, evict cached entity state and publish invalidation when enabled. |
 
 An ID lookup that misses all requested tiers can return empty after checking the authoritative tier. A cache-only miss raises an error when it cannot establish absence. Provider discovery happens at Engine construction. Register the Holder after initializing its remote providers.
@@ -51,6 +52,8 @@ An ID lookup that misses all requested tiers can return empty after checking the
 ## Coherence and concurrency
 
 `STANDALONE` serves a LOCAL hit directly. `DISTRIBUTED` requires REDIS and subscribes to namespaced invalidations. A distributed LOCAL ID hit validates entity state against Redis, evicts a stale entry, and returns a copy of the Redis value when present. If Redis has no entity, the Holder continues through the requested tiers. This read path recovers the tested missed Pub/Sub notifications. Peer invalidation removes the cached entity and its LOCAL index entries.
+
+For eligible `MANUAL` and `HYBRID` caches, the Holder registers a verified Redis replacement by identity and retires earlier point and bulk registrations. A received invalidation can retire the read token before replacement registration, leaving the overlapping read's snapshot ineligible to install into LOCAL. The focused checks verified stale rejection, successful fresh pinning, and zero Redis commands or PostgreSQL checkouts during the pin attempts. [Snapshot replacement verification](../TEST.md#focused-snapshot-replacement-recheck).
 
 `InFlight` coalesces overlapping ID fetches by ID and requested tiers. `KeyLock` serializes coordinated work per entity ID within a Holder. These operations acquire a Redis lease when REDIS is assigned. With POSTGRES also assigned, the advisory lock wraps the Redis operation. Tenant configuration is passed to the stores, indexes, and Redis namespace used by distributed coordination.
 
@@ -114,7 +117,7 @@ The [historical benchmark tables](../TEST.md#benchmark-results) show all worker 
 
 In round five's controlled R3/R4 comparison, 1,000-worker median warm-read throughput was 85,099.91 and 90,074.70 ops/sec respectively. At one worker it was 2,161.37 and 1,951.16 ops/sec. The observed throughput ranges overlapped at both worker counts, and the historical slowdown did not reproduce. R4 allocated more per read at both worker counts. [Controlled benchmark, raw runs, and JFR evidence](../TEST.md#round-five-controlled-warm-read-comparison).
 
-The post-fix Windows Unified warm-read median at 1,000 workers was 161,441.95 ops/sec. The bounded Ultimate mixed soak ran for 180.08 seconds at 499.76 ops/sec and reconciled all 17,999 committed increments. The Unified create burst separately hit the PostgreSQL pool checkout deadline. [Post-fix measurements](../TEST.md#post-fix-performance).
+The earlier Windows recovery recheck measured a Unified warm-read median of 161,441.95 ops/sec at 1,000 workers. Its bounded Ultimate soak ran for 180.08 seconds at 499.76 ops/sec and reconciled 17,999 committed increments. In the later cache campaign, the 32-match group lookup used one PostgreSQL checkout instead of 33, and the 2,000-entity group lookup averaged 12.97 ms at one worker. [Earlier recovery measurements](../TEST.md#post-fix-performance) · [Cache campaign measurements](../TEST.md#windows-cache-and-bulk-retrieval-campaign).
 
 ## Installation and build
 

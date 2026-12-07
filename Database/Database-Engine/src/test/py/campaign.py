@@ -2,6 +2,7 @@ import argparse
 import csv
 import io
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -240,6 +241,41 @@ def run_campaign(run):
     extra = run.mutation_environment()
     name, params = ("RunRoundOneTwoVerification", ("existing",)) if reconstruct else ("RunEngineIntegration", ())
     clean = run.stage("engine-tests", name, base, params, limit=210, extra=extra) and junit_passed(results / "engine-tests.log", 48)
+    if a.profile in ("tests-only", "unified", "ultimate"):
+        cache_sources = [*sorted((test / "cache").glob("*.java")), test / "round6/RoundSixData.java",
+                         test / "round6/RoundSixPostgresRetryChecks.java", test / "round6/RoundSixFaults.java"]
+        cache = run.compile("cache", cache_sources, base)
+        run.stage("cache-correctness", "RunCacheIntegration", cache, flags=("-Xms128m", "-Xmx512m", "-XX:ActiveProcessorCount=4"), limit=240)
+        reserved = 0
+        if a.profile in ("unified", "ultimate"):
+            operations = min(2000, a.max_operations // 22)
+            if operations:
+                dataset = min(a.max_entities, operations, 128)
+                reserved = 11 * operations + 11 * dataset
+                run.stage("cache-benchmark", "CacheExpirationBenchmark", cache, (min(a.max_workers, operations, 10), dataset, operations), limit=100)
+            else:
+                (results / "cache-benchmark-cap.txt").write_text("The operation budget cannot support the cache benchmark.\n", encoding="utf-8")
+                run.failure = True
+        if a.profile == "ultimate":
+            numerical = run.compile("numerical-recheck", [*sorted((test / "round7").glob("*.java")), test / "round6/RoundSixMetrics.java"], base)
+            run.stage("numerical-compatibility", "RunNumericalIntegration", numerical, flags=("-Xms128m", "-Xmx512m", "-XX:ActiveProcessorCount=4"), limit=230)
+            run.stage("cache-redis-restart", "CacheExpirationExtended", cache, ("redis-restart",), limit=75, extra=run.mutation_environment())
+            if a.max_entities < 1025 or a.max_operations - reserved < 2050:
+                (results / "cache-extended-cap.txt").write_text("The backlog workload requires 1025 entities and a remaining budget of 2050 operations.\n", encoding="utf-8")
+                run.failure = True
+            else:
+                reserved += 2050
+                run.stage("cache-backlog", "CacheExpirationExtended", cache, ("backlog",), limit=210)
+            size, workers = min(a.max_entities, 2000), min(a.max_workers, 10)
+            if a.max_operations - reserved >= size + workers * 5:
+                reserved += size + workers * 5
+                run.stage("cache-snapshot-retention", "PinSnapshotRetention", cache, (size, workers), limit=165)
+            run.stage("cache-defaults", "CacheExpirationExtended", cache, ("defaults",), limit=660)
+        if a.profile in ("unified", "ultimate"):
+            write_csv(results / "cache-operation-budget.csv", ("configured", "reserved", "remaining"),
+                      ((a.max_operations, reserved, a.max_operations - reserved),))
+            a.max_operations -= reserved
+            run.stage("postgres-retry-boundaries", "RoundSixPostgresRetryChecks", cache, limit=90)
     if not clean:
         run.failure = True
         if a.profile != "unified":
@@ -316,6 +352,31 @@ def reports(test, results, profile, soak_seconds):
         if profile == "round6" and section == "round6":
             continue  # Standalone historical replay has no full-soak gate.
         failed |= code != 0
+    if profile in ("tests-only", "unified", "ultimate"):
+        phases = {row["phase"]: row["exit_code"] for row in csv.DictReader(io.StringIO(read(results / "phases.csv")))}
+        expected = ["cache-correctness"]
+        if profile != "tests-only":
+            expected.append("cache-benchmark")
+        if profile == "ultimate":
+            expected.extend(("cache-redis-restart", "cache-backlog", "cache-snapshot-retention", "cache-defaults"))
+        cache_rows = [(phase, phases.get(phase, ""), "PASS" if phases.get(phase) == "0" else "FAIL" if phases.get(phase) == "1" else "INCOMPLETE") for phase in expected]
+        write_csv(results / "cache-verification.csv", ("phase", "exit_code", "status"), cache_rows)
+        junit_log = read(results / "cache-correctness.log")
+        checkout_rows = re.findall(r"^group_pool_borrows,(\d+),(\d+),(\d+)$", junit_log, re.MULTILINE)
+        write_csv(results / "cache-group-checkouts.csv", ("matches", "postgres_only_checkouts", "all_tiers_checkouts"), checkout_rows)
+        bulk_rows = re.findall(r"^group_bulk_batches,(\d+),(\d+),(\d+),(\d+)$", junit_log, re.MULTILINE)
+        write_csv(results / "cache-group-memory.csv", ("matches", "postgres_checkouts", "redis_hmget", "redis_hget"), bulk_rows)
+        counts = dict((status, int(count)) for count, status in re.findall(r"\[\s*(\d+)\s+tests?\s+(found|successful|failed|skipped|aborted)\s*\]", junit_log))
+        if len(counts) == 5:
+            write_csv(results / "cache-test-counts.csv", ("found", "passed", "failed", "skipped", "aborted"),
+                      ([counts[key] for key in ("found", "successful", "failed", "skipped", "aborted")],))
+        for name in ("summary.txt", "chatgpt-evidence.txt"):
+            with (results / name).open("a", encoding="utf-8") as out:
+                for phase, _, status in cache_rows:
+                    print(f"{phase}: {status}", file=out)
+                if len(counts) == 5:
+                    print(f"Cache tests: {counts['successful']} passed, {counts['failed']} failed, {counts['skipped']} skipped, {counts['aborted']} aborted", file=out)
+        failed |= any(status != "PASS" for _, _, status in cache_rows)
     return int(failed)
 
 

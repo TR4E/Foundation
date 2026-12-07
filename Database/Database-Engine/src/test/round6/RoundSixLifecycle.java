@@ -43,7 +43,8 @@ public final class RoundSixLifecycle {
                 final int redis = clients(observer);
                 final int postgres = sessions(observer);
                 final Set<String> subscriptionBaseline = Set.copyOf(observer.redis.getCommands().pubsubChannels());
-                final long schedulerBaseline = schedulerThreads();
+                final long schedulerBaseline = schedulerThreads("database-buffer");
+                final long cacheSchedulerBaseline = schedulerThreads("database-cache");
                 final ScheduledThreadPoolExecutor renewal = ScheduledThreadPoolExecutor.class.cast(RoundSixData.field(RedisStorageProvider.class, null, "RENEWER"));
 
                 System.gc();
@@ -84,19 +85,21 @@ public final class RoundSixLifecycle {
                     assertEquals(postgres, sessions(observer));
                     assertEquals(subscriptionBaseline, Set.copyOf(observer.redis.getCommands().pubsubChannels()), "Closed fixture retained a Redis subscription");
                     assertTrue(renewal.getQueue().isEmpty(), "Completed lease renewal remained queued");
-                    assertEquals(schedulerBaseline, schedulerThreads(), "Closed fixture retained a buffered mutation scheduler");
+                    assertEquals(schedulerBaseline, schedulerThreads("database-buffer"), "Closed fixture retained a buffered mutation scheduler");
+                    assertEquals(cacheSchedulerBaseline, schedulerThreads("database-cache"), "Closed fixture retained a cache expiration scheduler");
                 }
 
                 System.gc();
 
                 checkpoint(cycles, "final-gc", observer, renewal);
-                System.err.printf("Buffered mutation schedulers: baseline=%d final=%d%n", schedulerBaseline, schedulerThreads());
+                System.err.printf("Buffered mutation schedulers: baseline=%d final=%d%n", schedulerBaseline, schedulerThreads("database-buffer"));
+                System.err.printf("Cache expiration schedulers: baseline=%d final=%d%n", cacheSchedulerBaseline, schedulerThreads("database-cache"));
             }
         }
     }
 
-    private static long schedulerThreads() {
-        return Thread.getAllStackTraces().keySet().stream().filter(thread -> thread.getName().equals("database-buffer")).count();
+    private static long schedulerThreads(final String name) {
+        return Thread.getAllStackTraces().keySet().stream().filter(thread -> thread.getName().equals(name)).count();
     }
 
     private static void checkpoint(final int cycle, final String kind, final Node observer, final ScheduledThreadPoolExecutor renewal) {

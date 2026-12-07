@@ -7,11 +7,9 @@
   <a href="https://maven.apache.org/"><img alt="Maven" src="https://img.shields.io/badge/Maven-Multi--module-C71A36?logo=apachemaven&logoColor=white"></a>
   <a href="https://www.postgresql.org/"><img alt="PostgreSQL 17" src="https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white"></a>
   <a href="https://redis.io/"><img alt="Redis 7" src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white"></a>
-  <a href="#latest-verification"><img alt="139 of 139 unified Windows tests passed" src="https://img.shields.io/badge/Windows%20tests-139%2F139-2ea44f"></a>
-  <a href="#latest-verification"><img alt="Windows Ultimate scored 100 out of 100 in the 180-second campaign" src="https://img.shields.io/badge/Windows%20Ultimate%20%28180s%29-100%2F100-2ea44f"></a>
 </p>
 
-<p align="center"><strong>Windows post-fix recheck · 139/139 Unified tests passed · Unified 665.15/700 · Bounded Ultimate 100/100</strong></p>
+<p align="center"><strong>Historical rubrics · Unified 700/700 · Ultimate 100/100 · Latest focused snapshot recheck 4/4 passed</strong></p>
 
 [Database guide](README.md) · [Installation](INSTALLATION.md) · [Verification evidence](#verification-evidence) · [Reproduce the results](#reproducing-tests)
 
@@ -21,6 +19,9 @@
 <summary>On this page</summary>
 
 - [Latest verification](#latest-verification)
+  - [Focused snapshot replacement recheck](#focused-snapshot-replacement-recheck)
+  - [Windows cache and bulk retrieval campaign](#windows-cache-and-bulk-retrieval-campaign)
+  - [Earlier Windows recovery recheck](#earlier-windows-recovery-recheck)
   - [PostgreSQL recovery and lifecycle](#postgresql-recovery-and-lifecycle)
   - [Post-fix performance](#post-fix-performance)
 - [Historical round-five results](#overall-results)
@@ -48,6 +49,45 @@
 
 ## Latest verification
 
+### Focused snapshot replacement recheck
+
+All **4/4** checks passed sequentially on Windows with Java 25 and disposable PostgreSQL 17.11 and Redis 7.4.12 backends. The focused run took **13.766 seconds**, including test compilation, backend setup, and cleanup. All 53 production source and resource fingerprints matched before and after the run.
+
+| Check | Verified result |
+| --- | --- |
+| [`redisSnapshotDiscoveredAfterMissedInvalidationCanBePinned`](Database-Engine/src/test/cache/CacheCoherenceTest.java#L97) | Rejected stale `10` and pinned fresh `42`. LOCAL contained `42`. The pin attempts issued zero Redis commands and checked out zero PostgreSQL connections. |
+| [`pointLookupOverlappingReceivedInvalidationCannotRegisterItsRetiredSnapshot`](Database-Engine/src/test/cache/CacheCoherenceTest.java#L142) | A received invalidation prevented the overlapping read from registering its retired snapshot. The next verified snapshot could be pinned. |
+| [`replacementReadOverlappingReceivedInvalidationCannotRegisterItsRetiredSnapshot`](Database-Engine/src/test/cache/CacheCoherenceTest.java#L181) | The peer missed the first notification and received the second while the Redis replacement was in flight. The retired token could neither register nor pin `42`. The next verified snapshot, `84`, could be pinned. |
+| [`rememberReplacementRetiresPreviousPointAndBulkRegistrations`](Database-Engine/src/test/cache/PinSnapshotRegistryTest.java#L29) | Replacement retired previous point and bulk registrations and registered the fresh copy by identity. A retired token could neither replace nor invalidate the current registration, and ending the retired read preserved it. |
+
+The fresh-snapshot pinning defect is resolved in these checks. There are **no outstanding confirmed production defects**. A zero-I/O pin depends on the Holder's local state and observed invalidations. A peer that misses a notification learns about the changed value when a later read checks Redis. This recheck ran only the four listed cases. The full Unified and Ultimate campaigns predate the final pinning fix. Native Ubuntu verification of the final fix remains pending explicit authorization.
+
+### Windows cache and bulk retrieval campaign
+
+The historical Windows campaign preceded the final snapshot replacement fix. Both runners exited `1` because the separate cache suite passed **23/24** cases and reproduced the fresh-snapshot pinning defect that the focused recheck later resolved. Their historical rubric scores stand as recorded.
+
+| Campaign or scope | Recorded result |
+| --- | --- |
+| Unified Rounds 1–7 | **700/700**, with 100/100 in each round. **139/139** historical cases and **16/16** reconstruction cases passed. The original 48 benchmark phases completed **580,000** calls with zero errors. |
+| Ultimate, bounded Windows campaign | **100/100**, with **11/11** historical categories passed. The **180.095-second** mixed soak completed **90,000** calls with zero errors and reconciled **18,000** committed increments across **2,000** durable entities. P99 was **96.47 ms** at **499.74 ops/sec**. |
+| Numerical reconciliation | **117,301,440** submissions reconciled across 36 phases, including every submission in the 100-million-call workload across 2,000 entities. |
+| Cache expiration and retention | All **66** configurations passed. Scheduled eviction was observed at **306.56 seconds** for LOCAL and **606.67 seconds** for Redis. The 1,025-entry backlog drained in **5.63 seconds**. Five registry retention waves each returned from 2,000 tracked IDs to zero. |
+| Lifecycle and backend recovery | All **100** Ultimate lifecycle cycles passed. Redis clients, PostgreSQL sessions, and both scheduler counts returned to baseline. The renewal queue emptied. All three abrupt restart cycles per backend passed. |
+
+The bulk `findAllByProperty()` path reduced PostgreSQL checkouts from **33 to one** for 32 matches. Groups of 100, 1,000, 2,000, and 2,500 each used one PostgreSQL checkout and one Redis `HMGET` to reconstruct `MEMORY` values, with zero per-entity `HGET`s. PostgreSQL-backed group reads leave eligible caches untouched. Point reads still populate them. [Checkout regression](Database-Engine/src/test/cache/RedisCacheTest.java) · [Bulk reconstruction tests](Database-Engine/src/test/cache/BulkSnapshotTest.java).
+
+| Workers | Successful 2,000-entity lookups | Lookups/sec | Mean latency | P99 latency |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 385 | 76.50 | 12.97 ms | 25.17 ms |
+| 10 | 789 | 155.66 | 63.33 ms | 184.55 ms |
+| 100 | 871 | 166.38 | 575.63 ms | 1,342.18 ms |
+
+Each group measurement completed without errors in a window of about five seconds. The earlier matched one-worker measurement completed a single call at **18.13 seconds**, and the earlier ten-worker run timed out. The Unified warm-read replay measured a median of **133,173.98 ops/sec** over five 1,000-worker runs. The Ultimate soak sampled **56.44 MiB** peak heap and **85.33 MiB** peak non-heap, with post-GC heap checkpoints of **16.66 MiB** and **18.42 MiB**. These measurements apply to the recorded workloads and quotas.
+
+The local Windows archives are `foundation-db-20261207t155430z-4cda7f65.tar.gz` (Unified) and `foundation-db-20261207t164010z-31ee1879.tar.gz` (Ultimate). They contain the source fingerprints, score reports, checkout counts, benchmark CSVs, and phase logs. The focused `four-focused-tests.log` and `audit.txt` are separate from those campaigns.
+
+### Earlier Windows recovery recheck
+
 The Windows post-fix campaign used JDK 25.0.5.0.3 and Docker Desktop with disposable PostgreSQL 17.11 and Redis 7.4.12 backends. Its production source fingerprints matched across the focused, Unified, bounded Ultimate, and performance comparison runs. The figures below are transcribed from the previous verified Windows report. The four raw archives from that recheck are unavailable in this checkout.
 
 The Windows archive names were `foundation-db-20261206t090622z-64aa8979.tar.gz` (focused), `foundation-db-20261206t095248z-7e7a2cad.tar.gz` (Unified), `foundation-db-20261206t091130z-a87597ea.tar.gz` (bounded Ultimate), and `foundation-db-20261206t103644z-ba003ff8.tar.gz` (performance comparison).
@@ -57,8 +97,8 @@ The Windows archive names were `foundation-db-20261206t090622z-64aa8979.tar.gz` 
 | Windows focused recovery recheck | 90/90 baseline tests, 50/50 abrupt PostgreSQL restarts, and 100/100 lifecycle cycles passed. |
 | Windows Unified Rounds 1–7 | 139/139 unique tests and 16 separate reconstruction tests passed. Zero failed, skipped, or aborted automated cases. **665.15/700**, exit 1, release gate incomplete. |
 | Windows bounded Ultimate | 90/90 baseline tests and 5/5 Round Six additions passed. **100/100**, exit 0, all 11 scored categories passed. The 180.08-second soak reconciled 17,999 committed increments across 2,000 durable entities. |
-| Latest native Ubuntu Unified | Post-fix results unavailable for archive review. |
-| Latest native Ubuntu three-hour Ultimate | Archive unavailable. Score, elapsed duration, operation counts, reconciliation, and release verdict are unverified here. |
+| Native Ubuntu Unified, earlier recheck | Post-fix results unavailable for archive review. |
+| Native Ubuntu three-hour Ultimate, earlier recheck | Archive unavailable. Score, elapsed duration, operation counts, reconciliation, and release verdict are unverified here. |
 
 | Round | Windows Unified score |
 | --- | ---: |
@@ -870,7 +910,8 @@ The Python command reconstructs the saved input view from its `csv/inputs/` and 
 
 | Evidence | Files |
 | --- | --- |
-| Post-fix Windows and native Ubuntu | [Latest results and archive availability](#latest-verification) · [Recovery and lifecycle harnesses](#postgresql-recovery-and-lifecycle) |
+| Focused snapshot replacement | [Case results](#focused-snapshot-replacement-recheck) · [Coherence checks](Database-Engine/src/test/cache/CacheCoherenceTest.java) · [Registry checks](Database-Engine/src/test/cache/PinSnapshotRegistryTest.java) |
+| Windows campaigns and native Ubuntu status | [Cache and bulk retrieval campaign](#windows-cache-and-bulk-retrieval-campaign) · [Earlier recovery recheck](#earlier-windows-recovery-recheck) · [Dedicated-server scope](#dedicated-server-scope) |
 | Automated results | [Test results by module](Database-Engine/src/test/round5/csv/test-results.csv), [baseline Surefire](Database-Engine/src/test/round5/csv/baseline-surefire.csv), [Round Five verification report](Database-Engine/src/test/round5/etc/verification-report.md), [final Surefire](Database-Engine/src/test/round5/csv/final-surefire.csv) |
 | Historical rounds | [Testing progression](#testing-progression), [round-two read results](Database-Engine/src/test/round2/csv/benchmark-results-round2.csv), [round-three read results](Database-Engine/src/test/round3/csv/benchmark-results-round3.csv), [round-four read results](Database-Engine/src/test/round4/csv/benchmark-results.csv), [original benchmark matrix and comparison files](#benchmark-results) |
 | Raw controlled benchmarks | [Per-run metrics including warm-ups](Database-Engine/src/test/round5/csv/benchmark-warm-reads-raw.csv), [distribution statistics](Database-Engine/src/test/round5/csv/benchmark-warm-reads-summary.csv), [R3/R4 paired differences](Database-Engine/src/test/round5/csv/benchmark-round3-round4-comparison.csv) |
@@ -888,7 +929,7 @@ The Python command reconstructs the saved input view from its `csv/inputs/` and 
 
 ## Production readiness
 
-The latest reported Windows post-fix run passed the focused recovery checks and the bounded Ultimate gate. The Unified gate remained incomplete because the shared zero-error benchmark requirement was missed, even though every automated case passed. A successful bounded run does not establish the three-hour native Ubuntu result. [Latest verification and evidence status](#latest-verification).
+The focused recheck resolved the fresh-snapshot pinning defect, with four checks passed and no outstanding confirmed production defects. The **700/700 Unified** and **100/100 Ultimate** historical rubric results predate that fix. Both campaigns recorded the separate cache failure at the time. Full campaign results for the final pinning revision remain unverified, and native Ubuntu verification remains pending explicit authorization. [Latest verification and evidence status](#latest-verification).
 
 ### Dedicated-server scope
 

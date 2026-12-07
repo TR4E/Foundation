@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -120,6 +121,7 @@ public final class NumericalLifecycle {
             engine.close();
 
             assertTrue(scheduler(engine).isTerminated());
+            assertTrue(cacheScheduler(engine).isTerminated());
             assertFalse(holder.hasBufferedMutations());
             assertTrue(Map.class.cast(field(DatabaseEngine.class, "bufferedMutationMap").get(engine)).isEmpty());
             assertEquals(14, direct(holder, tiers.contains(Tier.REDIS) ? Tier.REDIS : Tier.LOCAL, item).getCount());
@@ -140,6 +142,7 @@ public final class NumericalLifecycle {
         try {
             assertThrows(IllegalStateException.class, engine::close);
             assertTrue(scheduler(engine).isTerminated());
+            assertTrue(cacheScheduler(engine).isTerminated());
             assertTrue(holder.getFailedBufferedMutations().containsKey(item.getId()));
             assertNull(direct(holder, Tier.LOCAL, item).getCount());
 
@@ -152,6 +155,10 @@ public final class NumericalLifecycle {
         } finally {
             engine.close();
         }
+    }
+
+    private static ScheduledExecutorService cacheScheduler(final DatabaseEngine engine) throws ReflectiveOperationException {
+        return ScheduledExecutorService.class.cast(field(DatabaseEngine.class, "cacheExpirationScheduler").get(engine));
     }
 
     private static void checkpoint(final int cycles, final String status, final Node observer, final boolean gc) throws Exception {

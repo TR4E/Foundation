@@ -41,6 +41,8 @@ Database-Redis supplies the REDIS tier and the Engine's distributed coordination
 
 `RedisStorage` encodes hash fields with Kryo and URL-safe Base64. An unguarded bulk write uses one hash command, and bulk reads use `HMGET`. Guarded bulk changes apply the token check per entry.
 
+The Engine uses a single Redis `HMGET` to reconstruct available `MEMORY` fields for a PostgreSQL-backed group lookup. It enables sliding expiration for Redis caches backed by PostgreSQL when the Holder has no `MEMORY` fields. Authoritative Redis storage retains its normal lifetime. The Windows campaign verified default expiry, backlog cleanup, and restart recovery. [Cache and bulk retrieval evidence](../TEST.md#windows-cache-and-bulk-retrieval-campaign).
+
 Entity storage encodes the UUID and declared properties in a deterministic property-name order. The entity-aware decoder reconstructs the entity through its UUID constructor. `RedisCodec` explicitly serializes UUIDs as two longs for Java 25 compatibility, so ordinary UUID properties need no converter. Other encoded values use Kryo's class-and-object serialization. Holder properties must also satisfy the Engine's copying rules. For declared converters such as [`CoordinateConverter`](../INSTALLATION.md#valueconverter), the entity codec converts the property to its stored type and reconstructs the application value internally. Null fields bypass conversion. The codec pools Kryo and I/O buffers and retains output buffers up to 64 KiB.
 
 ## Atomic index operations
@@ -58,6 +60,8 @@ A guarded write checks the current Redis token in the same script as the mutatio
 ## Pub/Sub and tenant namespaces
 
 `SHARED` uses the supplied namespace. `ISOLATED` qualifies it with `tenant:<tenant>:`. Channels also include the Redis database number. Each invalidation carries a sender UUID and entity UUID, and its originating subscription ignores the message. The Engine evicts LOCAL entries and their associated local index entries on remote invalidation. On subsequent distributed ID reads, it checks Redis before serving LOCAL hits, including when a subscriber missed a notification.
+
+After that check returns a fresh replacement, pinning on an eligible Holder uses LOCAL operations. The focused verification counted zero Redis commands during the pin attempts and checked that a received invalidation retired an overlapping replacement read. [Snapshot replacement verification](../TEST.md#focused-snapshot-replacement-recheck).
 
 ## Driver lifecycle
 

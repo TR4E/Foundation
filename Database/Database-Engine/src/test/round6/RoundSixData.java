@@ -60,13 +60,13 @@ final class RoundSixData {
         }
     }
 
-    static int entries(final ItemHolder holder, final String componentName, final String mapName) throws ReflectiveOperationException {
+    static int entries(final EntityHolder<?> holder, final String componentName, final String mapName) throws ReflectiveOperationException {
         final Object component = field(EntityHolder.class, holder, componentName);
 
         return Map.class.cast(field(component.getClass(), component, mapName)).size();
     }
 
-    static int localIndexKeys(final ItemHolder holder, final String mapName) throws ReflectiveOperationException {
+    static int localIndexKeys(final EntityHolder<?> holder, final String mapName) throws ReflectiveOperationException {
         final Object registry = field(EntityHolder.class, holder, "indexRegistry");
         final Object stores = Map.class.cast(field(registry.getClass(), registry, mapName)).get(Tier.LOCAL);
 

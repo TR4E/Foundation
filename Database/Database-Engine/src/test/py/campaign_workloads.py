@@ -114,6 +114,9 @@ def round_six(run, cp, historical=False):
         for name, workload, tier in cases:
             if not sample(name, workload, tier, size, workers, a.sample_seconds, a.rate, amount=size if workload == "cold" else None):
                 return False
+        if a.profile == "ultimate":
+            for group_workers in (1, 100):
+                ok = sample(f"distributed-group-{group_workers}", "group", "distributed", size, group_workers, a.sample_seconds, a.rate) and ok
         if not sample("payload-4096", "read", "distributed", size, workers, a.sample_seconds, a.rate, payload=4096):
             return False
         if not sample("zmixed", "mixed", "distributed", size, workers, a.sample_seconds, a.rate, gc=("ZGC",)):

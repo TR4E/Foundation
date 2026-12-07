@@ -50,6 +50,9 @@ recovery, lifecycle, and application simulation workloads.
 With --unified: run Rounds 1–7 on the same revision and report seven current technical
 scores plus a separate historical roster audit. CPU, memory, timeout, disk and ownership guards still apply.
 Advanced plans stop escalating on headroom, timeout, verification or latency gates.
+The tests-only and unified profiles include cache regression checks.
+Ultimate also checks the cache backlog, observes the default cache lifetimes,
+and measures distributed bulk group reads at additional worker counts.
 
 Advanced options (positive decimal integers):
   --max-workers N (1000, ceiling 100000) --max-entities N (10000, ceiling 10000000)

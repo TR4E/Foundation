@@ -84,6 +84,8 @@ final Optional<Account> account = accounts.findByProperty(AccountProperties.EMAI
 
 `findById()` takes a UUID. `findByProperty()` returns one match, and `findAllByProperty()` returns a set. Each lookup accepts one tier, a set of tiers, or the Holder's assigned tiers through convenience overloads. With `EntityHolder`, reads return isolated copies. Use ordinary setters before `save()` when creating an entity, and put changes to existing entities inside the typed consumer passed to `update()`. `delete()` removes the entity by ID. All three mutations take success and failure callbacks.
 
+`Holder<E>` also exposes `pin()`, `unpin()`, and pinned-state checks. The Engine applies them to eligible `MANUAL` and `HYBRID` LOCAL caches and rejects retired snapshots when they would repopulate a missing entry. [Holder operation guidance](../INSTALLATION.md#entity-operations).
+
 ## Installation and build
 
 Use `me.trae.foundation.database:Database-API:1.0-SNAPSHOT` for a contracts-only dependency. API has no backend or Concurrency dependency. Engine and all three storage providers depend on it.

@@ -18,14 +18,14 @@ Application classes implement the `Entity` interface and own their UUID. The [in
 
 | Verification result | Outcome |
 | --- | --- |
-| Windows Unified, post-fix recheck | **139/139 tests passed** and **665.15/700**. The gate remained incomplete after a 1,000-worker create burst hit the configured PostgreSQL pool timeout. |
-| Windows Ultimate, bounded recheck | **100/100**, all 11 scored categories passed, with a **180.08-second** soak. |
+| Windows Unified, historical rubric | **700/700** across Rounds One through Seven. **139/139** historical cases and **16/16** reconstruction cases passed. |
+| Windows Ultimate, historical rubric | **100/100**, with **11/11** categories passed. The **180.095-second** soak completed **90,000** calls and reconciled **18,000** committed increments with zero errors. |
+| Latest focused snapshot replacement recheck | **4/4** passed in **13.766 seconds**. The fresh-snapshot pinning defect is resolved in the focused checks, with zero Redis commands or PostgreSQL checkouts during pinning. |
 | PostgreSQL restart and lifecycle recheck | **50/50** abrupt restarts and **100/100** lifecycle cycles passed. |
 | Numerical mutation replay | **117,301,440** reconciled submissions across 36 workload phases, including the 100-million-call run. |
-| Native Ubuntu Unified and three-hour Ultimate | The latest post-fix archives are unavailable for this documentation audit. |
-| Historical assessments | Rounds Four and Five scored **100/100**. The earlier Unified recheck scored **690.90/700** under the historical-source rubric. |
+| Native Ubuntu verification of the final pinning fix | Pending explicit authorization. |
 
-The Windows figures are from the previously verified post-fix report. Its raw archives were unavailable in this checkout during the documentation audit. Scores describe the named campaign and its configured workloads. [Latest verification and evidence status](TEST.md#latest-verification) · [Historical verification evidence](TEST.md#verification-evidence) · [Installation guide](INSTALLATION.md).
+The Unified and Ultimate scores predate the final pinning fix. Both Windows campaigns recorded the separate cache failure at the time. The focused recheck verified the fix, and no confirmed production defects remain outstanding. Full campaigns have yet to run on the final pinning revision. [Latest verification and evidence status](TEST.md#latest-verification) · [Historical verification evidence](TEST.md#verification-evidence) · [Installation guide](INSTALLATION.md).
 
 ## Contents
 
@@ -68,9 +68,9 @@ The Windows figures are from the previously verified post-fix report. Its raw ar
 
 ### Reads and indexes
 
-Matching in-flight ID reads coalesce by entity ID and requested tier set, reducing duplicate fetches during a cache stampede. LOCAL indexes use hash maps with average O(1) key lookup. Group reads also enumerate and verify their matching entities. Unique and group indexes use converter-derived values when configured, including content-based LOCAL equality for byte arrays. Redis uses atomic conditional ownership and set operations.
+Matching in-flight ID reads coalesce by entity ID and requested tier set, reducing duplicate fetches during a cache stampede. LOCAL indexes use hash maps with average O(1) key lookup. Group reads also enumerate and verify their matching entities. PostgreSQL-backed group reads fetch matches together and reconstruct eligible `MEMORY` values in batches. The verified 32-match lookup went from 33 PostgreSQL checkouts to one. Unique and group indexes use converter-derived values when configured, including content-based LOCAL equality for byte arrays. Redis uses atomic conditional ownership and set operations. [Bulk retrieval verification](TEST.md#windows-cache-and-bulk-retrieval-campaign).
 
-Distributed cache notifications evict LOCAL entities and their index entries. If a peer misses an invalidation, a subsequent distributed ID read checks Redis before serving a LOCAL hit and discards the LOCAL entry when it detects a mismatch. [See the tested invalidation scenarios](TEST.md#verified-reliability).
+Distributed cache notifications evict LOCAL entities and their index entries. If a peer misses an invalidation, a subsequent distributed ID read checks Redis before serving a LOCAL hit and discards the LOCAL entry when it detects a mismatch. A verified Redis replacement can be pinned on an eligible Holder. A received invalidation prevents an overlapping read from registering a retired snapshot for pinning. [Snapshot replacement verification](TEST.md#focused-snapshot-replacement-recheck).
 
 ### Writes and recovery
 
@@ -126,8 +126,10 @@ The application defines entities, properties, and any custom converters, initial
 | Distributed warm ID reads, round-four original 1,000-worker burst | 70,016 ops/sec |
 | Distributed warm ID reads, round-five controlled R4 median at 1,000 workers | 90,074.70 ops/sec |
 | Distributed warm ID reads, round-five highest individual R4 run at 1,000 workers | 113,408.78 ops/sec |
-| Distributed warm ID reads, post-fix Windows Unified median at 1,000 workers | 161,441.95 ops/sec |
-| Distributed mixed workload, post-fix Windows Ultimate 180-second soak | 499.76 ops/sec |
+| Distributed warm ID reads, earlier Windows recovery recheck median at 1,000 workers | 161,441.95 ops/sec |
+| Distributed mixed workload, earlier Windows recovery recheck Ultimate soak | 499.76 ops/sec |
+| Distributed warm ID reads, Windows cache campaign Unified median at 1,000 workers | 133,173.98 ops/sec |
+| Distributed mixed workload, Windows cache campaign Ultimate 180-second soak | 499.74 ops/sec |
 
 The round-five comparison used repeated, interleaved measurements of about five seconds. The original 1,000-worker bursts lasted tens of milliseconds. The longer measurements and raw distributions provide a more reliable basis for comparison, and the historical slowdown did not reproduce. R4's one-worker median was lower, and it allocated more per call at both worker counts. The controlled runs completed **4,764,721 measured calls with zero errors**, with **887,850 warm-up calls** recorded separately. [Controlled comparison and raw data](TEST.md#round-five-controlled-warm-read-comparison).
 

@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 import static me.trae.foundation.database.engine.integration.NumericalFixture.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -100,13 +100,13 @@ final class NumericalRecoveryTest {
                 save(holder, item);
 
                 final AtomicInteger publications = new AtomicInteger(0);
-                publisher.set(holder, (Consumer<java.util.UUID>) id -> {
+                publisher.set(holder, (BiConsumer<UUID, Boolean>) (id, deleted) -> {
                     if (publications.incrementAndGet() == 2) {
                         throw new IllegalStateException("test: publication unavailable");
                     }
 
-                    @SuppressWarnings("unchecked") final Consumer<java.util.UUID> delegate = (Consumer<java.util.UUID>) original;
-                    delegate.accept(id);
+                    @SuppressWarnings("unchecked") final BiConsumer<UUID, Boolean> delegate = (BiConsumer<UUID, Boolean>) original;
+                    delegate.accept(id, deleted);
                 });
                 holder.incrementBuffered(item, Properties.COUNT, 5);
                 holder.flushBufferedMutations();

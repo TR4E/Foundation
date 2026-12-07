@@ -18,7 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ConcurrentModificationException;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 import static me.trae.foundation.database.engine.integration.NumericalFixture.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -92,7 +92,7 @@ final class NumericalBackendTest {
                 holder.resolveBufferedMutationFailure(item.getId(), false);
 
                 final AtomicBoolean expire = new AtomicBoolean(true);
-                publisher.set(holder, (Consumer<UUID>) _ -> {
+                publisher.set(holder, (BiConsumer<UUID, Boolean>) (_, _) -> {
                     if (expire.getAndSet(false)) {
                         assertTrue(observer.redis.getCommands().pexpireat(lock, 1L));
                     }
@@ -104,7 +104,7 @@ final class NumericalBackendTest {
                 holder.resolveBufferedMutationFailure(item.getId(), false);
 
                 final AtomicBoolean conflict = new AtomicBoolean(true);
-                publisher.set(holder, (Consumer<UUID>) id -> {
+                publisher.set(holder, (BiConsumer<UUID, Boolean>) (id, _) -> {
                     if (conflict.getAndSet(false)) {
                         assertEquals(1, observer.postgres.getContext().execute("update {0} set marker = 'external', revision = revision + 1 where id = {1}", table(holder), DSL.val(id)));
                     }

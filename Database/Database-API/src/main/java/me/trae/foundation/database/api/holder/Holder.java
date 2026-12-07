@@ -1,12 +1,14 @@
 package me.trae.foundation.database.api.holder;
 
 import me.trae.foundation.database.api.Database;
+import me.trae.foundation.database.api.cache.LocalCachePolicy;
 import me.trae.foundation.database.api.coherence.CoherenceScope;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.property.Property;
 import me.trae.foundation.database.api.tenant.TenantScope;
 import me.trae.foundation.database.api.tier.Tier;
 
+import java.time.Duration;
 import java.util.Collections;
 import java.util.Optional;
 import java.util.Set;
@@ -28,6 +30,20 @@ public interface Holder<E extends Entity> {
     TenantScope getTenantScope();
 
     CoherenceScope getCoherenceScope();
+
+    LocalCachePolicy getLocalCachePolicy();
+
+    Duration getLocalCacheTTL();
+
+    Duration getRedisCacheTTL();
+
+    void pin(final E entity);
+
+    void unpin(final E entity);
+
+    boolean isPinnedByEntity(final E entity);
+
+    boolean isPinnedById(final UUID id);
 
     void save(final E entity, final Runnable onSuccess, final Consumer<Throwable> onFailure);
 

@@ -4,7 +4,7 @@ import io.lettuce.core.KeyValue;
 import io.lettuce.core.ScriptOutputType;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
-import me.trae.foundation.database.api.storage.Storage;
+import me.trae.foundation.database.api.storage.ExpiringStorage;
 import me.trae.foundation.database.redis.codec.RedisCodec;
 import me.trae.foundation.database.redis.driver.RedisDriver;
 import me.trae.foundation.database.redis.script.RedisScript;
@@ -20,7 +20,7 @@ import java.util.Optional;
 import java.util.function.Function;
 
 @AllArgsConstructor
-public final class RedisStorage<Key, Value> implements Storage<Key, Value> {
+public final class RedisStorage<Key, Value> implements ExpiringStorage<Key, Value> {
 
     private static final RedisScript SAVE_IF_ABSENT_OR_EQUAL = new RedisScript(
             """
@@ -48,6 +48,43 @@ public final class RedisStorage<Key, Value> implements Storage<Key, Value> {
                     return 0
                     """
     );
+
+    private static final String SERVER_TIME = "local time = redis.call('TIME')\nlocal now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)\n";
+
+    private static final RedisScript GET_AND_REFRESH = new RedisScript(SERVER_TIME + """
+            local value = redis.call('HGET', KEYS[1], ARGV[1])
+            if not value then
+                return false
+            end
+            local deadline = redis.call('ZSCORE', KEYS[2], ARGV[1])
+            if deadline and tonumber(deadline) <= now then
+                return false
+            end
+            redis.call('ZADD', KEYS[2], now + tonumber(ARGV[2]), ARGV[1])
+            return value
+            """);
+
+    private static final RedisScript SAVE_WITH_EXPIRY = new RedisScript(SERVER_TIME + """
+            redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+            redis.call('ZADD', KEYS[2], now + tonumber(ARGV[3]), ARGV[1])
+            return 1
+            """);
+
+    private static final RedisScript DELETE_WITH_EXPIRY = new RedisScript("""
+            redis.call('HDEL', KEYS[1], ARGV[1])
+            redis.call('ZREM', KEYS[2], ARGV[1])
+            return 1
+            """);
+
+    private static final RedisScript FIND_EXPIRED = new RedisScript(SERVER_TIME + "return redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', now, 'LIMIT', 0, tonumber(ARGV[1]))");
+
+    private static final RedisScript IS_EXPIRED = new RedisScript(SERVER_TIME + """
+            local deadline = redis.call('ZSCORE', KEYS[1], ARGV[1])
+            if deadline and tonumber(deadline) <= now then
+                return 1
+            end
+            return 0
+            """);
 
     private static final RedisScript SAVE = new RedisScript("return redis.call('HSET', KEYS[1], unpack(ARGV))");
     private static final RedisScript DELETE = new RedisScript("return redis.call('HDEL', KEYS[1], unpack(ARGV))");
@@ -179,7 +216,46 @@ public final class RedisStorage<Key, Value> implements Storage<Key, Value> {
         return this.redisDriver.getCommands().hlen(this.namespace);
     }
 
+    @Override
+    public Optional<Value> getAndRefresh(final Key key, final long ttlMillis) {
+        final byte[] bytes = GET_AND_REFRESH.executeGuarded(this.redisDriver, ScriptOutputType.VALUE, this.expirationKeys(), this.encodeKey(key).getBytes(StandardCharsets.US_ASCII), Long.toString(ttlMillis).getBytes(StandardCharsets.US_ASCII));
+
+        return bytes == null ? Optional.empty() : Optional.of(this.decoder.apply(bytes));
+    }
+
+    @Override
+    public void saveWithExpiry(final Key key, final Value value, final long ttlMillis) {
+        SAVE_WITH_EXPIRY.executeGuarded(this.redisDriver, ScriptOutputType.INTEGER, this.expirationKeys(), this.encodeKey(key).getBytes(StandardCharsets.US_ASCII), this.encoder.apply(value), Long.toString(ttlMillis).getBytes(StandardCharsets.US_ASCII));
+    }
+
+    @Override
+    public void deleteWithExpiry(final Key key) {
+        DELETE_WITH_EXPIRY.executeGuarded(this.redisDriver, ScriptOutputType.INTEGER, this.expirationKeys(), this.encodeKey(key).getBytes(StandardCharsets.US_ASCII));
+    }
+
+    @Override
+    public List<Key> findExpired(final int limit) {
+        final List<byte[]> fields = FIND_EXPIRED.execute(this.redisDriver, ScriptOutputType.MULTI, new String[]{this.expirationNamespace()}, Integer.toString(limit).getBytes(StandardCharsets.US_ASCII));
+
+        return fields.stream().map(field -> RedisCodec.<Key>decode(Base64.getUrlDecoder().decode(field))).toList();
+    }
+
+    @Override
+    public boolean isExpired(final Key key) {
+        final Long result = IS_EXPIRED.executeGuarded(this.redisDriver, ScriptOutputType.INTEGER, new String[]{this.expirationNamespace()}, this.encodeKey(key).getBytes(StandardCharsets.US_ASCII));
+
+        return result == 1L;
+    }
+
     private String encodeKey(final Key key) {
         return BASE64_ENCODER.encodeToString(RedisCodec.encode(key));
+    }
+
+    private String[] expirationKeys() {
+        return new String[]{this.namespace, this.expirationNamespace()};
+    }
+
+    private String expirationNamespace() {
+        return this.namespace + ":cache:expiry";
     }
 }

@@ -7,6 +7,7 @@ import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.holder.Holder;
 import me.trae.foundation.database.api.storage.StorageProvider;
 import me.trae.foundation.database.api.tier.Tier;
+import me.trae.foundation.database.engine.holder.EntityHolder;
 import me.trae.foundation.database.engine.registry.StorageRegistry;
 
 import java.util.Set;
@@ -19,7 +20,11 @@ import java.util.function.BooleanSupplier;
 @CustomLog
 public final class DatabaseEngine implements Database {
 
+    private static final long CACHE_EXPIRATION_INTERVAL = 10_000L;
+
     private static final long BUFFER_FLUSH_INTERVAL = 1_000L;
+
+    private final ScheduledExecutorService cacheExpirationScheduler = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("database-cache").factory());
 
     private final ScheduledExecutorService bufferedMutationScheduler = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("database-buffer").factory());
 
@@ -38,6 +43,7 @@ public final class DatabaseEngine implements Database {
         this.storageRegistry = new StorageRegistry(classLoader);
         this.tenant = tenant;
 
+        this.cacheExpirationScheduler.scheduleWithFixedDelay(this::expireCaches, CACHE_EXPIRATION_INTERVAL, CACHE_EXPIRATION_INTERVAL, TimeUnit.MILLISECONDS);
         this.bufferedMutationScheduler.scheduleWithFixedDelay(this::flushBufferedMutations, BUFFER_FLUSH_INTERVAL, BUFFER_FLUSH_INTERVAL, TimeUnit.MILLISECONDS);
     }
 
@@ -111,17 +117,23 @@ public final class DatabaseEngine implements Database {
         synchronized (this) {
             this.bufferedMutationScheduler.shutdown();
 
+            this.cacheExpirationScheduler.shutdown();
+
             this.bufferedMutationMap.values().forEach(lifecycle -> lifecycle.close().run());
         }
 
         try {
+            if (!this.cacheExpirationScheduler.awaitTermination(30L, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Cache expiration scheduler did not terminate");
+            }
+
             if (!this.bufferedMutationScheduler.awaitTermination(30L, TimeUnit.SECONDS)) {
                 throw new IllegalStateException("Buffered mutation scheduler did not terminate");
             }
         } catch (final InterruptedException exception) {
             Thread.currentThread().interrupt();
 
-            throw new IllegalStateException("Buffered mutation shutdown interrupted", exception);
+            throw new IllegalStateException("Database scheduler shutdown interrupted", exception);
         }
 
         this.flushBufferedMutations();
@@ -141,6 +153,36 @@ public final class DatabaseEngine implements Database {
                 Thread.currentThread().getUncaughtExceptionHandler().uncaughtException(Thread.currentThread(), exception);
             }
         });
+    }
+
+    private void expireCaches() {
+        for (final Holder<?> holder : this.holderMap.values()) {
+            if (!(holder instanceof final EntityHolder<?> entityHolder)) {
+                continue;
+            }
+
+            try {
+                entityHolder.expireLocal();
+            } catch (final RuntimeException exception) {
+                Thread.currentThread().getUncaughtExceptionHandler().uncaughtException(Thread.currentThread(), exception);
+            }
+        }
+
+        for (final Holder<?> holder : this.holderMap.values()) {
+            if (this.cacheExpirationScheduler.isShutdown()) {
+                return;
+            }
+
+            if (!(holder instanceof final EntityHolder<?> entityHolder)) {
+                continue;
+            }
+
+            try {
+                entityHolder.expireRedis(this.cacheExpirationScheduler::isShutdown);
+            } catch (final RuntimeException exception) {
+                Thread.currentThread().getUncaughtExceptionHandler().uncaughtException(Thread.currentThread(), exception);
+            }
+        }
     }
 
     private record BufferedLifecycle(BooleanSupplier pending, Runnable close) {

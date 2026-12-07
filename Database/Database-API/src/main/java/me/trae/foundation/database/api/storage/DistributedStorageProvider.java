@@ -1,6 +1,7 @@
 package me.trae.foundation.database.api.storage;
 
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -11,4 +12,8 @@ public interface DistributedStorageProvider extends StorageProvider {
     void verifyLease();
 
     Consumer<UUID> openChannel(final String namespace, final Consumer<UUID> listener);
+
+    default BiConsumer<UUID, Boolean> openChannel(final String namespace, final Consumer<UUID> listener, final Consumer<UUID> deletionListener) {
+        throw new UnsupportedOperationException("Deletion notifications are not supported");
+    }
 }

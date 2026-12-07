@@ -24,6 +24,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -140,6 +141,13 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
 
     @Override
     public Consumer<UUID> openChannel(final String namespace, final Consumer<UUID> listener) {
+        final BiConsumer<UUID, Boolean> publisher = this.openChannel(namespace, listener, listener);
+
+        return id -> publisher.accept(id, false);
+    }
+
+    @Override
+    public BiConsumer<UUID, Boolean> openChannel(final String namespace, final Consumer<UUID> listener, final Consumer<UUID> deletionListener) {
         final RedisDriver redisDriver = this.getRedisDriver();
 
         final String channel = "%s:coherence:%d".formatted(namespace, redisDriver.getSettings().getDatabase());
@@ -152,7 +160,7 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
 
             @Override
             public void message(final String receivedChannel, final byte[] message) {
-                if (!channel.equals(receivedChannel) || message == null || message.length != 32) {
+                if (!channel.equals(receivedChannel) || message == null || (message.length != 32 && message.length != 33)) {
                     return;
                 }
 
@@ -166,6 +174,11 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
 
                 final UUID id = new UUID(buffer.getLong(), buffer.getLong());
 
+                if (buffer.hasRemaining() && buffer.get() == 1) {
+                    deletionListener.accept(id);
+                    return;
+                }
+
                 listener.accept(id);
             }
         });
@@ -178,15 +191,14 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
             throw exception;
         }
 
-        return id -> {
-            final byte[] message = ByteBuffer.allocate(32)
-                    .putLong(instanceId.getMostSignificantBits())
-                    .putLong(instanceId.getLeastSignificantBits())
-                    .putLong(id.getMostSignificantBits())
-                    .putLong(id.getLeastSignificantBits())
-                    .array();
+        return (id, deleted) -> {
+            final ByteBuffer byteBuffer = ByteBuffer.allocate(deleted ? 33 : 32).putLong(instanceId.getMostSignificantBits()).putLong(instanceId.getLeastSignificantBits()).putLong(id.getMostSignificantBits()).putLong(id.getLeastSignificantBits());
 
-            redisDriver.getCommands().publish(channel, message);
+            if (deleted) {
+                byteBuffer.put((byte) 1);
+            }
+
+            redisDriver.getCommands().publish(channel, byteBuffer.array());
         };
     }
 

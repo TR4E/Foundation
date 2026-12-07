@@ -4,6 +4,7 @@ import lombok.Getter;
 import me.trae.foundation.database.api.Database;
 import me.trae.foundation.database.api.converter.ValueConverter;
 import me.trae.foundation.database.api.entity.Entity;
+import me.trae.foundation.database.api.index.IndexType;
 import me.trae.foundation.database.api.property.Property;
 import me.trae.foundation.database.api.property.PropertyTag;
 import me.trae.foundation.database.api.storage.IndexStorage;
@@ -105,12 +106,16 @@ public final class IndexRegistry<E extends Entity> {
         return storage.get(exception.getValue()).filter(exception.getOwner()::equals).isEmpty();
     }
 
-    public Runnable reserveUnique(final E previous, final E updated) {
-        return this.reserveUnique(new Tier[]{Tier.REDIS, Tier.LOCAL}, previous, updated, true);
+    public Runnable reserveUnique(final E previous, final E updated, final boolean reserveLocal) {
+        return this.reserveUnique(reserveLocal ? new Tier[]{Tier.REDIS, Tier.LOCAL} : new Tier[]{Tier.REDIS}, previous, updated, true);
     }
 
     public Runnable reserveUnique(final Tier tier, final E previous, final E updated) {
         return this.reserveUnique(new Tier[]{tier}, previous, updated, false);
+    }
+
+    public Runnable reserveUnique(final E previous, final E updated) {
+        return this.reserveUnique(new Tier[]{Tier.REDIS, Tier.LOCAL}, previous, updated, true);
     }
 
     private Runnable reserveUnique(final Tier[] tiers, final E previous, final E updated, final boolean recoverable) {
@@ -151,6 +156,7 @@ public final class IndexRegistry<E extends Entity> {
 
         return () -> {
             final IllegalStateException exception = new IllegalStateException("Failed to roll back unique index reservations");
+
             this.rollback(rollback, exception);
 
             if (exception.getSuppressed().length != 0) {
@@ -241,6 +247,29 @@ public final class IndexRegistry<E extends Entity> {
 
             if (oldValue != null) {
                 storage.remove(oldValue, previous.getId());
+            }
+        });
+    }
+
+    public void evictRedis(final E entity) {
+        this.uniqueIndexMap.getOrDefault(Tier.REDIS, Collections.emptyMap()).forEach((property, storage) -> {
+            if (property.getIndexType() != IndexType.UNIQUE) {
+                return;
+            }
+
+            final Object value = this.encodeIndexValue(Tier.REDIS, property, property.get(entity));
+            if (value == null) {
+                return;
+            }
+
+            storage.deleteIfEqual(value, entity.getId());
+        });
+
+        this.groupIndexMap.getOrDefault(Tier.REDIS, Collections.emptyMap()).forEach((property, storage) -> {
+            final Object value = this.encodeIndexValue(Tier.REDIS, property, property.get(entity));
+
+            if (value != null) {
+                storage.remove(value, entity.getId());
             }
         });
     }

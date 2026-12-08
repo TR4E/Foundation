@@ -269,7 +269,7 @@ Attach the converter to the property. Assign `Coordinate` instances through `set
 
 ### Property declarations
 
-Declare each property as an accessible static field on the property class passed to the Holder. Reuse that `Property` instance for lookups. `REFERENCE` needs no converter. `COORDINATE` attaches its converter directly.
+Declare each property as an accessible static field on the property class passed to the Holder. Use lower camel case for the property name passed to `Property.create`, such as `buttonClicks`. Reuse that `Property` instance for lookups. `REFERENCE` needs no converter. `COORDINATE` attaches its converter directly.
 
 ```java
 package com.example.shop;
@@ -296,7 +296,7 @@ public final class AccountProperties {
     public static final Property<Account, String> DISPLAY_NAME = Property.create(
             Account.class,
             String.class,
-            "display_name",
+            "displayName",
             Account::getDisplayName,
             Account::setDisplayName,
             Set.of(PropertyTag.INDEX_GROUP),
@@ -306,7 +306,7 @@ public final class AccountProperties {
     public static final Property<Account, String> SESSION_NOTE = Property.create(
             Account.class,
             String.class,
-            "session_note",
+            "sessionNote",
             Account::getSessionNote,
             Account::setSessionNote,
             Set.of(PropertyTag.MEMORY)
@@ -334,7 +334,7 @@ public final class AccountProperties {
     public static final Property<Account, Long> BUTTON_CLICKS = Property.create(
             Account.class,
             Long.class,
-            "button_clicks",
+            "buttonClicks",
             Account::getButtonClicks,
             Account::setButtonClicks,
             Set.of()
@@ -343,7 +343,7 @@ public final class AccountProperties {
     public static final Property<Account, Long> BLOCKS_BROKEN = Property.create(
             Account.class,
             Long.class,
-            "blocks_broken",
+            "blocksBroken",
             Account::getBlocksBroken,
             Account::setBlocksBroken,
             Set.of()

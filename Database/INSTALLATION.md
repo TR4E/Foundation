@@ -21,6 +21,7 @@ Use the same entity and property definitions across all four profiles below. The
 - [Engine and storage providers](#engine-and-storage-providers)
 - [Driver settings](#driver-settings)
 - [Entities and properties](#entities-and-properties)
+  - [Collection property factories](#collection-property-factories)
 - [Holder registration](#holder-registration)
 - [Storage profiles](#storage-profiles)
 - [Entity operations](#entity-operations)
@@ -205,6 +206,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import me.trae.foundation.database.api.entity.Entity;
 
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
@@ -220,6 +224,9 @@ public final class Account implements Entity {
     private String email, displayName, sessionNote;
     private UUID reference;
     private Coordinate coordinate;
+    private List<String> aliases;
+    private Set<UUID> teamIds;
+    private Map<String, Integer> preferences;
 }
 ```
 
@@ -278,6 +285,9 @@ import me.trae.foundation.database.api.index.IndexType;
 import me.trae.foundation.database.api.property.Property;
 import me.trae.foundation.database.api.property.PropertyTag;
 
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -359,6 +369,42 @@ public final class AccountProperties {
 | `IndexType` | Create the requested PostgreSQL index. Available values are `BTREE`, `HASH`, `GIN`, `GIST`, `BRIN`, and `UNIQUE`. PostgreSQL checks type and operator-class compatibility. |
 
 Use one cache index tag per property. Set `IndexType.UNIQUE` as well when PostgreSQL should enforce the same uniqueness. Give PostgreSQL properties names distinct from the reserved `id`, `revision`, and `tenant` columns. Keep SQL index metadata off `MEMORY` properties.
+
+### Collection property factories
+
+Add these declarations inside `AccountProperties`. The getters and setters come from the `aliases`, `teamIds`, and `preferences` fields in the `Account` example above.
+
+```java
+public static final Property<Account, List<String>> ALIASES = Property.createList(
+        Account.class,
+        String.class,
+        "aliases",
+        Account::getAliases,
+        Account::setAliases,
+        Collections.emptySet()
+);
+
+public static final Property<Account, Set<UUID>> TEAM_IDS = Property.createSet(
+        Account.class,
+        UUID.class,
+        "teamIds",
+        Account::getTeamIds,
+        Account::setTeamIds,
+        Collections.emptySet()
+);
+
+public static final Property<Account, Map<String, Integer>> PREFERENCES = Property.createMap(
+        Account.class,
+        String.class,
+        Integer.class,
+        "preferences",
+        Account::getPreferences,
+        Account::setPreferences,
+        Collections.emptySet()
+);
+```
+
+In PostgreSQL, `ALIASES` uses `VARCHAR[]`, `TEAM_IDS` uses `UUID[]`, and `PREFERENCES` uses `JSONB`. Keep legacy collection declarations when an existing column must continue using BYTEA. To change an existing column to a typed mapping, migrate its data and column type separately. [PostgreSQL type mappings and limitations](Database-Postgres/README.md#property-mapping).
 
 ## Holder registration
 

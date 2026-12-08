@@ -30,13 +30,21 @@ Database-API defines the vocabulary shared by application code, the Engine, and 
 | [`Database`](src/main/java/me/trae/foundation/database/api/Database.java) | Expose tenant identity, available providers, and typed Holder registration and lookup. |
 | [`Entity`](src/main/java/me/trae/foundation/database/api/entity/Entity.java) | Expose the stable UUID owned by the implementing class through `getId()`. |
 | [`Holder<E>`](src/main/java/me/trae/foundation/database/api/holder/Holder.java) | Save, update, delete, and query entities through a namespace, table, tier policy, and scope. |
-| [`Property<E, Value>`](src/main/java/me/trae/foundation/database/api/property/Property.java) | Pair a field name and typed accessors with tags, an optional SQL index, and an optional converter. |
+| [`Property<E, Value>`](src/main/java/me/trae/foundation/database/api/property/Property.java) | Declare typed accessors, tags, collection component types, and optional SQL index and converter metadata. |
 | [`ValueConverter<Value, Stored>`](src/main/java/me/trae/foundation/database/api/converter/ValueConverter.java) | Declare both Java types and translate between the application value and its stored representation. |
 | [`Driver`](src/main/java/me/trae/foundation/database/api/driver/Driver.java) | Open and close backend resources through an `AutoCloseable` contract. |
 
 ## Entities and properties
 
 An entity implements `Entity` by exposing its own UUID through `getId()`. It also supplies the one-argument UUID constructor used by the Engine and backend codecs. See the [Account example](../INSTALLATION.md#entity) for UUID-only equality. `Property.create` takes a typed getter and setter. Its overloads support tags alone, an index type, a converter, or both an index type and a converter. `getStoredType()` reports the converter's stored type when present.
+
+| Factory | Property value | Component metadata |
+| --- | --- | --- |
+| `Property.createList` | `List<Element>` | `getElementType()` |
+| `Property.createSet` | `Set<Element>` | `getElementType()` |
+| `Property.createMap` | `Map<Key, Value>` | `getKeyType()` and `getMapValueType()` |
+
+Pass the component classes explicitly, using boxed classes for primitive values. The typed factories take a property name, getter, setter, and tags, with SQL index and converter options available through the existing `Property.create` overloads. See the [factory declarations](../INSTALLATION.md#property-declarations) and [PostgreSQL mappings](../Database-Postgres/README.md#property-mapping).
 
 | Property setting | Meaning |
 | --- | --- |

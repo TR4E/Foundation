@@ -34,7 +34,7 @@ Database-Postgres supplies the POSTGRES tier. When a Holder assigns it, PostgreS
 | [`PostgresStorageProvider`](src/main/java/me/trae/foundation/database/postgres/storage/PostgresStorageProvider.java) | Creates `PersistentStorage` using the configured database, tenant, and entity metadata. |
 | [`PostgresSchema`](src/main/java/me/trae/foundation/database/postgres/schema/PostgresSchema.java) | Builds schema metadata, table and index DDL, and entity encoding and decoding. |
 | [`PostgresStorage`](src/main/java/me/trae/foundation/database/postgres/storage/PostgresStorage.java) | Implements CRUD, transactional batch inserts, property searches, and revision-checked writes. |
-| [`PostgresType`](src/main/java/me/trae/foundation/database/postgres/type/PostgresType.java) | Maps stored Java types to SQL field types and encodes supported collections. |
+| [`PostgresType`](src/main/java/me/trae/foundation/database/postgres/type/PostgresType.java) | Maps declared Java types to SQL field types and handles native array, JSONB, and legacy BYTEA encoding. |
 
 ## Schema and indexes
 
@@ -62,9 +62,20 @@ The schema resolves the declared stored Java type through `PostgresType`.
 | `BigDecimal`, `BigInteger` | `DECIMAL` |
 | `Instant`, `OffsetDateTime` | `TIMESTAMP WITH TIME ZONE` |
 | `LocalDate`, `LocalTime`, `LocalDateTime` | `DATE`, `TIME`, `TIMESTAMP` |
-| `byte[]`, supported `List`, `Set`, and `Map` types | `BYTEA`, with collections encoded using Kryo |
+| `byte[]` | `BYTEA` |
+| Legacy `List`, `Set`, and `Map` declarations made with `Property.create` | `BYTEA` via Kryo |
+| `Property.createList` and `Property.createSet` for the scalar types listed above, excluding `byte[]` | Native arrays of the corresponding SQL type |
+| `Property.createList` and `Property.createSet` for supported complex elements | `JSONB` arrays |
+| `Property.createMap` | `JSONB` array of key-value pairs |
+| Supported custom objects declared with `Property.create` | `JSONB` |
 
-Supported collection declarations must accept the corresponding decoded `ArrayList`, `LinkedHashSet`, or `LinkedHashMap`. Searches use equality and SQL null matching for supported scalar stored types. Collection-valued stored fields support persistence and are excluded from property searches.
+The typed factories take the element class or the key and value classes explicitly. `byte[]` elements use JSONB. PostgreSQL stores timestamps with time zone by instant, so `OffsetDateTime` array elements may read back with a different offset. [Factory declaration examples](../INSTALLATION.md#property-declarations).
+
+Lists, sets, and maps decode as `ArrayList`, `LinkedHashSet`, and `LinkedHashMap`. A legacy declaration must accept its decoded implementation. The JSONB map format preserves declared key types, including keys represented as JSON objects. JSONB custom types must be concrete types Jackson can serialize and deserialize, such as records and compatible Java beans. Use a concrete class to model nested generic values. See the [Engine copying requirements](../Database-Engine/README.md#properties-and-indexes) for custom objects.
+
+Initialization checks each property column's PostgreSQL base type. Existing legacy declarations keep reading and writing `BYTEA`. Changing a `BYTEA` declaration to a typed factory requires a separate data migration. Initialization fails on a type mismatch and rolls back schema changes made in that transaction.
+
+Searches use equality and SQL null matching for supported scalar stored types. Collection membership, map and JSONB field searches, and advanced indexing remain future work.
 
 The schema chooses the converter's stored type when a property has a `ValueConverter` and applies it in both directions. For example, the [Coordinate property](../INSTALLATION.md#property-declarations) uses `VARCHAR` via its converter, while `REFERENCE` uses native `UUID`. `MEMORY` fields stay outside the schema and persistent changes.
 
@@ -121,8 +132,10 @@ The unified campaign checks PostgreSQL rows independently of Holder reads during
 
 ## Installation and build
 
-Use `me.trae.foundation.database:Database-Postgres:1.0-SNAPSHOT`. It depends on Database-API, PostgreSQL JDBC 42.7.9, HikariCP 7.0.2, jOOQ 3.21.10, and Kryo 5.6.2. Add Database-Engine for tier selection and Holder lifecycle integration.
+Use `me.trae.foundation.database:Database-Postgres:1.0-SNAPSHOT`. It depends on Database-API, PostgreSQL JDBC 42.7.9, HikariCP 7.0.2, jOOQ 3.21.10, Kryo 5.6.2, and Jackson Databind 3.2.1. Add Database-Engine for tier selection and Holder lifecycle integration.
 
 **Verified results.** 9/9 module tests passed in the reported Windows post-fix Unified run. Round Five assessed the module at 10/10. Coverage includes type mapping, converter round-trips, batch rollback, optimistic revisions, advisory locks, tenant isolation, pool recovery, and resource cleanup.
+
+The focused property storage run passed **4/4** sequential tests on PostgreSQL 17. [Focused verification](../TEST.md#focused-postgresql-property-storage).
 
 Return to the [Database guide](../README.md), follow the [central installation guide](../INSTALLATION.md), or review [tests and benchmarks](../TEST.md).

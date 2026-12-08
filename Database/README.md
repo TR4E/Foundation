@@ -18,6 +18,7 @@ Application classes implement the `Entity` interface and own their UUID. The [in
 
 | Verification result | Outcome |
 | --- | --- |
+| Focused PostgreSQL property storage | **4/4** passed on PostgreSQL 17. Coverage includes the new factories, native arrays, JSONB round-trips, and legacy BYTEA compatibility. [Focused results](TEST.md#focused-postgresql-property-storage) |
 | Windows Unified, historical rubric | **700/700** across Rounds One through Seven. **139/139** historical cases and **16/16** reconstruction cases passed. |
 | Windows Ultimate, historical rubric | **100/100**, with **11/11** categories passed. The **180.095-second** soak completed **90,000** calls and reconciled **18,000** committed increments with zero errors. |
 | Latest focused targeted Redis coherence | **100/100** across **16/16** checks. The **19.609-second** follow-up verified concurrent pinning and pruning, lifecycle cleanup, and a **50%** delivery reduction in the matched broadcast comparison. |
@@ -81,9 +82,9 @@ The Engine attempts to roll back new unique reservations when a persistent write
 
 ### Mapping and lifecycle
 
-Properties declare field access, index tags, and optional `ValueConverter<Value, Stored>` mappings. UUID fields use native PostgreSQL and Redis support. For custom values, the framework applies property converters internally. The Engine copies registered entity state at Holder boundaries, recursively compares supported nested values, and round-trips converted values to isolate mutable state. `MEMORY` properties live in assigned cache tiers and stay outside the PostgreSQL schema and persistent deltas.
+Properties declare field access, index tags, and optional `ValueConverter<Value, Stored>` mappings. `Property.createList`, `createSet`, and `createMap` also declare collection component types. UUID fields use native PostgreSQL and Redis support. The Engine copies registered entity state at Holder boundaries, recursively compares supported nested values, and round-trips converted values to isolate mutable state. `MEMORY` properties live in assigned cache tiers and stay outside the PostgreSQL schema and persistent deltas. [Property declarations](INSTALLATION.md#property-declarations).
 
-PostgreSQL generates tables, columns, and requested indexes from the property definitions, using jOOQ and HikariCP. Redis stores entity metadata through Kryo and uses Lettuce for commands and Pub/Sub. The application opens the drivers and closes the Engine before closing them. The corrected lifecycle fixture verifies that ordering and checks backend resource baselines after each cycle.
+PostgreSQL generates tables, columns, and requested indexes from the property definitions, using jOOQ and HikariCP. Typed scalar lists and sets use native arrays. Supported custom objects, typed maps, and lists and sets with supported complex elements use JSONB. Legacy collection declarations retain BYTEA storage. Redis stores entity metadata through Kryo and uses Lettuce for commands and Pub/Sub. The application opens the drivers and closes the Engine before closing them. The corrected lifecycle fixture verifies that ordering and checks backend resource baselines after each cycle. [PostgreSQL property mappings](Database-Postgres/README.md#property-mapping).
 
 ## Quick start
 

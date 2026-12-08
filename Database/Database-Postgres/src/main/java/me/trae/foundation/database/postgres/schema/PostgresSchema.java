@@ -11,6 +11,7 @@ import me.trae.foundation.database.postgres.driver.PostgresDriver;
 import me.trae.foundation.database.postgres.type.PostgresType;
 import org.jooq.DSLContext;
 import org.jooq.Field;
+import org.jooq.JSONB;
 import org.jooq.Record;
 import org.jooq.Table;
 import org.jooq.impl.DSL;
@@ -83,7 +84,7 @@ public final class PostgresSchema<E extends Entity> {
 
             persistentProperties.put(name, property);
 
-            propertyFields.put(name, DSL.field(DSL.name(name), PostgresType.resolve(property.getStoredType())));
+            propertyFields.put(name, DSL.field(DSL.name(name), PostgresType.resolveProperty(property)));
         }
 
         this.propertyMap = Map.copyOf(persistentProperties);
@@ -127,6 +128,8 @@ public final class PostgresSchema<E extends Entity> {
 
             for (final Field<?> field : this.propertyFieldMap.values()) {
                 context.alterTable(this.table).addColumnIfNotExists(field.getQualifiedName(), field.getDataType()).execute();
+
+                this.validateColumnType(context, field);
             }
 
             this.propertyMap.forEach((name, property) -> {
@@ -139,16 +142,93 @@ public final class PostgresSchema<E extends Entity> {
         });
     }
 
+    public Map<Field<?>, Object> encode(final E entity) {
+        final Map<Field<?>, Object> values = new HashMap<>();
+
+        this.propertyMap.forEach((name, property) -> {
+            final Field<?> field = this.propertyFieldMap.get(name);
+
+            values.put(field, this.encodeValue(property, field, property.get(entity)));
+        });
+
+        return values;
+    }
+
+    public Map<Field<?>, Object> encodeChanges(final Map<String, Object> changes) {
+        final Map<Field<?>, Object> values = new HashMap<>();
+
+        changes.forEach((name, value) -> {
+            final Field<?> field = this.propertyFieldMap.get(name);
+            if (field == null) {
+                return;
+            }
+
+            values.put(field, this.encodeValue(this.propertyMap.get(name), field, value));
+        });
+
+        return values;
+    }
+
+    public Object encodeValue(final String name, final Object value) {
+        final Property<E, ?> property = this.propertyMap.get(name);
+        if (property == null) {
+            throw new IllegalArgumentException("Unknown persistent property %s".formatted(name));
+        }
+
+        PostgresType.resolve(property.getStoredType());
+
+        return PostgresType.encode(this.toStoredValue(property, value));
+    }
+
+    public E decode(final Record record) {
+        try {
+            final E entity = this.constructor.newInstance(record.get(this.keyField));
+
+            this.propertyMap.forEach((name, property) -> {
+                this.decodeProperty(entity, property, record, this.propertyFieldMap.get(name));
+            });
+
+            return entity;
+        } catch (final ReflectiveOperationException exception) {
+            throw new IllegalStateException("Failed to construct %s".formatted(this.entityType.getSimpleName()), exception);
+        }
+    }
+
+    private void validateColumnType(final DSLContext context, final Field<?> field) {
+        final String expectedType = field.getDataType().getCastTypeName(context.configuration());
+
+        final Record column = context.fetchSingle(
+                """
+                        SELECT pg_catalog.format_type(attribute.atttypid, NULL) AS actual_type,
+                               attribute.atttypid = pg_catalog.to_regtype(?) AS matches
+                        FROM pg_catalog.pg_attribute attribute
+                        JOIN pg_catalog.pg_class relation ON relation.oid = attribute.attrelid
+                        JOIN pg_catalog.pg_namespace namespace ON namespace.oid = relation.relnamespace
+                        WHERE namespace.nspname = ?
+                          AND relation.relname = ?
+                          AND attribute.attname = ?
+                          AND attribute.attnum > 0
+                          AND NOT attribute.attisdropped
+                        """, expectedType, this.schema, this.tableName, field.getName()
+        );
+
+        if (!Boolean.TRUE.equals(column.get("matches", Boolean.class))) {
+            throw new IllegalStateException("Postgres column %s.%s.%s has type %s, expected %s".formatted(this.schema, this.tableName, field.getName(), column.get("actual_type", String.class), expectedType));
+        }
+    }
+
     private void validateTenantScope(final DSLContext context) {
         final boolean isolated = this.tenantScope == TenantScope.ISOLATED;
 
-        final Record tenantColumn = context.fetchOne("""
-                SELECT is_nullable
-                FROM information_schema.columns
-                WHERE table_schema = ?
-                  AND table_name = ?
-                  AND column_name = 'tenant'
-                """, this.schema, this.tableName);
+        final Record tenantColumn = context.fetchOne(
+                """
+                        SELECT is_nullable
+                        FROM information_schema.columns
+                        WHERE table_schema = ?
+                          AND table_name = ?
+                          AND column_name = 'tenant'
+                        """, this.schema, this.tableName
+        );
 
         if (isolated == (tenantColumn == null)) {
             throw new IllegalStateException("Tenant scope mismatch for %s.%s".formatted(this.schema, this.tableName));
@@ -158,20 +238,22 @@ public final class PostgresSchema<E extends Entity> {
             throw new IllegalStateException("Tenant column must not be nullable for %s.%s".formatted(this.schema, this.tableName));
         }
 
-        final List<String> primaryKeys = context.fetch("""
-                SELECT kcu.column_name
-                FROM information_schema.table_constraints tc
-                JOIN information_schema.key_column_usage kcu
-                  ON tc.constraint_catalog = kcu.constraint_catalog
-                 AND tc.constraint_schema = kcu.constraint_schema
-                 AND tc.constraint_name = kcu.constraint_name
-                 AND tc.table_schema = kcu.table_schema
-                 AND tc.table_name = kcu.table_name
-                WHERE tc.constraint_type = 'PRIMARY KEY'
-                  AND tc.table_schema = ?
-                  AND tc.table_name = ?
-                ORDER BY kcu.ordinal_position
-                """, this.schema, this.tableName).getValues("column_name", String.class);
+        final List<String> primaryKeys = context.fetch(
+                """
+                        SELECT kcu.column_name
+                        FROM information_schema.table_constraints tc
+                        JOIN information_schema.key_column_usage kcu
+                          ON tc.constraint_catalog = kcu.constraint_catalog
+                         AND tc.constraint_schema = kcu.constraint_schema
+                         AND tc.constraint_name = kcu.constraint_name
+                         AND tc.table_schema = kcu.table_schema
+                         AND tc.table_name = kcu.table_name
+                        WHERE tc.constraint_type = 'PRIMARY KEY'
+                          AND tc.table_schema = ?
+                          AND tc.table_name = ?
+                        ORDER BY kcu.ordinal_position
+                        """, this.schema, this.tableName
+        ).getValues("column_name", String.class);
 
         final List<String> expectedPrimaryKeys = isolated ? List.of("tenant", "id") : List.of("id");
 
@@ -202,44 +284,22 @@ public final class PostgresSchema<E extends Entity> {
         ));
     }
 
-    public Map<Field<?>, Object> encode(final E entity) {
-        final Map<Field<?>, Object> values = new HashMap<>();
-
-        this.propertyMap.forEach((name, property) -> {
-            values.put(this.propertyFieldMap.get(name), this.encodeValue(property, property.get(entity)));
-        });
-
-        return values;
-    }
-
-    public Map<Field<?>, Object> encodeChanges(final Map<String, Object> changes) {
-        final Map<Field<?>, Object> values = new HashMap<>();
-
-        changes.forEach((name, value) -> {
-            final Field<?> field = this.propertyFieldMap.get(name);
-            if (field == null) {
-                return;
-            }
-
-            values.put(field, this.encodeValue(this.propertyMap.get(name), value));
-        });
-
-        return values;
-    }
-
     private <Value> void decodeProperty(final E entity, final Property<E, Value> property, final Record record, final Field<?> field) {
         final ValueConverter<Value, ?> valueConverter = property.getValueConverter();
 
         if (valueConverter != null) {
-            property.set(entity, this.deserialize(valueConverter, record, field));
-
+            property.set(entity, this.deserialize(property, valueConverter, record, field));
             return;
         }
 
-        property.set(entity, this.decodeValue(property.getValueType(), record, field));
+        property.set(entity, this.decodeValue(property, property.getValueType(), record, field));
     }
 
-    private Object encodeValue(final Property<E, ?> property, final Object value) {
+    private Object encodeValue(final Property<E, ?> property, final Field<?> field, final Object value) {
+        return PostgresType.encode(property, field.getDataType(), this.toStoredValue(property, value));
+    }
+
+    private Object toStoredValue(final Property<E, ?> property, final Object value) {
         if (value == null) {
             return null;
         }
@@ -247,19 +307,18 @@ public final class PostgresSchema<E extends Entity> {
         final ValueConverter<?, ?> valueConverter = property.getValueConverter();
 
         if (valueConverter != null) {
-            return PostgresType.encode(this.serialize(valueConverter, value));
+            return this.serialize(valueConverter, value);
         }
 
-        return PostgresType.encode(value);
+        return value;
     }
 
     private <Value, Stored> Stored serialize(final ValueConverter<Value, Stored> valueConverter, final Object value) {
         return valueConverter.serialize(valueConverter.getValueType().cast(value));
     }
 
-    private <Value, Stored> Value deserialize(final ValueConverter<Value, Stored> valueConverter, final Record record, final Field<?> field) {
-        final Stored stored = this.decodeValue(valueConverter.getStoredType(), record, field);
-
+    private <Value, Stored> Value deserialize(final Property<E, Value> property, final ValueConverter<Value, Stored> valueConverter, final Record record, final Field<?> field) {
+        final Stored stored = this.decodeValue(property, valueConverter.getStoredType(), record, field);
         if (stored == null) {
             return null;
         }
@@ -267,35 +326,15 @@ public final class PostgresSchema<E extends Entity> {
         return valueConverter.deserialize(stored);
     }
 
-    private <Value> Value decodeValue(final Class<Value> valueType, final Record record, final Field<?> field) {
+    private <Value> Value decodeValue(final Property<E, ?> property, final Class<Value> valueType, final Record record, final Field<?> field) {
+        if (property.getElementType() != null || field.getType() == JSONB.class) {
+            return valueType.cast(PostgresType.decodeTyped(property, record.get(field)));
+        }
+
         if (PostgresType.isCollection(valueType)) {
             return PostgresType.decode(record.get(field.getQualifiedName(), byte[].class), valueType);
         }
 
         return record.get(field.getQualifiedName(), valueType);
-    }
-
-    public Object encodeValue(final String name, final Object value) {
-        final Property<E, ?> property = this.propertyMap.get(name);
-
-        if (property == null) {
-            throw new IllegalArgumentException("Unknown persistent property %s".formatted(name));
-        }
-
-        return this.encodeValue(property, value);
-    }
-
-    public E decode(final Record record) {
-        try {
-            final E entity = this.constructor.newInstance(record.get(this.keyField));
-
-            this.propertyMap.forEach((name, property) -> {
-                this.decodeProperty(entity, property, record, this.propertyFieldMap.get(name));
-            });
-
-            return entity;
-        } catch (final ReflectiveOperationException exception) {
-            throw new IllegalStateException("Failed to construct %s".formatted(this.entityType.getSimpleName()), exception);
-        }
     }
 }

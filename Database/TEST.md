@@ -19,6 +19,7 @@
 <summary>On this page</summary>
 
 - [Latest verification](#latest-verification)
+  - [Focused PostgreSQL property storage](#focused-postgresql-property-storage)
   - [Targeted Redis coherence](#targeted-redis-coherence)
   - [Focused snapshot replacement recheck](#focused-snapshot-replacement-recheck)
   - [Windows cache and bulk retrieval campaign](#windows-cache-and-bulk-retrieval-campaign)
@@ -49,6 +50,19 @@
 </details>
 
 ## Latest verification
+
+### Focused PostgreSQL property storage
+
+All **4/4** focused tests passed sequentially on Java 25 against a disposable PostgreSQL 17 instance. [PostgresPropertyStorageTest](Database-Postgres/src/test/java/me/trae/foundation/database/postgres/PostgresPropertyStorageTest.java).
+
+| Scope | Verified result |
+| --- | --- |
+| Property factories | `createList`, `createSet`, and `createMap` expose the declared collection types and component metadata. |
+| Native arrays | Scalar lists and sets round-trip through PostgreSQL, including null elements, empty lists, and SQL null on update. |
+| JSONB | Custom records, typed lists, sets, and maps round-trip. Coverage includes object keys, precise decimal values, and nullable values. |
+| BYTEA and schema compatibility | Legacy Kryo collections and raw bytes remain readable after schema initialization rejects an incompatible typed declaration. |
+
+This run covered property storage and schema compatibility. Historical verification and benchmark results below retain their original scope.
 
 ### Targeted Redis coherence
 

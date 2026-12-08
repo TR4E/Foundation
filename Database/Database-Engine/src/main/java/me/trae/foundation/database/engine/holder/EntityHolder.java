@@ -3,6 +3,7 @@ package me.trae.foundation.database.engine.holder;
 import lombok.Getter;
 import me.trae.foundation.database.api.Database;
 import me.trae.foundation.database.api.cache.LocalCachePolicy;
+import me.trae.foundation.database.api.coherence.CoherenceChannel;
 import me.trae.foundation.database.api.coherence.CoherenceScope;
 import me.trae.foundation.database.api.converter.ValueConverter;
 import me.trae.foundation.database.api.entity.Entity;
@@ -25,6 +26,7 @@ import me.trae.foundation.database.engine.registry.PinSnapshotRegistry;
 import me.trae.foundation.database.engine.registry.PropertyRegistry;
 
 import java.time.Duration;
+import java.util.Collection;
 import java.util.ConcurrentModificationException;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -104,6 +106,8 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
     private final DistributedStorageProvider distributedStorageProvider;
 
     private final String distributedNamespace;
+
+    private final CoherenceChannel coherenceChannel;
 
     private final BiConsumer<UUID, Boolean> publisher;
 
@@ -196,7 +200,9 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
             this.distributedNamespace = this.distributedStorageProvider != null ? this.storages.get(Tier.REDIS).getNamespace() : null;
 
-            this.publisher = this.coherenceScope == CoherenceScope.DISTRIBUTED ? this.distributedStorageProvider.openChannel(this.distributedNamespace, this::invalidateLocal, this::clearPin) : null;
+            this.coherenceChannel = this.coherenceScope == CoherenceScope.DISTRIBUTED ? this.distributedStorageProvider.openTargetedChannel(this.distributedNamespace, this::invalidateLocal, this::clearPin, this::invalidateBulkPinSnapshots) : null;
+
+            this.publisher = this.coherenceChannel != null ? this.coherenceChannel::publish : null;
 
             this.database.registerBufferedMutation(this::flushBufferedMutations, this::hasBufferedMutations, this.bufferedMutationRegistry::close);
         }
@@ -478,6 +484,8 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
         this.validateTiers(requestedTiers);
 
+        final Collection<UUID> interests = this.retainInterest(id, this.pinSnapshotRegistry != null || requestedTiers.contains(Tier.LOCAL));
+
         final PinSnapshotRegistry.Read read = this.beginPinRead(id);
 
         try {
@@ -513,7 +521,11 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         } catch (final TimeoutException exception) {
             throw new IllegalStateException("Entity lookup timed out", exception);
         } finally {
-            this.endPinRead(read);
+            try {
+                this.endPinRead(read);
+            } finally {
+                this.releaseInterest(interests);
+            }
         }
     }
 
@@ -587,33 +599,7 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         final String name = this.propertyRegistry.getName(property);
 
         if (requestedTiers.contains(Tier.POSTGRES) && !property.hasTag(PropertyTag.MEMORY)) {
-            final PinSnapshotRegistry.BulkRead read = this.pinSnapshotRegistry != null ? this.pinSnapshotRegistry.beginBulk() : null;
-
-            try {
-                final List<E> results = this.persistentStorage.findAllBy(name, value);
-
-                if (this.memory && requestedTiers.size() > 1) {
-                    this.mergeBulkMemory(results);
-                }
-
-                final Set<E> entities = new LinkedHashSet<>();
-
-                for (final E entity : results) {
-                    final E copy = this.propertyRegistry.copy(entity);
-
-                    if (read != null) {
-                        this.pinSnapshotRegistry.remember(copy, read);
-                    }
-
-                    entities.add(copy);
-                }
-
-                return Set.copyOf(entities);
-            } finally {
-                if (read != null) {
-                    this.pinSnapshotRegistry.endBulk(read);
-                }
-            }
+            return this.findPersistentGroup(name, value, requestedTiers);
         }
 
         final Map<UUID, E> entities = new LinkedHashMap<>();
@@ -648,31 +634,33 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
             this.pinSnapshotRegistry.clean();
         }
 
-        if (!this.localExpiration) {
-            return;
-        }
+        if (this.localExpiration) {
+            final Storage<UUID, E> storage = this.storages.get(Tier.LOCAL);
 
-        final Storage<UUID, E> storage = this.storages.get(Tier.LOCAL);
+            final long now = System.nanoTime();
 
-        final long now = System.nanoTime();
+            final long ttl = this.localCacheNanos;
 
-        final long ttl = this.localCacheNanos;
-
-        this.localAccessMap.forEach((id, lastAccess) -> {
-            if (now - lastAccess < ttl) {
-                return;
-            }
-
-            synchronized (storage) {
-                final Long currentAccess = this.localAccessMap.get(id);
-
-                if (currentAccess == null || this.isPinnedById(id) || System.nanoTime() - currentAccess < ttl) {
+            this.localAccessMap.forEach((id, lastAccess) -> {
+                if (now - lastAccess < ttl) {
                     return;
                 }
 
-                this.remove(Tier.LOCAL, storage, id);
-            }
-        });
+                synchronized (storage) {
+                    final Long currentAccess = this.localAccessMap.get(id);
+
+                    if (currentAccess == null || this.isPinnedById(id) || System.nanoTime() - currentAccess < ttl) {
+                        return;
+                    }
+
+                    this.remove(Tier.LOCAL, storage, id);
+                }
+            });
+        }
+
+        if (this.coherenceChannel != null) {
+            this.coherenceChannel.prune(this::hasCoherenceInterest);
+        }
     }
 
     public final void expireRedis(final BooleanSupplier stopping) {
@@ -713,6 +701,12 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
     public final void resolveBufferedMutationFailure(final UUID id, final boolean committed) {
         this.bufferedMutationRegistry.resolveFailure(id, committed);
+    }
+
+    public final void closeCoherence() {
+        if (this.coherenceChannel != null) {
+            this.coherenceChannel.close();
+        }
     }
 
     private Optional<MutationSnapshot<E>> getMutationSnapshot(final UUID id) {
@@ -794,6 +788,8 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
     }
 
     private <Value> Optional<E> readMatching(final Tier tier, final UUID id, final Property<E, Value> property, final Value value, final Set<Tier> tiers) {
+        final Collection<UUID> interests = this.retainInterest(id, this.pinSnapshotRegistry != null || tiers.contains(Tier.LOCAL));
+
         final PinSnapshotRegistry.Read read = this.beginPinRead(id);
 
         try {
@@ -805,7 +801,11 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
             return matched.map(entity -> this.copyForPin(entity, read));
         } finally {
-            this.endPinRead(read);
+            try {
+                this.endPinRead(read);
+            } finally {
+                this.releaseInterest(interests);
+            }
         }
     }
 
@@ -969,7 +969,7 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
         while (true) {
             try {
-                this.execute(id, () -> {
+                this.executeWithInterest(id, () -> {
                     try {
                         operation.run();
                     } catch (final DuplicateEntityException | IndexRegistry.UniqueReservationException exception) {
@@ -1403,6 +1403,105 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         }
 
         return copy;
+    }
+
+    private Collection<UUID> retainInterest(final UUID id, final boolean required) {
+        if (!required || this.coherenceChannel == null || !this.assignedTiers.contains(Tier.LOCAL)) {
+            return Set.of();
+        }
+
+        final Set<UUID> ids = Set.of(id);
+
+        this.coherenceChannel.retain(ids);
+
+        return ids;
+    }
+
+    private void releaseInterest(final Collection<UUID> ids) {
+        if (!ids.isEmpty()) {
+            this.coherenceChannel.release(ids);
+        }
+    }
+
+    private boolean hasCoherenceInterest(final UUID id) {
+        final Storage<UUID, E> storage = this.storages.get(Tier.LOCAL);
+        if (storage == null) {
+            return false;
+        }
+
+        synchronized (storage) {
+            return storage.contains(id) || this.pinnedEntitySet.contains(id) || (this.pinSnapshotRegistry != null && this.pinSnapshotRegistry.hasInterest(id));
+        }
+    }
+
+    private void invalidateBulkPinSnapshots(final UUID id) {
+        if (this.pinSnapshotRegistry != null) {
+            this.pinSnapshotRegistry.invalidateBulk(id);
+        }
+    }
+
+    private <Value> Value executeWithInterest(final UUID id, final Supplier<Value> supplier) {
+        final Collection<UUID> interests = this.retainInterest(id, this.canCacheLocal(id));
+
+        try {
+            return this.execute(id, supplier);
+        } finally {
+            this.releaseInterest(interests);
+        }
+    }
+
+    private <Value> Set<E> findPersistentGroup(final String name, final Value value, final Set<Tier> tiers) {
+        final boolean bulk = this.coherenceChannel != null && this.pinSnapshotRegistry != null;
+
+        if (bulk) {
+            this.coherenceChannel.beginBulk();
+        }
+
+        final PinSnapshotRegistry.BulkRead read = this.pinSnapshotRegistry != null ? this.pinSnapshotRegistry.beginBulk() : null;
+
+        Collection<UUID> interests = Set.of();
+
+        try {
+            final List<E> results = this.persistentStorage.findAllBy(name, value);
+
+            if (this.memory && tiers.size() > 1) {
+                this.mergeBulkMemory(results);
+            }
+
+            if (bulk) {
+                final List<UUID> ids = results.stream().map(Entity::getId).distinct().toList();
+
+                this.coherenceChannel.retain(ids);
+
+                interests = ids;
+            }
+
+            final Set<E> entities = new LinkedHashSet<>();
+
+            for (final E entity : results) {
+                final E copy = this.propertyRegistry.copy(entity);
+
+                if (read != null) {
+                    this.pinSnapshotRegistry.remember(copy, read);
+                }
+
+                entities.add(copy);
+            }
+
+            return Set.copyOf(entities);
+        } finally {
+            try {
+                if (read != null) {
+                    this.pinSnapshotRegistry.endBulk(read);
+                }
+
+                this.releaseInterest(interests);
+            } finally {
+                if (bulk) {
+                    this.coherenceChannel.endBulk();
+                }
+            }
+        }
     }
 
     private record Lookup(UUID id, Set<Tier> tiers) {

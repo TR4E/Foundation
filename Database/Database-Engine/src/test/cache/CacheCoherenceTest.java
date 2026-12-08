@@ -104,7 +104,7 @@ public final class CacheCoherenceTest {
                 final Holder peer = CacheFixture.open(environment, reader, LocalCachePolicy.HYBRID, CacheFixture.LONG, CacheFixture.LONG);
                 final Storage<UUID, Item> local = CacheFixture.store(peer, Tier.LOCAL);
                 final Item item = CacheFixture.item("missed-update");
-                final String channel = environment.namespace + ":coherence:0";
+                final String channel = "%s:coherence:0:%s".formatted(environment.namespace, item.getId());
 
                 EngineIntegrationEnvironment.save(source, item);
                 final Item old = peer.findById(item.getId()).orElseThrow();
@@ -159,6 +159,8 @@ public final class CacheCoherenceTest {
                 final Future<Item> pending = executor.submit(() -> peer.findById(item.getId()).orElseThrow());
                 try {
                     assertTrue(captured.await(10L, TimeUnit.SECONDS));
+                    peer.expireLocal();
+                    assertEquals(2L, TargetedRoutingTest.subscribers(reader, "%s:coherence:0:%s".formatted(environment.namespace, item.getId())));
                     EngineIntegrationEnvironment.update(source, item, entity -> entity.setCount(42));
                     CacheFixture.await(Duration.ofSeconds(5L), () -> !local.contains(item.getId()));
                 } finally {
@@ -188,7 +190,7 @@ public final class CacheCoherenceTest {
                 final Holder peer = CacheFixture.open(environment, reader, LocalCachePolicy.HYBRID, CacheFixture.LONG, CacheFixture.LONG);
                 final Storage<UUID, Item> local = CacheFixture.store(peer, Tier.LOCAL);
                 final Item item = CacheFixture.item("replacement-overlap");
-                final String channel = environment.namespace + ":coherence:0";
+                final String channel = "%s:coherence:0:%s".formatted(environment.namespace, item.getId());
 
                 EngineIntegrationEnvironment.save(source, item);
                 final Item initial = peer.findById(item.getId()).orElseThrow();
@@ -274,7 +276,7 @@ public final class CacheCoherenceTest {
                 final Holder source = CacheFixture.open(environment, writer, LocalCachePolicy.MANUAL, CacheFixture.LONG, CacheFixture.LONG);
                 final Holder peer = CacheFixture.open(environment, reader, LocalCachePolicy.MANUAL, CacheFixture.LONG, CacheFixture.LONG);
                 final Item item = CacheFixture.item("dropped");
-                final String channel = environment.namespace + ":coherence:0";
+                final String channel = "%s:coherence:0:%s".formatted(environment.namespace, item.getId());
 
                 EngineIntegrationEnvironment.save(source, item);
                 peer.pin(peer.findById(item.getId()).orElseThrow());
@@ -291,7 +293,7 @@ public final class CacheCoherenceTest {
         }
     }
 
-    private static RedisDriver observeSubscription(final RedisDriver original, final AtomicReference<StatefulRedisPubSubConnection<String, byte[]>> subscription) {
+    static RedisDriver observeSubscription(final RedisDriver original, final AtomicReference<StatefulRedisPubSubConnection<String, byte[]>> subscription) {
         final RedisDriver driver = spy(original);
         doAnswer(invocation -> {
             @SuppressWarnings("unchecked") final StatefulRedisPubSubConnection<String, byte[]> connection = (StatefulRedisPubSubConnection<String, byte[]>) invocation.callRealMethod();

@@ -97,9 +97,17 @@ public final class PinSnapshotRegistry {
     public synchronized void invalidate(final UUID id) {
         this.readMap.remove(id);
 
+        this.invalidateBulk(id);
+    }
+
+    public synchronized void invalidateBulk(final UUID id) {
         for (final BulkRead read : this.bulkReadSet) {
             read.invalidatedIdSet.add(id);
         }
+    }
+
+    public synchronized boolean hasInterest(final UUID id) {
+        return this.readMap.containsKey(id);
     }
 
     public synchronized void clean() {

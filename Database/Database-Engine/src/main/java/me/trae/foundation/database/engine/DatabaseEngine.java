@@ -143,6 +143,12 @@ public final class DatabaseEngine implements Database {
         }
 
         this.bufferedMutationMap.clear();
+
+        for (final Holder<?> holder : this.holderMap.values()) {
+            if (holder instanceof final EntityHolder<?> entityHolder) {
+                entityHolder.closeCoherence();
+            }
+        }
     }
 
     public void flushBufferedMutations() {

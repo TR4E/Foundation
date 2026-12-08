@@ -48,6 +48,8 @@ Round-five Holder churn asserted that both per-key lock and in-flight maps retur
 
 A `DistributedLock.Backend` implements token-based acquisition, renewal, and release. `tryAcquire` returns an optional `Lease` with a fresh UUID token. A lease can be renewed for a positive duration and closed with try-with-resources. The backend supplies expiration and token checks. The Redis provider schedules automatic renewal around Holder operations.
 
+The Engine retains required coherence subscriptions around Holder reads, including reads that share an in-flight fetch. The Redis provider serializes subscription changes on its own channel monitor. [Engine coherence and locking](../Database-Engine/README.md#coherence-and-concurrency).
+
 ## Backpressure
 
 `Backpressure` uses a semaphore to bound accepted operations. Work is rejected immediately with `RejectedExecutionException` when all permits are held. A finally block frees the permit on completion or failure. This is a standalone primitive for callers that need their own admission limit.

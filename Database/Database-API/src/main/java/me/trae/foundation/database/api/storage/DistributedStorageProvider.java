@@ -1,5 +1,7 @@
 package me.trae.foundation.database.api.storage;
 
+import me.trae.foundation.database.api.coherence.CoherenceChannel;
+
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -16,4 +18,6 @@ public interface DistributedStorageProvider extends StorageProvider {
     default BiConsumer<UUID, Boolean> openChannel(final String namespace, final Consumer<UUID> listener, final Consumer<UUID> deletionListener) {
         throw new UnsupportedOperationException("Deletion notifications are not supported");
     }
+
+    CoherenceChannel openTargetedChannel(final String namespace, final Consumer<UUID> listener, final Consumer<UUID> deletionListener, final Consumer<UUID> bulkListener);
 }

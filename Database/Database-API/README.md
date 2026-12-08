@@ -55,7 +55,8 @@ Use one cache index tag per property. Properties expose typed accessors for the 
 | `IndexStorage` | Add and remove entity IDs under a group key, and retrieve its current members. |
 | `PersistentStorage<E>` | Read entity and revision snapshots, find by property, update or delete against an expected revision, and execute work under a backend-specific lock. |
 | `StorageProvider` | Declare a tier and create stores by namespace and tenant scope. Entity metadata flows through `createEntityStorage`. |
-| `DistributedStorageProvider` | Run work by namespace and entity ID, verify the current lease, and open an invalidation channel with a publisher and listener. |
+| `DistributedStorageProvider` | Run work by namespace and entity ID, verify the current lease, and open a targeted coherence channel with update, deletion, and bulk listeners. |
+| [`CoherenceChannel`](src/main/java/me/trae/foundation/database/api/coherence/CoherenceChannel.java) | Retain and release entity interests, bracket bulk reads, prune unused interests, publish mutations, and close the channel. |
 
 The default conditional methods and `createIndex` throw `UnsupportedOperationException`. Check the provider's contract before using those operations directly.
 

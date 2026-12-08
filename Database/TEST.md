@@ -9,7 +9,7 @@
   <a href="https://redis.io/"><img alt="Redis 7" src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white"></a>
 </p>
 
-<p align="center"><strong>Historical rubrics · Unified 700/700 · Ultimate 100/100 · Latest focused snapshot recheck 4/4 passed</strong></p>
+<p align="center"><strong>Targeted Redis coherence · 100/100 across 16 focused checks · Historical Unified 700/700 · Historical Windows and native Ubuntu Ultimate 100/100</strong></p>
 
 [Database guide](README.md) · [Installation](INSTALLATION.md) · [Verification evidence](#verification-evidence) · [Reproduce the results](#reproducing-tests)
 
@@ -19,6 +19,7 @@
 <summary>On this page</summary>
 
 - [Latest verification](#latest-verification)
+  - [Targeted Redis coherence](#targeted-redis-coherence)
   - [Focused snapshot replacement recheck](#focused-snapshot-replacement-recheck)
   - [Windows cache and bulk retrieval campaign](#windows-cache-and-bulk-retrieval-campaign)
   - [Earlier Windows recovery recheck](#earlier-windows-recovery-recheck)
@@ -48,6 +49,46 @@
 </details>
 
 ## Latest verification
+
+### Targeted Redis coherence
+
+The initial Windows focused run passed **13/13** sequential checks on Java 25 with disposable PostgreSQL and Redis in **26.469 seconds**, including test compilation, backend setup, and cleanup. A separate **19.609-second** follow-up passed the **three outstanding checks**. All 55 production fingerprints matched. Neither run repeated Unified, Ultimate, or native Ubuntu verification.
+
+| Scope | Verified result |
+| --- | --- |
+| Four-instance routing | PROXY-01 and HUB-01 received all Player1 invalidations. PROXY-02 and HUB-02 received zero Player1 messages. HUB-02 held Player2 and could update and delete Player1 without a LOCAL copy of that account. Update preserved the peer's pin, deletion cleared it, and an interested publisher ignored its own event. |
+| Scope and cache policy | `AUTOMATIC`, `MANUAL`, and `HYBRID` shared targeted routing. A Holder without LOCAL published successfully, an unpinned MANUAL Holder stayed uncached, and a STANDALONE Holder opened no coherence subscription. Namespace, tenant, and Redis database channel names kept their interests separate. |
+| Snapshot and bulk safety | A point read waited for subscription acknowledgement. Received invalidations retired overlapping point, bulk, and replacement snapshots. Pinning the fresh replacement issued zero Redis commands and checked out zero PostgreSQL connections. Pruning retained active reads and live or pinned snapshots. A competing read re-established an interest after pruning. |
+| Lifecycle and recovery | One scheduled expiration pass pruned an unused interest. A targeted Pub/Sub disconnect restored all 12 entity subscriptions. Injected lost subscribe and unsubscribe acknowledgements were recoverable. Engine shutdown flushed a buffered mutation before closing coherence and cleared the tested interest map. |
+
+The same four Pub/Sub connections recorded **four deliveries per namespace broadcast** and **two deliveries per targeted event**, a **50% reduction** in this topology. Each PostgreSQL-backed update or deletion published two events, so the targeted path delivered **four messages per mutation**. Redis still publishes a namespace signal for active bulk readers. Fan-out depends on the actual subscribers at publish time. [Routing checks](Database-Engine/src/test/cache/TargetedRoutingTest.java).
+
+| Bounded measurement | Result |
+| --- | --- |
+| Cold Holder read with subscription establishment | **6.41 ms**, one additional `SUBSCRIBE`. |
+| Warm Holder reads that reused the subscription | **5.08 ms mean** across 20 calls, zero additional `SUBSCRIBE` commands. |
+| Explicit prune of one unused interest | **1.25 ms**, one `UNSUBSCRIBE`. |
+| Bulk read of 12 rows | **12.59 ms**, one PostgreSQL checkout, one namespace `SUBSCRIBE`, one batched entity `SUBSCRIBE`, and one namespace `UNSUBSCRIBE`. |
+| JVM samples around the point and prune probe | **187.50 ms** of process CPU time. Used heap rose from **46.99 MiB to 47.99 MiB** between samples. |
+
+Read timings include backend work and provide a short-run observation. The CPU and heap samples include the surrounding test activity. The initial assessment awarded **94/100**. [Interest checks](Database-Engine/src/test/cache/TargetedInterestTest.java) · [Acknowledgement and pruning checks](Database-Engine/src/test/cache/TargetedSubscriptionFailureTest.java) · [Bulk handover regression](Database-Engine/src/test/cache/BulkSnapshotTest.java).
+
+The follow-up preserved those 94 points and earned the remaining six for a cumulative **100/100**. Routing earned 25/25, policy compatibility 15/15, snapshot and concurrency 25/25, lifecycle and recovery 20/20, and performance and resources 15/15. No production defect was confirmed.
+
+- **Pinning and pruning.** Both operations were blocked at the same LOCAL monitor before the test released it. They completed without deadlock and retained the required subscription, with zero Redis commands and zero PostgreSQL checkouts during the overlap. A subsequent invalidation retired the snapshot and made it ineligible to repopulate LOCAL.
+- **Lifecycle.** One startup and shutdown cycle measured Redis clients at **1 → 3 → 1** and associated Lettuce and Database threads at **4 → 9 → 4**. The exact baseline client and associated thread identities returned, and the subject subscription count returned to zero. Total JVM threads were **13 → 20 → 16**. The three extra JVM threads were outside the associated thread set.
+- **Matched performance.** Each window published **384** alternating update and deletion events across four equally configured instances using the actual legacy and targeted publisher paths. Each variant received a 48-event warm-up per window, and the second pair reversed the run order.
+
+| Pair | Path | Deliveries | Wall time | JVM CPU | Used heap start → sampled peak |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | Legacy broadcast | 1,536 | 403.45 ms | 1,125.00 ms | 12.81 → 20.81 MiB |
+| 1 | Targeted | 768 | 285.23 ms | 500.00 ms | 13.54 → 19.54 MiB |
+| 2 | Targeted | 768 | 283.37 ms | 484.38 ms | 13.67 → 19.67 MiB |
+| 2 | Legacy broadcast | 1,536 | 273.50 ms | 515.63 ms | 14.21 → 20.21 MiB |
+
+Targeted delivery halved notifications in both pairs and used less sampled JVM CPU. Used heap rose 6 MiB in each targeted window, versus 8 MiB and 6 MiB for legacy. Targeted took longer in the second pair. These short windows measure invalidation delivery and cannot establish sustained throughput or retained heap.
+
+The previous revision's recorded results remain **Unified 700/700**, **Windows Ultimate 100/100**, and **native Ubuntu Ultimate 100/100**. The previously reported eight-hour Ubuntu soak completed **14,400,000** successful operations with zero failures, within **14,490,047** successful Ultimate workload calls with zero failures. Those native Ubuntu figures are historical and the native archive was unavailable for this focused review.
 
 ### Focused snapshot replacement recheck
 
@@ -929,7 +970,7 @@ The Python command reconstructs the saved input view from its `csv/inputs/` and 
 
 ## Production readiness
 
-The focused recheck resolved the fresh-snapshot pinning defect, with four checks passed and no outstanding confirmed production defects. The **700/700 Unified** and **100/100 Ultimate** historical rubric results predate that fix. Both campaigns recorded the separate cache failure at the time. Full campaign results for the final pinning revision remain unverified, and native Ubuntu verification remains pending explicit authorization. [Latest verification and evidence status](#latest-verification).
+Targeted Redis coherence earned 100/100 across the original 13 focused Windows cases and the three follow-up checks, with no confirmed defect in that scope. The Unified, Windows Ultimate, and native Ubuntu Ultimate scores belong to previous revisions. Full campaign and native Ubuntu verification for targeted coherence remain pending. [Latest verification and evidence status](#latest-verification) · [Distributed upgrade requirements](INSTALLATION.md#holder-registration).
 
 ### Dedicated-server scope
 

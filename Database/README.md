@@ -20,12 +20,13 @@ Application classes implement the `Entity` interface and own their UUID. The [in
 | --- | --- |
 | Windows Unified, historical rubric | **700/700** across Rounds One through Seven. **139/139** historical cases and **16/16** reconstruction cases passed. |
 | Windows Ultimate, historical rubric | **100/100**, with **11/11** categories passed. The **180.095-second** soak completed **90,000** calls and reconciled **18,000** committed increments with zero errors. |
-| Latest focused snapshot replacement recheck | **4/4** passed in **13.766 seconds**. The fresh-snapshot pinning defect is resolved in the focused checks, with zero Redis commands or PostgreSQL checkouts during pinning. |
+| Latest focused targeted Redis coherence | **100/100** across **16/16** checks. The **19.609-second** follow-up verified concurrent pinning and pruning, lifecycle cleanup, and a **50%** delivery reduction in the matched broadcast comparison. |
+| Earlier focused snapshot replacement recheck | **4/4** passed in **13.766 seconds**. The fresh-snapshot pinning defect was resolved, with zero Redis commands or PostgreSQL checkouts during pinning. |
 | PostgreSQL restart and lifecycle recheck | **50/50** abrupt restarts and **100/100** lifecycle cycles passed. |
 | Numerical mutation replay | **117,301,440** reconciled submissions across 36 workload phases, including the 100-million-call run. |
-| Native Ubuntu verification of the final pinning fix | Pending explicit authorization. |
+| Native Ubuntu Ultimate, previous revision | **100/100**, with **14,490,047** successful workload calls, including **14,400,000** successful operations in the eight-hour soak. Zero failures were reported. |
 
-The Unified and Ultimate scores predate the final pinning fix. Both Windows campaigns recorded the separate cache failure at the time. The focused recheck verified the fix, and no confirmed production defects remain outstanding. Full campaigns have yet to run on the final pinning revision. [Latest verification and evidence status](TEST.md#latest-verification) · [Historical verification evidence](TEST.md#verification-evidence) · [Installation guide](INSTALLATION.md).
+The Unified and Ultimate scores belong to previous revisions. The targeted-coherence revision has passed the focused Windows checks, with no production defect confirmed in that scope. Full campaign and native Ubuntu verification for this revision remain pending. [Latest verification and evidence status](TEST.md#latest-verification) · [Historical verification evidence](TEST.md#verification-evidence) · [Installation guide](INSTALLATION.md).
 
 ## Contents
 
@@ -62,7 +63,7 @@ The Unified and Ultimate scores predate the final pinning fix. Both Windows camp
 | Read path | ID reads prefer LOCAL, then REDIS, then POSTGRES. A fetch from a later tier can populate earlier requested cache tiers. Distributed LOCAL hits are validated against Redis. |
 | Write path | Writes follow POSTGRES, REDIS, LOCAL order across the assigned tiers, starting at the authoritative tier. Persistent writes evict cache copies ahead of the database mutation. |
 | Tenant scope | `SHARED` uses a common backend namespace or table. `ISOLATED` applies a Redis tenant prefix and a PostgreSQL tenant key and filter. LOCAL stores are scoped to the Holder's storage instances. |
-| Coherence scope | `STANDALONE` serves LOCAL cache hits directly. `DISTRIBUTED` requires Redis and enables peer invalidation through Pub/Sub. |
+| Coherence scope | `STANDALONE` serves LOCAL hits directly. `DISTRIBUTED` uses Redis entity-specific subscriptions and a temporary namespace subscription for bulk reads that return pinnable snapshots. |
 
 ## Features
 
@@ -70,7 +71,7 @@ The Unified and Ultimate scores predate the final pinning fix. Both Windows camp
 
 Matching in-flight ID reads coalesce by entity ID and requested tier set, reducing duplicate fetches during a cache stampede. LOCAL indexes use hash maps with average O(1) key lookup. Group reads also enumerate and verify their matching entities. PostgreSQL-backed group reads fetch matches together and reconstruct eligible `MEMORY` values in batches. The verified 32-match lookup went from 33 PostgreSQL checkouts to one. Unique and group indexes use converter-derived values when configured, including content-based LOCAL equality for byte arrays. Redis uses atomic conditional ownership and set operations. [Bulk retrieval verification](TEST.md#windows-cache-and-bulk-retrieval-campaign).
 
-Distributed cache notifications evict LOCAL entities and their index entries. If a peer misses an invalidation, a subsequent distributed ID read checks Redis before serving a LOCAL hit and discards the LOCAL entry when it detects a mismatch. A verified Redis replacement can be pinned on an eligible Holder. A received invalidation prevents an overlapping read from registering a retired snapshot for pinning. [Snapshot replacement verification](TEST.md#focused-snapshot-replacement-recheck).
+Distributed cache notifications reach Holders subscribed to the affected entity. Interest tracks active reads, cached entries, pins, and live pinnable snapshots across cache policies. After a missed invalidation, a distributed ID read checks Redis before serving a LOCAL hit and discards a detected stale entry. A verified replacement can be pinned on an eligible Holder without backend I/O. [Targeted coherence verification](TEST.md#targeted-redis-coherence).
 
 ### Writes and recovery
 

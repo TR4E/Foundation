@@ -31,7 +31,8 @@ Database-Redis supplies the REDIS tier and the Engine's distributed coordination
 | Class | Responsibility |
 | --- | --- |
 | [`RedisDriver`](src/main/java/me/trae/foundation/database/redis/driver/RedisDriver.java) | Owns the Lettuce client, synchronous command connection, Pub/Sub connections, and thread-local lock context. |
-| [`RedisStorageProvider`](src/main/java/me/trae/foundation/database/redis/storage/RedisStorageProvider.java) | Builds namespaced stores, establishes leases, and creates invalidation channels. |
+| [`RedisStorageProvider`](src/main/java/me/trae/foundation/database/redis/storage/RedisStorageProvider.java) | Builds namespaced stores, establishes leases, and opens coherence channels. |
+| [`RedisCoherenceChannel`](src/main/java/me/trae/foundation/database/redis/coherence/RedisCoherenceChannel.java) | Tracks entity subscriptions, temporary bulk listeners, and targeted update and deletion delivery. |
 | [`RedisStorage`](src/main/java/me/trae/foundation/database/redis/storage/RedisStorage.java) | Stores keys and encoded values in namespaced Redis hashes. |
 | [`RedisIndexStorage`](src/main/java/me/trae/foundation/database/redis/storage/RedisIndexStorage.java) | Uses Redis sets for group membership. |
 | [`RedisEntityCodec`](src/main/java/me/trae/foundation/database/redis/codec/RedisEntityCodec.java) | Encodes the UUID exposed by `Entity.getId()` and declared properties, then reconstructs entities through their UUID constructor. |
@@ -59,7 +60,11 @@ A guarded write checks the current Redis token in the same script as the mutatio
 
 ## Pub/Sub and tenant namespaces
 
-`SHARED` uses the supplied namespace. `ISOLATED` qualifies it with `tenant:<tenant>:`. Channels also include the Redis database number. Each invalidation carries a sender UUID and entity UUID, and its originating subscription ignores the message. The Engine evicts LOCAL entries and their associated local index entries on remote invalidation. On subsequent distributed ID reads, it checks Redis before serving LOCAL hits, including when a subscriber missed a notification.
+`SHARED` uses the supplied namespace. `ISOLATED` qualifies it with `tenant:<tenant>:`. The namespace channel is `<namespace>:coherence:<redis-db>`. Entity channels append `:<uuid>`. A single Lua invocation publishes to both channels. Entity subscribers receive updates and deletions, while temporary namespace subscribers use the signal to protect in-flight bulk snapshots. Each message carries a sender UUID and entity UUID. Its originating channel ignores the message, and deletion messages carry an additional marker.
+
+First interest uses a synchronous `SUBSCRIBE` acknowledgement. Subsequent reads reuse the channel registration while the Holder still needs it. Registration and removal batch entity channels in groups of at most 1,024. The cache expiration scheduler prunes subscriptions after their active references and retained LOCAL interests end. On reconnect, Lettuce restores subscriptions. Messages sent while disconnected can be missed, so distributed LOCAL ID reads still validate their data against Redis.
+
+In the four-instance focused comparison, observed deliveries fell from four for a namespace broadcast to two per targeted event. Twenty warm reads issued no additional `SUBSCRIBE` commands. [Measured overhead and recovery checks](../TEST.md#targeted-redis-coherence) · [Mixed-version upgrade requirements](../INSTALLATION.md#holder-registration).
 
 After that check returns a fresh replacement, pinning on an eligible Holder uses LOCAL operations. The focused verification counted zero Redis commands during the pin attempts and checked that a received invalidation retired an overlapping replacement read. [Snapshot replacement verification](../TEST.md#focused-snapshot-replacement-recheck).
 

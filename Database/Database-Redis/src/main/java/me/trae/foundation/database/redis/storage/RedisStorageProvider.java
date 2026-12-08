@@ -3,6 +3,7 @@ package me.trae.foundation.database.redis.storage;
 import io.lettuce.core.pubsub.RedisPubSubAdapter;
 import io.lettuce.core.pubsub.StatefulRedisPubSubConnection;
 import me.trae.foundation.database.api.Database;
+import me.trae.foundation.database.api.coherence.CoherenceChannel;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.property.Property;
 import me.trae.foundation.database.api.storage.DistributedStorageProvider;
@@ -12,6 +13,7 @@ import me.trae.foundation.database.api.tenant.TenantScope;
 import me.trae.foundation.database.api.tier.Tier;
 import me.trae.foundation.database.concurrency.DistributedLock;
 import me.trae.foundation.database.redis.codec.RedisEntityCodec;
+import me.trae.foundation.database.redis.coherence.RedisCoherenceChannel;
 import me.trae.foundation.database.redis.driver.RedisDriver;
 import me.trae.foundation.database.redis.lock.RedisLockBackend;
 
@@ -200,6 +202,11 @@ public final class RedisStorageProvider implements DistributedStorageProvider {
 
             redisDriver.getCommands().publish(channel, byteBuffer.array());
         };
+    }
+
+    @Override
+    public CoherenceChannel openTargetedChannel(final String namespace, final Consumer<UUID> listener, final Consumer<UUID> deletionListener, final Consumer<UUID> bulkListener) {
+        return new RedisCoherenceChannel(this.getRedisDriver(), namespace, listener, deletionListener, bulkListener);
     }
 
     public synchronized void initialize(final Database database, final RedisDriver redisDriver) {

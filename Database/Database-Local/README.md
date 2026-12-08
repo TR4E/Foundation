@@ -43,7 +43,7 @@ The Engine derives LOCAL index keys from the converter's serialized representati
 
 LOCAL state lives in the JVM heap for the lifetime of its store. Memory use depends on the cached entity copies, index keys, and group membership sets. Each Holder's stores are independent. `getAll()` returns an immutable map snapshot of the stored references.
 
-The Engine applies sliding expiration to eligible `AUTOMATIC` and `HYBRID` LOCAL caches. `MANUAL` admits entries through explicit pinning, and a pinned `HYBRID` entry stays resident through inactivity. Expiration and invalidation remove the associated LOCAL index entries. The focused recheck verified that pinning installed the fresh Redis snapshot through LOCAL operations alone. [Expiration and pinning evidence](../TEST.md#latest-verification).
+The Engine applies sliding expiration to eligible `AUTOMATIC` and `HYBRID` LOCAL caches. `MANUAL` admits entries through explicit pinning, and a pinned `HYBRID` entry stays resident through inactivity. Expiration and invalidation remove the associated LOCAL index entries. In distributed mode, the Engine retains targeted Redis interest for cached entries, active reads, live pinnable snapshots, and pins. LOCAL pinning uses an existing interest and issues no backend commands. [Expiration and pinning evidence](../TEST.md#targeted-redis-coherence).
 
 Round-five churn exercised LOCAL through the Engine. The LOCAL entity store and its unique and group index maps returned to zero after each of 20 create, read, update, and delete cycles. The assertions cover Holder-coordinated index cleanup across several maps. Direct `LocalStorage` calls provide their individual map operations. [Cleanup measurements](../TEST.md#repeated-entity-churn).
 

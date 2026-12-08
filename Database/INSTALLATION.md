@@ -388,7 +388,9 @@ The first `"accounts"` is the cache namespace. The second is the PostgreSQL tabl
 | `SHARED` | Cooperating instances work with the same backend data through matching namespaces and PostgreSQL table names. |
 | `ISOLATED` | Use a nonblank tenant identifier to partition Redis keys and PostgreSQL rows. Redis tenant identifiers exclude colons. |
 | `STANDALONE` | LOCAL hits use the JVM's cached state. |
-| `DISTRIBUTED` | Assign REDIS for Pub/Sub invalidation and Redis-backed validation of LOCAL hits. |
+| `DISTRIBUTED` | Assign REDIS for entity-specific Pub/Sub invalidation and Redis-backed validation of LOCAL hits. |
+
+Upgrade the Database modules together and coordinate the rollout across all instances that share a distributed Holder. Targeted publishers send entity events and a namespace signal for bulk reads. A legacy publisher sends only the namespace signal, which a targeted peer ordinarily listens to only during a bulk read. Mixed versions can therefore miss a legacy write's entity invalidation. Keep the Holder namespace, tenant scope, and Redis database setting consistent across cooperating instances. [Redis channel details](Database-Redis/README.md#pubsub-and-tenant-namespaces).
 
 ## Storage profiles
 
@@ -525,7 +527,7 @@ When a flush retains a failure, inspect `getFailedBufferedMutations()` on the co
 
 Stop accepting storage work and let outstanding operations finish. Call `database.close()` while the drivers are still open. The Engine stops scheduling, closes admission for buffered submissions and Holder registration, then attempts its final flush. Calls admitted before the registry closes remain eligible to flush. Buffered submissions and Holder registration after admission closes throw `IllegalStateException`. Resolve reported failures before releasing the drivers. Concrete drivers implement `AutoCloseable`. Closing a driver ends its lifecycle. To start again, construct a new Engine and drivers. Redis provider operations release their leases, cancel renewal, and clear thread-local lease state when they finish. LOCAL storage follows the lifecycle of the Holder and its JVM.
 
-Finish shutdown before disposing of the drivers. The Engine serializes Holder initialization with shutdown. Construction admitted before shutdown finishes registering first. After shutdown closes admission, new construction is rejected before creating PostgreSQL storage or opening a Redis subscription. Construct replacement Holders on a fresh Engine. [Unified lifecycle recheck](TEST.md#u-01-shutdown-admission-recheck).
+Finish shutdown before disposing of the drivers. The Engine flushes buffered mutations before closing registered Holders' coherence connections. It serializes Holder initialization with shutdown. Construction admitted before shutdown finishes registering first. After shutdown closes admission, new construction is rejected before creating PostgreSQL storage or opening a Redis coherence connection. Construct replacement Holders on a fresh Engine. [Unified lifecycle recheck](TEST.md#u-01-shutdown-admission-recheck).
 
 ## Troubleshooting
 

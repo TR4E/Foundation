@@ -96,8 +96,10 @@ final class BulkSnapshotTest {
                 final Holder peer = CacheFixture.open(environment, reader, LocalCachePolicy.MANUAL, CacheFixture.LONG, CacheFixture.LONG);
                 final Item changed = CacheFixture.item("changed");
                 final Item deleted = CacheFixture.item("deleted");
+                final Item encounteredInBulk = CacheFixture.item("bulk-only");
                 EngineIntegrationEnvironment.save(source, changed);
                 EngineIntegrationEnvironment.save(source, deleted);
+                EngineIntegrationEnvironment.save(source, encounteredInBulk);
                 final PinSnapshotRegistry pins = CacheFixture.pins(peer);
                 final Item changedBefore = peer.findById(changed.getId()).orElseThrow();
                 final Item deletedBefore = peer.findById(deleted.getId()).orElseThrow();
@@ -110,6 +112,10 @@ final class BulkSnapshotTest {
                 final Future<Set<Item>> pending = executor.submit(() -> peer.findAllByProperty(Properties.GROUP, changed.getGroup()));
                 try {
                     assertTrue(selected.await(10L, TimeUnit.SECONDS));
+                    final String namespaceChannel = environment.namespace + ":coherence:0";
+                    assertEquals(1L, TargetedRoutingTest.subscribers(reader, namespaceChannel));
+                    assertEquals(0L, TargetedRoutingTest.subscribers(reader, "%s:%s".formatted(namespaceChannel, encounteredInBulk.getId())));
+                    EngineIntegrationEnvironment.delete(source, encounteredInBulk);
                     EngineIntegrationEnvironment.update(source, changed, entity -> entity.setCount(42));
                     EngineIntegrationEnvironment.delete(source, deleted);
                     CacheFixture.await(Duration.ofSeconds(5L), () -> !pins.contains(changedBefore) && !pins.contains(deletedBefore));
@@ -117,7 +123,8 @@ final class BulkSnapshotTest {
                     resume.countDown();
                 }
                 final Set<Item> prior = pending.get(10L, TimeUnit.SECONDS);
-                assertEquals(Set.of(changed.getId(), deleted.getId()), ids(prior));
+                assertEquals(Set.of(changed.getId(), deleted.getId(), encounteredInBulk.getId()), ids(prior));
+                assertEquals(0L, TargetedRoutingTest.subscribers(reader, environment.namespace + ":coherence:0"));
                 for (final Item obsolete : prior) {
                     assertThrows(ConcurrentModificationException.class, () -> peer.pin(obsolete));
                     assertFalse(CacheFixture.store(peer, Tier.LOCAL).contains(obsolete.getId()));

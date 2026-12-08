@@ -19,7 +19,10 @@ public final class RunCacheIntegration {
                         DiscoverySelectors.selectClass(CacheConfigurationTest.class),
                         DiscoverySelectors.selectClass(CacheSchedulerTest.class),
                         DiscoverySelectors.selectClass(PinSnapshotRegistryTest.class),
-                        DiscoverySelectors.selectClass(BulkSnapshotTest.class))
+                        DiscoverySelectors.selectClass(BulkSnapshotTest.class),
+                        DiscoverySelectors.selectClass(TargetedRoutingTest.class),
+                        DiscoverySelectors.selectClass(TargetedInterestTest.class),
+                        DiscoverySelectors.selectClass(TargetedSubscriptionFailureTest.class))
                 .build(), listener);
 
         final TestExecutionSummary summary = listener.getSummary();

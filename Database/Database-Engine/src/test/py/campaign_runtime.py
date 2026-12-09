@@ -9,12 +9,15 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+from collections import Counter
 from pathlib import Path
 
 
 PACKAGE = "me.trae.foundation.database.engine.integration."
 FLAGS = ("-Xms256m", "-Xmx1g", "-XX:+UseG1GC")
 MODULES = ("API", "Local", "Redis", "Postgres", "Concurrency", "Engine")
+CASE_ROSTER = Path(__file__).resolve().parents[1] / "unified/csv/current-executable-cases.csv"
+CASE_PHASES = {"engine-tests": "engine", "query-correctness": "query", "cache-correctness": "cache"}
 
 
 def append_csv(path, row):
@@ -31,6 +34,53 @@ def write_csv(path, header, rows=()):
 
 def read(path):
     return path.read_text(encoding="utf-8-sig", errors="replace") if path.is_file() else ""
+
+
+def case_roster(scope):
+    return Counter({(row["class"], row["method"]): int(row["invocations"])
+                    for row in csv.DictReader(read(CASE_ROSTER).splitlines()) if row["scope"] == scope})
+
+
+def reactor_passed(results):
+    cases = list(csv.DictReader(read(results / "reactor-cases.csv").splitlines()))
+    expected = case_roster("reactor")
+    actual = Counter((row["class"], row["method"].split("(", 1)[0]) for row in cases if row["status"] == "passed")
+    return bool(expected) and actual == expected and len(cases) == expected.total()
+
+
+def case_phase_passed(results, phase):
+    return test_cases_passed(results / f"{phase}.log", case_roster(CASE_PHASES[phase]))
+
+
+def test_cases_passed(log, expected):
+    actual = Counter(re.findall(r"(?m)^campaign_case,([^,]+),([^,]+),SUCCESSFUL$", read(log)))
+    return bool(expected) and actual == expected and junit_passed(log, expected.total())
+
+
+def baseline_passed(results, phases):
+    return (all(str(phases.get(phase)) == "0" for phase in ("maven-tests", "engine-tests"))
+            and reactor_passed(results) and case_phase_passed(results, "engine-tests"))
+
+
+def current_features_passed(results, phases):
+    return all(str(phases.get(phase)) == "0" and case_phase_passed(results, phase)
+               for phase in ("query-correctness", "cache-correctness"))
+
+
+def phases_passed(phases):
+    # The archived R3 replay deliberately confirms the two converter regression failures.
+    return bool(phases) and all(str(code) == ("1" if phase == "archived-R3-converter" else "0")
+                                for phase, code in phases.items())
+
+
+def benchmark_passed(log, expected, attempts=None):
+    lines = [line for line in read(log).splitlines() if re.match(r"^phase,workers,|^[a-z][a-z-]+,\d+,\d+,", line)]
+    if not lines or not {"phase", "workers", "attempts", "errors"} <= set(lines[0].split(",")):
+        return False
+    rows = list(csv.DictReader(lines))
+    return (len(rows) == expected and len({(row["phase"], row["workers"]) for row in rows}) == expected
+            and all(row["errors"] == "0" and (row["attempts"] or "").isdigit() and int(row["attempts"]) > 0 for row in rows)
+            and (attempts is None or sum(int(row["attempts"]) for row in rows) == attempts))
 
 
 def fingerprint(root, output):
@@ -64,9 +114,9 @@ def win_cpu_ticks():
 
 
 def stop(process):
-    if process.poll() is not None:
-        return
     if os.name == "nt":
+        if process.poll() is not None:
+            return
         subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, timeout=12)
     else:
         try:
@@ -78,8 +128,12 @@ def stop(process):
     except subprocess.TimeoutExpired:
         if os.name == "nt":
             process.kill()
-        else:
-            os.killpg(process.pid, signal.SIGKILL)
+    finally:
+        if os.name != "nt":
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
         process.wait(timeout=5)
 
 
@@ -170,7 +224,7 @@ class Campaign:
                                 except subprocess.TimeoutExpired:
                                     if not self.safe(name):
                                         break
-                            if child.poll() is not None:
+                            else:
                                 code = child.returncode
                         finally:
                             stop(child)
@@ -248,7 +302,7 @@ class Campaign:
         self.classpath = os.pathsep.join([*entries, str(launcher)])
         agent = next(entry for entry in entries if Path(entry).name.startswith("mockito-core-") and entry.endswith(".jar"))
         self.environment["JDK_JAVA_OPTIONS"] = '-javaagent:"' + agent + '"'
-        return len(cases) == 42 and all(case[-1] == "passed" for case in cases)
+        return reactor_passed(self.results)
 
     def maven(self):
         executable = "mvn.cmd" if os.name == "nt" else "mvn"
@@ -264,8 +318,9 @@ class Campaign:
 
 def junit_passed(path, expected):
     log = read(path)
-    return all(re.search(r"\[\s*" + str(count) + r"\s+tests?\s+" + state + r"\s*\]", log) for state, count in
-               (("found", expected), ("successful", expected), ("failed", 0), ("aborted", 0), ("skipped", 0)))
+    return expected > 0 and all(re.findall(r"\[\s*(\d+)\s+tests?\s+" + state + r"\s*\]", log) == [str(count)]
+                                for state, count in (("found", expected), ("started", expected), ("successful", expected),
+                                                     ("failed", 0), ("aborted", 0), ("skipped", 0)))
 
 
 def redact(results, environment=None):

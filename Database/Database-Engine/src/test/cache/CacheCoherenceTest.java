@@ -3,6 +3,7 @@ package me.trae.foundation.database.engine.integration;
 import io.lettuce.core.pubsub.StatefulRedisPubSubConnection;
 import me.trae.foundation.database.api.cache.LocalCachePolicy;
 import me.trae.foundation.database.api.coherence.CoherenceScope;
+import me.trae.foundation.database.api.query.Condition;
 import me.trae.foundation.database.api.storage.ExpiringStorage;
 import me.trae.foundation.database.api.storage.Storage;
 import me.trae.foundation.database.api.tenant.TenantScope;
@@ -87,13 +88,18 @@ public final class CacheCoherenceTest {
                 final Storage<UUID, Item> local = CacheFixture.store(holder, Tier.LOCAL);
 
                 assertEquals(0, node.postgres.getContext().fetchCount(DSL.table(DSL.name("information_schema", "columns")), DSL.field("table_name", String.class).eq(environment.namespace).and(DSL.field("column_name", String.class).eq("memory"))));
+                assertEquals(item.getId(), holder.findByCondition(Properties.MEMORY, Condition.equalTo("initial"), Tier.LOCAL).orElseThrow().getId());
 
                 remote(environment.namespace, item.getId(), "memory");
                 CacheFixture.await(Duration.ofSeconds(5L), () -> !local.contains(item.getId()));
 
                 assertTrue(holder.isPinnedById(item.getId()));
                 assertEquals("initial", old.getMemory());
+                assertTrue(holder.findByCondition(Properties.MEMORY, Condition.equalTo("initial"), Tier.LOCAL).isEmpty());
+                assertTrue(holder.findByCondition(Properties.MEMORY, Condition.equalTo("initial"), Tier.REDIS).isEmpty());
+                assertEquals(item.getId(), holder.findByCondition(Properties.MEMORY, Condition.equalTo("peer value"), Tier.REDIS).orElseThrow().getId());
                 assertEquals("peer value", holder.findById(item.getId()).orElseThrow().getMemory());
+                assertEquals(item.getId(), holder.findByCondition(Properties.MEMORY, Condition.equalTo("peer value"), Tier.LOCAL).orElseThrow().getId());
                 assertEquals("peer value", local.get(item.getId()).orElseThrow().getMemory());
                 assertNull(holder.findById(item.getId(), Tier.POSTGRES).orElseThrow().getMemory());
                 assertEquals(initialVersion, rowVersion(node, environment.namespace, item.getId()));

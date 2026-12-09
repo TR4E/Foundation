@@ -7,6 +7,9 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "py"))
+from campaign_runtime import baseline_passed, phases_passed
+
 root = Path(sys.argv[1])
 mode = sys.argv[2]
 soak_target = int(sys.argv[3])
@@ -117,7 +120,7 @@ for row in current:
     legacy_comparison.append(dict(phase=row["phase"], workers=row["workers"], attempts=row["attempts"], windows_r4_ops_sec=earlier, target_ops_sec=later, percent_delta=100*(later-earlier)/earlier if earlier > 0 else None, windows_errors=old["errors"], target_errors=row["errors"], interpretation="different host and quotas"))
 write("historical-matrix-comparison.csv", ("phase", "workers", "attempts", "windows_r4_ops_sec", "target_ops_sec", "percent_delta", "windows_errors", "target_errors", "interpretation"), legacy_comparison)
 
-original_ok = phases.get("maven-tests") == phases.get("engine-tests") == 0 and junit("engine-tests.log", "successful") == 48 and sum(int(r["tests"]) for r in rows(root / "surefire.csv")) == 42 and all(int(r[k]) == 0 for r in rows(root / "surefire.csv") for k in ("errors", "failures", "skipped"))
+original_ok = baseline_passed(root, phases)
 new_found = junit("round6-integrity.log", "found")
 new_passed = junit("round6-integrity.log", "successful")
 integrity_ok = phases.get("round6-integrity") == 0 and new_found == new_passed == 5
@@ -206,13 +209,21 @@ if mode == "unified":
     workload_ok = workload_ok and phases.get("round6-jfr-summary") == 0 and bool(profiling)
 else:
     workload_ok = perf_ok and scale_ok
-gate = original_ok and integrity_ok and fault_ok and life_ok and soak_ok and audit_ok and workload_ok and all(r["status"] != "scheduled" or phases.get("r6-" + r["phase"]) == 0 for r in plan)
+gate = original_ok and integrity_ok and fault_ok and life_ok and soak_ok and audit_ok and workload_ok and phases_passed(phases) and all(r["status"] != "scheduled" or phases.get("r6-" + r["phase"]) == 0 for r in plan)
+if mode in ("ultimate", "unified"):
+    cache = rows(root / "cache-verification.csv")
+    required = {"query-correctness", "cache-correctness", "cache-benchmark", "postgres-retry-boundaries"}
+    if mode == "ultimate":
+        required.update(("cache-redis-restart", "cache-backlog", "cache-snapshot-retention", "cache-defaults", "numerical-compatibility"))
+    gate &= len(cache) == len(required) and {row["phase"] for row in cache if row["status"] == "PASS"} == required
+if not gate and passed == 11:
+    score = "INCOMPLETE"
 write("round6-verification-gate.csv", ("status",), [{"status": "PASS" if gate else "INCOMPLETE"}])
 summary = [
     f"Round six profile: {mode}",
     f"Campaign gate: {'PASS' if gate else 'FAILED OR INCOMPLETE'}",
     f"Technical rubric: {score}; {passed}/11 verified categories passed",
-    f"Original suite: {'90/90 passed' if original_ok else 'failed or incomplete'}",
+    f"Baseline suite: {'passed' if original_ok else 'failed or incomplete'}",
     f"Added suite: {new_passed if new_passed is not None else 'unrecorded'}/{new_found if new_found is not None else 5} passed",
     f"Measured workload calls: {sum(int(r['successful']) for r in results)} successful, {sum(int(r['failed']) for r in results)} failed",
     f"Fault recovery: {status(fault_ok, bool(faults))}; lifecycle: {status(life_ok, bool(lifecycle))}; soak: {soak_status} ({soak_reason})",

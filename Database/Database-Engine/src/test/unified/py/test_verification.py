@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 TEST = HERE.parents[1]
 sys.path.insert(0, str(TEST / "py"))
 
-from campaign_runtime import append_csv, write_csv
+from campaign_runtime import append_csv, case_roster, write_csv
 from campaign_workloads import round_six
 from campaign import reports
 
@@ -171,19 +171,21 @@ class VerificationTest(unittest.TestCase):
         reporter = load(HERE / "report.py", "unified_report")
         found = {"engine-tests": 48, "numerical-previous-tests": 5, "numerical-integrity": 41, "historical-1": 5, "historical-2": 4,
                  "historical-3": 41, "historical-4": 44, "historical-shutdown-resources": 1, "historical-shutdown-resources-repeat": 1,
-                 "historical-shutdown-ordering": 2, "historical-shutdown-ordering-repeat": 2, "archived-R4-converter": 8}
+                 "historical-shutdown-ordering": 2, "historical-shutdown-ordering-repeat": 2, "archived-R4-converter": 6,
+                 "query-correctness": case_roster("query").total(), "cache-correctness": case_roster("cache").total(), "added": 16}
         criteria = rows(reporter.CRITERIA / "round-one-two-criteria.csv")
         cases = rows(reporter.CRITERIA / "current-executable-cases.csv")
         affirmed = [{**row, "status": "passed", "unmet_requirements": ""} for row in criteria]
         phases = list(found) + ["maven-tests", "benchmark-reads", "benchmark-mutations", "reconstructed-report",
                                 "numerical-lifecycle", "numerical-outages", "numerical-soak", "numerical-jfr-summary"]
         inputs = {
-            "surefire.csv": [{"module": "Database-API", "tests": 42}],
+            "surefire.csv": [{"module": "Database-API", "tests": case_roster("reactor").total()}],
             "reactor-cases.csv": [{**row, "status": "passed"} for row in cases if row["scope"] == "reactor" for _ in range(int(row["invocations"]))],
             "current-executable-cases.csv": cases,
             "round-one-two-criteria.csv": criteria,
             "criterion-results.csv": affirmed,
             "phases.csv": [{"phase": phase, "exit_code": "0"} for phase in phases] + [{"phase": "archived-R3-converter", "exit_code": "1"}],
+            "cache-verification.csv": [{"phase": phase, "status": "PASS"} for phase in ("query-correctness", "cache-correctness", "cache-benchmark", "postgres-retry-boundaries")],
             "lifecycle-retention.csv": [{"checkpoint": "closed", "redis_clients": "0", "pg_sessions": "0", "lease_queue": "0"}] * 10,
             "memory-retention.csv": [{"checkpoint": name, "local_entities": "0", "local_unique_keys": "0", "local_group_keys": "0",
                                        "key_lock_entries": "0", "in_flight_entries": "0"}
@@ -206,11 +208,12 @@ class VerificationTest(unittest.TestCase):
                 for row in cases if row["scope"] in accepted for _ in range(int(row["invocations"])))
 
         def junit(_, name):
-            return [8, 6, 2, 0, 0] if name == "archived-R3-converter" else [found[name], found[name], 0, 0, 0]
+            return [6, 4, 2, 0, 0] if name == "archived-R3-converter" else [found[name], found[name], 0, 0, 0]
 
         with patch.object(reporter, "csv_rows", side_effect=lambda path: inputs.get(path.name, [])), \
              patch.object(reporter, "read", side_effect=lambda path: logs.get(path.name, "")), \
              patch.object(reporter, "junit", side_effect=junit), \
+             patch.object(reporter, "baseline_passed", return_value=True), \
              patch.object(reporter, "legacy", return_value=[{"attempts": 12_000, "errors": 0}] * 47 + [{"attempts": 16_000, "errors": 0}]), \
              patch.object(reporter, "warm", return_value=[{"classification": "measured", "workers": workers, "failed": 0} for workers in ("1", "1000") for _ in range(5)]), \
              patch.object(reporter, "round6", return_value=[{"failed": 0}] * 16), patch("builtins.print"):
@@ -224,6 +227,10 @@ class VerificationTest(unittest.TestCase):
             inputs["unified-roster-match.csv"] = [{"round": number, "path": str(i), "matches": "true"}
                                                   for number, count in (("3", 35), ("4", 36)) for i in range(count)]
             run("700.0", 0)
+            current = inputs["cache-verification.csv"].pop()
+            self.assertEqual(1, reporter.main(self.root))
+            self.assertNotEqual("700.0", rows(self.root / "unified-round-scores.csv")[-1]["current_score"])
+            inputs["cache-verification.csv"].append(current)
             for row in inputs["unified-roster-match.csv"]:
                 if int(row["path"]) < 7:
                     row["matches"] = "false"

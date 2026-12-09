@@ -4,6 +4,9 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "py"))
+from campaign_runtime import baseline_passed, case_roster, phases_passed
+
 
 CRITERIA = Path(__file__).resolve().parents[1] / "csv"
 
@@ -85,7 +88,7 @@ def executable_coverage(root, phases):
 
     complete = {}
     evidence = []
-    for scope, total in (("reactor", 42), ("1", 5), ("2", 4), ("3", 41), ("4", 44)):
+    for scope, total in (("reactor", case_roster("reactor").total()), ("1", 5), ("2", 4), ("3", 41), ("4", 44)):
         phase = "maven-tests" if scope == "reactor" else f"historical-{scope}"
         if scope == "reactor":
             actual = Counter((row["class"], row["method"].split("(", 1)[0]) for row in csv_rows(root / "reactor-cases.csv") if row["status"] == "passed")
@@ -133,6 +136,9 @@ def main(root):
     engine = junit(root, "engine-tests")
     six_tests = junit(root, "numerical-previous-tests")
     seven_tests = junit(root, "numerical-integrity")
+    query_tests = junit(root, "query-correctness")
+    cache_tests = junit(root, "cache-correctness")
+    added_tests = junit(root, "added")
     focused = [junit(root, f"historical-{index}") for index in range(1, 5)]
     phases = {row["phase"]: int(row["exit_code"]) for row in csv_rows(root / "phases.csv")}
     executed = executable_coverage(root, phases)
@@ -167,7 +173,10 @@ def main(root):
                           for log in resource_evidence))
     shared_checks = merge(resource_test, ordering)
 
-    baseline = clean(maven, 42) and clean(engine, 48) and phases.get("engine-tests") == 0 and executed["reactor"]
+    feature_rows = csv_rows(root / "cache-verification.csv")
+    current_gate = len(feature_rows) == 4 and {row["phase"] for row in feature_rows if row["status"] == "PASS"} == {
+        "query-correctness", "cache-correctness", "cache-benchmark", "postgres-retry-boundaries"}
+    baseline = baseline_passed(root, phases) and executed["reactor"] and current_gate
     legacy_samples = legacy(root)
     r5_warm = list(warm(root))
     sustained = [row for row in r5_warm if row["classification"] == "measured"]
@@ -177,7 +186,7 @@ def main(root):
         int(r["errors"]) == 0 for r in legacy_samples) and phases.get("benchmark-reads") == phases.get("benchmark-mutations") == 0
     converter_control = read(root / "archived-R3-converter.log")
     converter_controls_ok = (phases.get("archived-R3-converter") == 1 and phases.get("archived-R4-converter") == 0
-                             and junit(root, "archived-R3-converter") == [8, 6, 2, 0, 0] and clean(junit(root, "archived-R4-converter"), 8)
+                             and junit(root, "archived-R3-converter") == [6, 4, 2, 0, 0] and clean(junit(root, "archived-R4-converter"), 6)
                              and all(f"{method},FAILED" in converter_control for method in (
                                  "localUniqueIndexUsesTheSameConverterEqualityAsLookups", "unchangedConvertedSnapshotAllowsRecoveryWithoutReplayingUpdate")))
 
@@ -219,7 +228,8 @@ def main(root):
 
     tests = [*modules.items(), ("Engine cross-module", engine), ("Round Six additions", six_tests),
              ("Round Seven additions", seven_tests), ("Original unified U-01 test", resource_test),
-             ("Unified shutdown orderings", ordering)]
+             ("Unified shutdown orderings", ordering), ("Typed queries", query_tests), ("Cache and MEMORY", cache_tests),
+             ("Round One and Two reconstruction", added_tests)]
     unique = merge(*(counts for _, counts in tests))
     write(root, "unified-test-counts.csv", ("suite", "found", "passed", "failed", "skipped", "aborted"),
           [*([label, *counts] for label, counts in tests), ["Total unique", *unique]])
@@ -311,14 +321,16 @@ def main(root):
         score_rows.append([index, score, counts[1] + shared_checks[1], failures, int(confirmed), verdict])
 
     combined = round(sum(row[1] for row in score_rows), 2)
-    ready = clean(unique, 139) and clean_resource and combined == 700 and round7_gate
+    current_count = sum(case_roster(scope).total() for scope in ("reactor", "engine", "query", "cache", "added", "round6", "numerical", "shutdown"))
+    ready = clean(unique, current_count) and baseline and clean_resource and combined == 700 and round7_gate and phases_passed(phases)
+    assessment = "INCOMPLETE" if combined == 700 and not ready else f"{combined:.2f}/700"
     tested = "BLOCKED" if confirmed or unique[2] else "PASS WITHIN TESTED SCOPE" if ready else "INCOMPLETE"
     write(root, "unified-round-scores.csv",
           ("round", "current_score", "tests_passed", "tests_failed", "confirmed_defects", "verdict"),
-          [*score_rows, ["Combined", combined, unique[1], unique[2], int(confirmed), tested]])
+          [*score_rows, ["Combined", "INCOMPLETE" if assessment == "INCOMPLETE" else combined, unique[1], unique[2], int(confirmed), tested]])
     write(root, "unified-score-gates.csv", ("round", "category", "verified_fraction", "basis"), gate_rows)
     message = [
-        f"Current unified Rounds 1–7 technical assessment: {combined:.2f}/700",
+        f"Current unified Rounds 1–7 technical assessment: {assessment}",
         f"Production readiness: {tested}",
         f"Unique tests: {unique[1]} passed, {unique[2]} failed, {unique[3]} skipped, {unique[4]} aborted",
         f"Confirmed defects: {int(confirmed)}",

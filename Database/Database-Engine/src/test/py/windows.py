@@ -67,7 +67,9 @@ def configure(args, env, owner, backends, networks):
             call(env, "pull", image, timeout=240)
     net = call(env, "network", "create", "--driver", "bridge", "--label", f"{LABEL}={owner}", owner + "-net")
     networks.append(net)
-    limits = ("--cpus", "1", "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "256",
+    memory = 256 if args.integration_only else 512
+    env.update(FOUNDATION_RUN_BACKEND_CPUS="1", FOUNDATION_RUN_BACKEND_MEMORY_MIB=str(memory))
+    limits = ("--cpus", "1", "--memory", f"{memory}m", "--memory-swap", f"{memory}m", "--pids-limit", "256",
               "--ulimit", "fsize=3221225472", "--log-driver", "local", "--log-opt", "max-size=10m", "--log-opt", "max-file=2")
     common = ("run", "-d", "--pull", "never", "--network", net, "--label", f"{LABEL}={owner}", *limits)
     for kind, name, port, internal, image in (("PG", owner + "-pg", pg_port, 5432, IMAGES[0]), ("REDIS", owner + "-redis", redis_port, 6379, IMAGES[1])):
@@ -132,7 +134,10 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--postgres-port", type=int, default=0)
     parser.add_argument("--redis-port", type=int, default=0)
+    parser.add_argument("--integration-only", action="store_true", help="Run the legacy reactor and Engine suite, optionally with the original fixed benchmarks")
     args = parser.parse_args()
+    if args.integration_only and args.profile not in ("tests-only", "benchmarks"):
+        parser.error("--integration-only supports tests-only and benchmarks")
     try:
         set_options(args)
     except ValueError as error:
@@ -175,7 +180,7 @@ def main():
             redis = call(env, "exec", env["FOUNDATION_RUN_REDIS_ID"], "redis-server", "--version")
             (args.results / "environment.txt").write_text(
                 f"{platform.platform()}\n{platform.processor()}, {os.cpu_count()} logical processors\n{java}Docker {version}\n"
-                f"{postgres}\n{redis}\nRoot: {args.root}\nWindows loopback backends: 1 CPU, 512 MiB each.\n",
+                f"{postgres}\n{redis}\nRoot: {args.root}\nWindows loopback backends: 1 CPU, {env['FOUNDATION_RUN_BACKEND_MEMORY_MIB']} MiB each.\n",
                 encoding="utf-8")
             run = Campaign(args, env)
             run_campaign(run)
@@ -193,7 +198,8 @@ def main():
             owned_cleanup_failed = cleanup(env, owner, backends, networks, args.results)
             (args.results / "audit.txt").write_text(f"container_cleanup_failed={int(owned_cleanup_failed)}\n", encoding="utf-8")
             if (args.results / "phases.csv").exists():
-                report_status = reports(args.root / "Database/Database-Engine/src/test", args.results, args.profile, args.soak_seconds)
+                mode = ("integration" if args.profile == "tests-only" else "integration-benchmarks") if args.integration_only else args.profile
+                report_status = reports(args.root / "Database/Database-Engine/src/test", args.results, mode, args.soak_seconds)
                 status = status or report_status
             status = status or int(owned_cleanup_failed)
             (args.results / "run-status.txt").write_text(f"exit_code={status}\nwall_seconds={time.monotonic()-started:.1f}\nmode={args.profile}\n", encoding="utf-8")

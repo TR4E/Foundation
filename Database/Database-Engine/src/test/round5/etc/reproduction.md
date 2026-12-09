@@ -1,6 +1,6 @@
 # Reproduce the round-five campaign
 
-Use the shared Round Five profile for current verification. The invocation below records the original reproduction and its directory layout. Its [historical runner sources](historical-runners) are retained alongside the captured evidence. [Current Windows and Ubuntu commands](../../../../../TEST.md#reproducing-tests).
+Use the shared Round Five profile for current verification. The invocation below records the original reproduction and requires an initialized scratch checkout containing the compatible archived launcher. [Current Windows and Ubuntu commands](../../../../../TEST.md#reproducing-tests).
 
 Run from the Foundation repository root with JDK 25, Maven dependencies cached, and the two Docker images already available. The runner binds disposable containers to loopback ports 25432 and 26379. Use a fresh evidence directory inside Database-Engine's `src/test/` containing the round-five Java and PowerShell sources to keep these captures intact. Run each phase to completion before launching the next.
 

@@ -11,6 +11,9 @@ $ErrorActionPreference = 'Stop'
 if ($RoundOneTwoSuite -and ($Benchmark -or $MutationBenchmark)) {
     throw 'Choose the reconstructed test suite or a benchmark mode.'
 }
+if ($Benchmark -and $MutationBenchmark) {
+    throw 'Choose one benchmark mode.'
+}
 $entry = if ($Benchmark) { 'reads' } elseif ($MutationBenchmark) { 'mutations' } elseif ($RoundOneTwoSuite) { 'reconstruction-' + $RoundOneTwoSuite } else { 'integration' }
 $arguments = @((Join-Path $PSScriptRoot 'py/launch.py'), '--entry', $entry)
 if ($JavaHome) {

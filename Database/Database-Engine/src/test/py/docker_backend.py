@@ -40,6 +40,13 @@ def verify_owned(environment):
                 (item["Config"].get("Labels") or {}).get("foundation.database.campaign") != owner or
                 item["HostConfig"]["PortBindings"].get(f"{internal}/tcp") != [{"HostIp": "127.0.0.1", "HostPort": host_port}]):
             raise RuntimeError("Test backend ownership or loopback binding did not match")
+        cpus, memory_mib = (environment.get(key) for key in ("FOUNDATION_RUN_BACKEND_CPUS", "FOUNDATION_RUN_BACKEND_MEMORY_MIB"))
+        if cpus is not None or memory_mib is not None:
+            limits = item["HostConfig"]
+            if not (cpus and memory_mib and limits.get("NanoCpus") == int(cpus) * 10**9
+                    and limits.get("Memory") == limits.get("MemorySwap") == int(memory_mib) * 1024**2
+                    and limits.get("PidsLimit") == 256):
+                raise RuntimeError("Test backend resource limits did not match")
         targets[kind] = ident
     return targets
 

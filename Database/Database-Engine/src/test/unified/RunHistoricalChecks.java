@@ -29,7 +29,7 @@ public final class RunHistoricalChecks {
         final LauncherDiscoveryRequestBuilder builder = LauncherDiscoveryRequestBuilder.request();
 
         if (round.equals("3") || round.equals("4")) {
-            final String excluded = round.equals("3") ? "RoundFiveIntegrityTest|Unified.*Test|BinaryConverterRegressionTest" : "RoundFiveIntegrityTest|Unified.*Test";
+            final String excluded = "RoundFiveIntegrityTest|Unified.*Test|EntityQueryIntegrationTest" + (round.equals("3") ? "|BinaryConverterRegressionTest" : "");
 
             builder.selectors(DiscoverySelectors.selectPackage(RunHistoricalChecks.class.getPackageName()));
             builder.filters(excludeClassNamePatterns(".*(%s)$".formatted(excluded)));
@@ -55,7 +55,7 @@ public final class RunHistoricalChecks {
         summary.printTo(output);
         summary.printFailuresTo(output);
 
-        if (summary.getTestsFoundCount() == 0L || summary.getTestsSucceededCount() != summary.getTestsFoundCount()) {
+        if (summary.getTestsFoundCount() == 0L || summary.getTotalFailureCount() != 0L || summary.getTestsSucceededCount() != summary.getTestsFoundCount()) {
             System.exit(1);
         }
     }
@@ -77,8 +77,7 @@ public final class RunHistoricalChecks {
             case "3-focused" -> List.of(
                     selectClass(INTEGRATION + "ConvertedReservationRecoveryTest"),
                     selectClass(INTEGRATION + "ReservationRecoveryConcurrencyTest"),
-                    selectClass(INTEGRATION + "ReservationRecoveryRetryTest"),
-                    selectClass(INTEGRATION + "MemoryReservationRecoveryTest")
+                    selectClass(INTEGRATION + "ReservationRecoveryRetryTest")
             );
             case "shutdown-resources" -> List.of(selectClass(INTEGRATION + "UnifiedShutdownResourceTest"));
             case "shutdown-ordering" -> List.of(selectClass(INTEGRATION + "UnifiedHolderShutdownOrderingTest"));

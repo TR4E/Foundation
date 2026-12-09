@@ -2,9 +2,13 @@ import argparse
 import csv
 import re
 import shutil
+import sys
 import tempfile
 from collections import defaultdict
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "py"))
+from campaign_runtime import case_roster
 
 
 ROUND_ONE_TRIGGERS = (
@@ -139,7 +143,7 @@ def score(work, output):
         return observations == ["passed"] * count
 
     special, fixed, archived, warm, mixed, commits = measurements(work, directory.parent, exits)
-    special.update({"all existing cases": clean("reactor", 42) and clean("existing", 48) and exits.get("existing") == "0",
+    special.update({"all existing cases": clean("reactor", case_roster("reactor").total()) and clean("existing", case_roster("engine").total()) and exits.get("existing") == "0",
                     "all added cases": clean("added", 16) and exits.get("added") == "0",
                     "round one defect triggers": all(map(passed, ROUND_ONE_TRIGGERS)),
                     "round two defect triggers": all(map(passed, ROUND_TWO_TRIGGERS)),

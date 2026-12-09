@@ -42,9 +42,7 @@ public final class InterruptedWriteTest {
             EngineIntegrationEnvironment.save(holder, original);
 
             final Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-            final Process process = new ProcessBuilder(java.toString(), "-cp", System.getProperty("java.class.path"), InterruptedWriteTest.class.getName(), environment.namespace, original.getId().toString())
-                    .inheritIO()
-                    .start();
+            final Process process = new ProcessBuilder(java.toString(), "-Xmx192m", "-XX:ActiveProcessorCount=2", "-cp", System.getProperty("java.class.path"), InterruptedWriteTest.class.getName(), environment.namespace, original.getId().toString()).inheritIO().start();
 
             try {
                 assertTrue(process.waitFor(20L, TimeUnit.SECONDS), "Writer did not reach the commit failpoint");

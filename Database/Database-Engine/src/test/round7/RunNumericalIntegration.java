@@ -45,7 +45,7 @@ public final class RunNumericalIntegration {
         summary.printTo(output);
         summary.printFailuresTo(output);
 
-        if (summary.getTestsFoundCount() == 0L || summary.getTestsSucceededCount() != summary.getTestsFoundCount()) {
+        if (summary.getTestsFoundCount() == 0L || summary.getTotalFailureCount() != 0L || summary.getTestsSucceededCount() != summary.getTestsFoundCount()) {
             System.exit(1);
         }
     }

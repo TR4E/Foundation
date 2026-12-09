@@ -5,6 +5,8 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+from campaign_runtime import baseline_passed, case_phase_passed, case_roster, current_features_passed, phases_passed
+
 root = Path(sys.argv[1])
 mode = sys.argv[2]
 
@@ -48,8 +50,7 @@ if junit["found"] is not None:
     if junit["aborted"]:
         engine["aborted"] = junit["aborted"]
 test_clean = (
-    surefire == 42 and junit["found"] == 48 and junit["successful"] == 48
-    and stages.get("maven-tests") == 0 and stages.get("engine-tests") == 0
+    baseline_passed(root, stages)
     and all(row["tests"] == row["passed"] for row in modules.values())
 )
 for row in modules.values():
@@ -121,19 +122,25 @@ full_clean = (
     and all(stages.get(row["phase"]) == 0 and (root / row["jfr"]).is_file() for row in ordered)
     and all(stages.get(name) == 0 for name in ("benchmark-reads", "benchmark-mutations", "retention", "jfr-summary"))
 )
-gate = test_clean and (mode != "full" or full_clean)
-write("baseline-full-verification.csv", [{"status": "PASS" if test_clean and full_clean else "INCOMPLETE"}])
+if mode in ("tests-only", "unified", "ultimate"):
+    test_clean &= current_features_passed(root, stages)
+elif mode in ("integration", "integration-benchmarks"):
+    test_clean &= stages.get("query-correctness") == 0 and case_phase_passed(root, "query-correctness")
+gate = test_clean and phases_passed(stages) and (mode != "full" or full_clean)
+if mode == "integration-benchmarks":
+    gate &= len(legacy) == 48 and legacy_calls == 580000 and legacy_errors == 0 and all(stages.get(phase) == 0 for phase in ("benchmark-reads", "benchmark-mutations"))
+write("baseline-full-verification.csv", [{"status": "PASS" if gate and full_clean else "INCOMPLETE"}])
 categories = (
     "Functional correctness", "Data integrity", "Thread safety", "Distributed concurrency",
     "Cache consistency", "Index correctness", "Tenant isolation", "Serialization and ValueConverters",
     "Fault tolerance", "Crash recovery", "Resource management",
 )
-score = "100/100" if test_clean and mode == "full" and full_clean else "NOT SCORED"
+score = "100/100" if gate and mode == "full" else "NOT SCORED"
 write("verified-scores.csv", [{"category": name, "score": score} for name in (*categories, "Overall")])
 test_passed = sum(row["passed"] for row in modules.values())
 test_failed = sum(row["failed"] for row in modules.values())
 test_skipped = sum(row["skipped"] + row.get("aborted", 0) for row in modules.values())
-test_blocked = max(0, 90 - sum(row["tests"] for row in modules.values()))
+test_blocked = max(0, case_roster("reactor").total() + case_roster("engine").total() - sum(row["tests"] for row in modules.values()))
 warmup_calls = sum(int(row["completed"]) for row in warm if row["classification"] == "warm-up")
 summary = [
     f"Mode: {mode}",

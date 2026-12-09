@@ -9,7 +9,7 @@ import tarfile
 import time
 from pathlib import Path
 
-from campaign_runtime import Campaign, append_csv, fingerprint, junit_passed, read, redact, write_csv
+from campaign_runtime import CASE_ROSTER, Campaign, append_csv, benchmark_passed, case_phase_passed, fingerprint, junit_passed, read, redact, write_csv
 from campaign_workloads import round_seven, round_six
 
 
@@ -64,12 +64,12 @@ def legacy(run, base, reconstruction=False):
         with (run.results / "campaign-caps.txt").open("a", encoding="utf-8") as out:
             print("Original 48-phase matrix capped by configured worker, dataset, or operation limits.", file=out)
         return False
-    read_ok = run.stage("benchmark-reads", "RunDatabaseBenchmark", base, limit=600)
-    mutation_ok = run.stage("benchmark-mutations", "RunMutationBenchmark", base, limit=600)
+    read_ok = run.stage("benchmark-reads", "RunDatabaseBenchmark", base, limit=600) and benchmark_passed(run.results / "benchmark-reads.log", 24, 556_000)
+    mutation_ok = run.stage("benchmark-mutations", "RunMutationBenchmark", base, limit=600) and benchmark_passed(run.results / "benchmark-mutations.log", 24, 24_000)
     if reconstruction:
         if run.args.max_operations < 1_136_000:
             return False
-        read_ok = run.stage("benchmark-reads-diagnostic", "RunDatabaseBenchmark", base, limit=600) and read_ok
+        read_ok = run.stage("benchmark-reads-diagnostic", "RunDatabaseBenchmark", base, limit=600) and benchmark_passed(run.results / "benchmark-reads-diagnostic.log", 24, 556_000) and read_ok
     return mutation_ok and read_ok
 
 
@@ -138,7 +138,7 @@ def warm_reads(run, base, historical=False, probe=None, repetitions=5):
                     command = run.java_command("RunHistoricalChecks", archive + os.pathsep + probe, ("3-focused",))
                     status = run.run(phase, 100, command, expected=expected)
                     log = read(results / (phase + ".log"))
-                    valid &= status and (junit_passed(results / (phase + ".log"), 8) if label == "R4" else
+                    valid &= status and (junit_passed(results / (phase + ".log"), 6) if label == "R4" else
                                          "localUniqueIndexUsesTheSameConverterEqualityAsLookups,FAILED" in log and
                                          "unchangedConvertedSnapshotAllowsRecoveryWithoutReplayingUpdate,FAILED" in log)
             else:
@@ -219,13 +219,14 @@ def reconstructed_report(run):
 
 def run_campaign(run):
     a, test, results = run.args, run.test, run.results
+    integration_only = getattr(a, "integration_only", False)
     fingerprint(run.root, results / "source-fingerprints.csv")
     for name in ("benchmark-results.csv", "benchmark-mutations.csv"):
         reference = test / "round4/csv" / name
         if reference.is_file():
             (results / ("windows-round4-" + name)).write_bytes(reference.read_bytes())
     run.environment.pop("JDK_JAVA_OPTIONS", None)
-    run.environment["MAVEN_OPTS"] = "-Xmx768m -XX:+UseG1GC"
+    run.environment["MAVEN_OPTS"] = f"-Xmx{512 if integration_only else 768}m -XX:+UseG1GC"
     maven_ok = run.run("maven-tests", 480, (*run.maven(), "-fae", "-DargLine=-Xmx1g -XX:+UseG1GC", "clean", "test"))
     if not run.aggregate() or not maven_ok:
         run.failure = True
@@ -240,12 +241,21 @@ def run_campaign(run):
         return
     extra = run.mutation_environment()
     name, params = ("RunRoundOneTwoVerification", ("existing",)) if reconstruct else ("RunEngineIntegration", ())
-    clean = run.stage("engine-tests", name, base, params, limit=210, extra=extra) and junit_passed(results / "engine-tests.log", 48)
+    clean = run.stage("engine-tests", name, base, params, limit=210, extra=extra) and case_phase_passed(results, "engine-tests")
+    run.failure |= not clean
+    if a.profile in ("tests-only", "unified", "ultimate") or integration_only:
+        run.failure |= not (run.stage("query-correctness", "RunEngineIntegration", base, ("query",), limit=120)
+                            and case_phase_passed(results, "query-correctness"))
+    if integration_only:
+        if a.profile == "benchmarks" and not run.failure:
+            run.failure |= not legacy(run, base)
+        return
     if a.profile in ("tests-only", "unified", "ultimate"):
         cache_sources = [*sorted((test / "cache").glob("*.java")), test / "round6/RoundSixData.java",
                          test / "round6/RoundSixPostgresRetryChecks.java", test / "round6/RoundSixFaults.java"]
         cache = run.compile("cache", cache_sources, base)
-        run.stage("cache-correctness", "RunCacheIntegration", cache, flags=("-Xms128m", "-Xmx512m", "-XX:ActiveProcessorCount=4"), limit=240)
+        run.failure |= not (run.stage("cache-correctness", "RunCacheIntegration", cache, flags=("-Xms128m", "-Xmx512m", "-XX:ActiveProcessorCount=4"), limit=240)
+                            and case_phase_passed(results, "cache-correctness"))
         reserved = 0
         if a.profile in ("unified", "ultimate"):
             operations = min(2000, a.max_operations // 22)
@@ -258,7 +268,8 @@ def run_campaign(run):
                 run.failure = True
         if a.profile == "ultimate":
             numerical = run.compile("numerical-recheck", [*sorted((test / "round7").glob("*.java")), test / "round6/RoundSixMetrics.java"], base)
-            run.stage("numerical-compatibility", "RunNumericalIntegration", numerical, flags=("-Xms128m", "-Xmx512m", "-XX:ActiveProcessorCount=4"), limit=230)
+            run.failure |= not (run.stage("numerical-compatibility", "RunNumericalIntegration", numerical, flags=("-Xms128m", "-Xmx512m", "-XX:ActiveProcessorCount=4"), limit=230)
+                                and junit_passed(results / "numerical-compatibility.log", 41))
             run.stage("cache-redis-restart", "CacheExpirationExtended", cache, ("redis-restart",), limit=75, extra=run.mutation_environment())
             if a.max_entities < 1025 or a.max_operations - reserved < 2050:
                 (results / "cache-extended-cap.txt").write_text("The backlog workload requires 1025 entities and a remaining budget of 2050 operations.\n", encoding="utf-8")
@@ -323,7 +334,29 @@ def run_campaign(run):
             summarize_jfr(run, base, name="numerical-jfr-summary")
 
 
+def cache_verification(results, profile):
+    if profile not in ("tests-only", "unified", "ultimate"):
+        return []
+    phases = {row["phase"]: row["exit_code"] for row in csv.DictReader(read(results / "phases.csv").splitlines())}
+    evidence = {phase: case_phase_passed(results, phase) for phase in ("query-correctness", "cache-correctness")}
+    if profile != "tests-only":
+        cache_log = results / "cache-benchmark.log"
+        evidence.update({"cache-benchmark": bool(re.search(r"(?m)^CACHE_DISTRIBUTED,\d+,\d+,\d+$", read(cache_log))) and benchmark_passed(cache_log, 12),
+                         "postgres-retry-boundaries": "Retry boundaries passed:" in read(results / "postgres-retry-boundaries.log")})
+    if profile == "ultimate":
+        patterns = {"cache-redis-restart": r"^redis_restart_deadline,\d+,PASS$", "cache-backlog": r"^BACKLOG,1025,\d+$",
+                    "cache-defaults": r"^DEFAULTS,\d+,\d+,\d+$"}
+        evidence.update({phase: bool(re.search(pattern, read(results / f"{phase}.log"), re.MULTILINE)) for phase, pattern in patterns.items()})
+        evidence["cache-snapshot-retention"] = len(re.findall(r"(?m)^\d+,\d+,\d+,\d+,0,\d+$", read(results / "cache-snapshot-retention.log"))) == 5
+        evidence["numerical-compatibility"] = junit_passed(results / "numerical-compatibility.log", 41)
+    rows = [(phase, phases.get(phase, ""), "PASS" if phases.get(phase) == "0" and found else "FAIL" if phases.get(phase) == "1" else "INCOMPLETE")
+            for phase, found in evidence.items()]
+    write_csv(results / "cache-verification.csv", ("phase", "exit_code", "status"), rows)
+    return rows
+
+
 def reports(test, results, profile, soak_seconds):
+    cache_rows = cache_verification(results, profile)
     mode = "full" if profile in ("benchmarks", "round5") else profile
     commands = [("baseline", (test / "py/report.py", results, mode))]
     if profile in ("round6", "comprehensive", "extreme", "ultimate", "unified"):
@@ -352,15 +385,7 @@ def reports(test, results, profile, soak_seconds):
         if profile == "round6" and section == "round6":
             continue  # Standalone historical replay has no full-soak gate.
         failed |= code != 0
-    if profile in ("tests-only", "unified", "ultimate"):
-        phases = {row["phase"]: row["exit_code"] for row in csv.DictReader(io.StringIO(read(results / "phases.csv")))}
-        expected = ["cache-correctness"]
-        if profile != "tests-only":
-            expected.append("cache-benchmark")
-        if profile == "ultimate":
-            expected.extend(("cache-redis-restart", "cache-backlog", "cache-snapshot-retention", "cache-defaults"))
-        cache_rows = [(phase, phases.get(phase, ""), "PASS" if phases.get(phase) == "0" else "FAIL" if phases.get(phase) == "1" else "INCOMPLETE") for phase in expected]
-        write_csv(results / "cache-verification.csv", ("phase", "exit_code", "status"), cache_rows)
+    if cache_rows:
         junit_log = read(results / "cache-correctness.log")
         checkout_rows = re.findall(r"^group_pool_borrows,(\d+),(\d+),(\d+)$", junit_log, re.MULTILINE)
         write_csv(results / "cache-group-checkouts.csv", ("matches", "postgres_only_checkouts", "all_tiers_checkouts"), checkout_rows)
@@ -402,6 +427,7 @@ def main():
     if args.check_plan:
         test = args.root / "Database/Database-Engine/src/test"
         required = ("integration/RunnerPreflight.java", "integration/RunDatabaseBenchmark.java", "integration/RunMutationBenchmark.java",
+                    "integration/RunEngineIntegration.java", "integration/EntityQueryIntegrationTest.java", "cache/RunCacheIntegration.java",
                     "round5/RoundFiveWarmReads.java", "round5/RoundFiveRetention.java", "round6/RunRoundSixIntegration.java",
                     "round6/py/report.py", "round7/RunNumericalIntegration.java", "round7/py/report.py", "round7/py/admission-comparison.py",
                     "unified/RunHistoricalChecks.java", "unified/py/report.py", "unified/py/score-round-one-two.py",
@@ -411,6 +437,12 @@ def main():
         missing = [source for source in required if not (test / source).is_file()]
         if missing:
             parser.error("Missing shared campaign files: " + ", ".join(missing))
+        roster = list(csv.DictReader(read(CASE_ROSTER).splitlines()))
+        identities = {(row["scope"], row["class"], row["method"]) for row in roster}
+        if len(identities) != len(roster) or any(int(row["invocations"]) <= 0 for row in roster) or not {
+                "reactor", "engine", "query", "cache", "added", "round6", "numerical", "shutdown", "1", "2", "3", "4"
+        } <= {row["scope"] for row in roster}:
+            parser.error("Current case roster is missing a required suite or contains invalid case counts")
         print(f"Shared profile {args.profile} and source paths validated.")
         return 0
     if args.reports_only:

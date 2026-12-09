@@ -139,8 +139,10 @@ if ((check_only)); then
     if [[ -f $local_campaign ]]; then
         python3 -B "$local_campaign" --root "$local_database/.." --results "$output" "${plan_options[@]}" --check-plan
     else
-        printf 'Shared source paths are checked once the selected revision has been cloned.\n'
+        printf 'Shared campaign files are required for a local plan check. Use the launcher from a Foundation checkout.\n' >&2
+        exit 2
     fi
+    printf 'Scope CPU=%s%%, memory=%s MiB; backend CPU=%s, memory=%s MiB each\n' "$scope_cpu" "$scope_memory_mib" "$backend_cpu" "$backend_memory_mib"
     printf 'Validated profile=%s ref=%s\n' "$mode" "$ref"
     exit 0
 fi
@@ -276,7 +278,11 @@ cleanup() {
     fi
     rm -rf -- "$work"
     archive=$results.tar.gz
-    timeout -k 10s 180s nice -n 10 ionice -c 3 tar -czf "$archive" -C "$output" "$suffix" || status=1
+    if ! timeout -k 10s 180s nice -n 10 ionice -c 3 tar -czf "$archive" -C "$output" "$suffix"; then
+        printf 'exit_code=1\nwall_seconds=%s\nmode=%s\ncommit=%s\ncontainer_cleanup_failed=%s\narchive_failed=1\n' "$SECONDS" "$mode" "$commit" "$cleanup_failed" >"$results/run-status.txt"
+        printf 'Evidence archive failed. Use the evidence directory: %s\n' "$results" >&2
+        exit 1
+    fi
     printf '\nEvidence directory: %s\nUpload archive: %s\n' "$results" "$archive"
     [[ ! -f $results/summary.txt ]] || cat "$results/summary.txt"
     exit "$status"
@@ -391,8 +397,18 @@ run() {
     wait "$monitor_pid" 2>/dev/null || true
     monitor_pid=
     # Stop only the transient scope created for this phase, including stray children.
-    timeout 12s systemctl stop "$active_scope" >/dev/null 2>&1 || true
-    active_scope=
+    if ! timeout 12s systemctl stop "$active_scope" >/dev/null 2>&1; then
+        local scope_status=0
+        timeout 5s systemctl is-active --quiet "$active_scope" || scope_status=$?
+        if (( scope_status != 3 && scope_status != 4 )); then
+            printf '%s could not confirm transient scope cleanup: %s\n' "$phase" "$active_scope" >>"$results/safeguards.txt"
+            status=125
+        else
+            active_scope=
+        fi
+    else
+        active_scope=
+    fi
     if [[ -s $results/safeguards.txt ]] && ((status == 0)); then status=125; fi
     printf '%s,%s,%s\n' "$phase" "$status" "$((SECONDS-started))" >>"$results/phases.csv"
     if ((status)); then printf 'Phase %s exited %s. See its log.\n' "$phase" "$status" >&2; fi
@@ -476,6 +492,7 @@ timeout 10s docker image inspect "$redis_image" >/dev/null 2>&1 || run pull-redi
 docker_resources_possible=1
 run create-network 30 docker network create --driver bridge --opt com.docker.network.bridge.gateway_mode_ipv4=nat --label "$label=$suffix" "$network"
 container_limits=(--memory "${backend_memory_mib}m" --memory-swap "${backend_memory_mib}m" --cpus "$backend_cpu" --pids-limit 256 --ulimit "fsize=$((disk_budget_mib * 1024 * 1024))" --log-driver local --log-opt max-size=10m --log-opt max-file=2)
+export FOUNDATION_RUN_BACKEND_CPUS=$backend_cpu FOUNDATION_RUN_BACKEND_MEMORY_MIB=$backend_memory_mib
 postgres_limits=()
 if ((advanced)); then postgres_limits=(-c max_wal_size=256MB -c min_wal_size=80MB -c temp_file_limit=131072); fi
 # Ask the kernel for two distinct unused loopback ports, then publish explicit

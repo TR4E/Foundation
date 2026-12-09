@@ -41,6 +41,7 @@
 - [Round Seven fix verification](#round-seven-fix-verification)
 - [Unified Rounds 1–7 verification](#unified-rounds-17-verification)
 - [Unified Rounds 1–7 recheck](#unified-rounds-17-recheck)
+- [Current campaign readiness](#current-campaign-readiness)
 - [Reconstructed Round One and Round Two verification](#reconstructed-round-one-and-round-two-verification)
 - [Current unified scoring](#current-unified-scoring)
 - [Shared runner verification](#shared-runner-verification)
@@ -1015,6 +1016,32 @@ $suite = '.\Database-Engine\src\test\run-engine-integration.ps1'
 & $suite -MutationBenchmark
 ```
 
+### Current campaign readiness
+
+The source and JUnit discovery audit found **172 test methods and 222 invocations**. Parameterized invocations are counted individually. The reactor discovers 51 invocations through Maven Surefire on JDK 25. The shared campaign compiles and selects Engine integration suites separately. [Current case roster](Database-Engine/src/test/unified/csv/current-executable-cases.csv).
+
+| Suite | Invocations | Scope |
+| --- | ---: | --- |
+| Maven reactor | 51 | API 4, LOCAL 5, Redis 11, PostgreSQL 18, Concurrency 5, Engine 8. This includes the typed storage and PostgreSQL query checks. |
+| Engine baseline | 48 | Tier and tenant matrix, CRUD and mutation recovery, exact lookups, locking, and cross-process/backend recovery. |
+| Query regression | 13 | Typed compiler checks, independent and combined tiers, ordering and limits, literal matching, JSON paths, cache expiry, and concurrent structured updates. |
+| Cache and MEMORY regression | 45 | Policies, pinning, coherence, TTLs, batch operation counts, temporary ownership, and the seven partial-commit cases. |
+| Round Six integrity | 5 | Seeded model, revision checks, and distributed contention. |
+| Numerical correctness | 41 | Numeric deltas, buffering, locking, reconciliation, failures, and isolation. |
+| Unified shutdown and reconstruction | 19 | Three admission checks and 16 reconstructed Round One and Two cases. |
+
+`tests-only` expects **157** invocations. Unified expects **222 distinct** invocations plus **109 intentional replays and archived controls**, including the two expected failures in the R3 converter control. Ultimate expects **203 distinct** invocations. Both run the existing fixed performance and cache checks. Unified additionally runs the historical and reconstructed rounds, paired read measurements, and the numerical workload. Ultimate runs the extended cache, lifecycle, fault, scalability, and soak phases. A missing case identity, skipped test, missing output, or failed mandatory phase prevents a passing verdict.
+
+| Runner | Purpose |
+| --- | --- |
+| [`run-database-ubuntu.sh`](run-database-ubuntu.sh) | Validates the local plan with `--check`. Campaign runs use a disposable checkout, authenticated loopback backends, a systemd scope, and archived evidence. |
+| [`run-database-docker.ps1`](run-database-docker.ps1) | Windows campaign entry point with the same shared profile logic, Docker Desktop provisioning, reporting, and cleanup. |
+| [`src/test/run-engine-integration.ps1`](Database-Engine/src/test/run-engine-integration.ps1) | Runs the selected Engine, reconstruction, or benchmark fixture against existing test backends. A fixture run without owned backend identities explicitly excludes the two Docker restart cases. |
+| [`src/test/run-database-docker.ps1`](Database-Engine/src/test/run-database-docker.ps1) | Compatibility entry point for the Maven reactor and Engine integration, optionally including the original fixed benchmark matrix. It uses the shared Windows runner and writes evidence to the campaign output directory. |
+| [`round5/Run-Regression.ps1`](Database-Engine/src/test/round5/Run-Regression.ps1) | Replays the archived Round Five baseline or final regression in its initialized scratch checkout. It expects 42 Maven cases plus 44 baseline or 48 final Engine invocations. |
+
+The readiness audit compiled the current test sources, ran JUnit discovery, checked all launcher syntax, and validated both Ubuntu argument plans with the authorized limits. **19 lightweight runner and reporting checks** and **four focused Java cases** passed. The Java cases verified generic query compilation, concurrent bean updates and LOCAL invalidation, cross-JVM MEMORY queries, and the capped crash-recovery peer JVM. The mixed-tier guarantee remains asserted at **one PostgreSQL checkout, one Redis `HMGET`, and zero Redis `HGET` calls**. Historical campaign results retain their original scope. Native systemd enforcement and full campaign execution remain to be verified on the dedicated server.
+
 ### Dedicated Ubuntu server
 
 Run from the directory containing `run-database-ubuntu.sh`.
@@ -1029,6 +1056,13 @@ bash ./run-database-ubuntu.sh --ultimate --soak-seconds 10800
 ```
 
 The three-hour setting applies to the Ultimate soak. Preparation, the other verification phases, and cleanup have separate budgets. Use a published ref containing the fixes when the default branch points elsewhere. The [Ubuntu orchestrator](run-database-ubuntu.sh) clones a disposable checkout and resolves the repository default branch unless `--ref` is supplied. The selected ref must contain the shared campaign. Its checked-in Python and Java code determine the tests and scoring. The launcher provisions pinned disposable backends, binds explicit loopback ports, bounds the process tree in a transient systemd scope, monitors host headroom, and archives results even on test failure. It runs against a local Docker Unix socket with Docker Engine 28 or later and requires cgroup v2. It does not change system services or Docker configuration.
+
+Run Unified first for broad correctness and historical coverage. Run Ultimate afterward when extended lifecycle, fault, capacity, or soak evidence is required. Both repeat the 203 shared correctness invocations and the fixed performance matrix. Use the published ref containing the audit changes in place of `YOUR_PUBLISHED_REF`.
+
+```bash
+bash ./run-database-ubuntu.sh --unified --ref YOUR_PUBLISHED_REF --scope-cpu-percent 800 --scope-memory-mib 16384 --backend-cpus 4 --backend-memory-mib 4096
+bash ./run-database-ubuntu.sh --ultimate --ref YOUR_PUBLISHED_REF --scope-cpu-percent 800 --scope-memory-mib 16384 --backend-cpus 4 --backend-memory-mib 4096 --soak-seconds 10800
+```
 
 Both launchers preserve `tests-only`, `benchmarks`, `comprehensive`, `extreme`, `ultimate`, `numerical`, and `unified` profiles, and support `round1` through `round7`. On Windows, select them with `-Profile`. On Ubuntu, use `--tests-only`, `--benchmarks`, or the corresponding profile flag. Advanced profiles retain their phased budgets. The unified profile runs the completed verification workloads, including the archived R3/R4 warm-read calibration and the independent Round One and Two reconstructed criteria. Historical calibration requires both archived commits locally. The launcher records missing archives and phases capped by configured resource limits.
 

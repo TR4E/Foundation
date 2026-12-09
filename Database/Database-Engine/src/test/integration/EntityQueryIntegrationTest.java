@@ -28,6 +28,7 @@ import me.trae.foundation.database.postgres.storage.PostgresStorage;
 import org.jooq.Configuration;
 import org.jooq.ConnectionProvider;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonParser;
 import tools.jackson.databind.DeserializationContext;
@@ -37,8 +38,17 @@ import tools.jackson.databind.ValueSerializer;
 import tools.jackson.databind.annotation.JsonDeserialize;
 import tools.jackson.databind.annotation.JsonSerialize;
 
-import java.math.BigDecimal;
+import javax.tools.Diagnostic;
+import javax.tools.DiagnosticCollector;
+import javax.tools.JavaCompiler;
+import javax.tools.JavaFileObject;
+import javax.tools.StandardJavaFileManager;
+import javax.tools.ToolProvider;
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -51,6 +61,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -59,7 +74,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assertions.fail;
 
 final class EntityQueryIntegrationTest {
@@ -389,6 +403,115 @@ final class EntityQueryIntegrationTest {
                     assertTrue(holder.findByCondition(BeanFields.PROFILE, Condition.field(String.class, Condition.isNull(), "ignored"), tier).isEmpty());
                     assertTrue(holder.findByCondition(BeanFields.PROFILE, Condition.field(Integer.class, Condition.isNotNull(), "levels", "0"), tier).isEmpty());
                     assertTrue(holder.findByCondition(BeanFields.PROFILE, Condition.field(Integer.class, Condition.isNotNull(), "scores", "2147483648"), tier).isEmpty());
+                }
+            }
+        }
+    }
+
+    @Test
+    void typedConditionsAndLegacyNullLookupsCompile(@TempDir final Path directory) throws IOException {
+        final Path file = directory.resolve("TypedLookups.java");
+        final String source = """
+                package me.trae.foundation.database.engine.integration;
+                
+                import java.util.List;
+                import java.util.Set;
+                import me.trae.foundation.database.api.holder.Holder;
+                import me.trae.foundation.database.api.property.Property;
+                import me.trae.foundation.database.api.query.Condition;
+                import me.trae.foundation.database.api.query.Query;
+                import me.trae.foundation.database.api.tier.Tier;
+                import me.trae.foundation.database.engine.integration.EngineIntegrationEnvironment.Item;
+                
+                class TypedLookups {
+                    void check(Holder<Item> holder, Property<Item, String> scalar, Property<Item, List<String>> collection) {
+                        holder.findByProperty(scalar, null);
+                        holder.findByProperty(scalar, null, Tier.LOCAL);
+                        holder.findByProperty(scalar, null, Set.of(Tier.LOCAL));
+                        holder.findAllByProperty(scalar, null);
+                        holder.findAllByProperty(scalar, null, Tier.LOCAL);
+                        holder.findAllByProperty(scalar, null, Set.of(Tier.LOCAL));
+                        holder.findAllByQuery(Query.create(Item.class).where(collection, Condition.containsElement("valid")));
+                    }
+                }
+                """;
+        final JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+        final DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
+
+        Files.writeString(file, source);
+
+        try (final StandardJavaFileManager manager = compiler.getStandardFileManager(diagnostics, null, null)) {
+            final List<String> options = List.of("-proc:none", "-classpath", System.getProperty("java.class.path"), "-d", directory.toString());
+
+            assertTrue(compiler.getTask(null, manager, diagnostics, options, null, manager.getJavaFileObjects(file)).call(), () -> diagnostics.getDiagnostics().toString());
+
+            Files.writeString(file, source.replace("containsElement(\"valid\")", "containsElement(42)"));
+
+            assertFalse(compiler.getTask(null, manager, diagnostics, options, null, manager.getJavaFileObjects(file)).call());
+            final long conditionLine = source.lines().takeWhile(line -> !line.contains("containsElement")).count() + 1L;
+            final List<Long> errorLines = diagnostics.getDiagnostics().stream().filter(diagnostic -> diagnostic.getKind() == Diagnostic.Kind.ERROR).map(Diagnostic::getLineNumber).toList();
+
+            assertEquals(List.of(conditionLine), errorLines);
+        }
+    }
+
+    @Test
+    void concurrentBeanUpdatesInvalidateLocalQueriesWithoutLosingChanges() throws Exception {
+        try (final EngineIntegrationEnvironment environment = new EngineIntegrationEnvironment()) {
+            final Set<Tier> tiers = Set.of(Tier.LOCAL, Tier.REDIS, Tier.POSTGRES);
+            final Node writer = environment.open("bean-writer", tiers);
+            final Node reader = environment.open("bean-reader", tiers);
+
+            try (writer.engine; reader.engine; final ExecutorService workers = Executors.newFixedThreadPool(2)) {
+                final EntityHolder<JsonItem> first = new EntityHolder<>(writer.engine, JsonItem.class, BeanFields.class, environment.namespace, environment.namespace, tiers, TenantScope.SHARED, CoherenceScope.DISTRIBUTED) {};
+                final EntityHolder<JsonItem> second = new EntityHolder<>(reader.engine, JsonItem.class, BeanFields.class, environment.namespace, environment.namespace, tiers, TenantScope.SHARED, CoherenceScope.DISTRIBUTED) {};
+                final JsonItem row = new JsonItem(UUID.randomUUID());
+                final Profile profile = new Profile();
+
+                profile.setLevels(new ArrayList<>(List.of(1)));
+                row.setProfile(profile);
+                writer.engine.registerHolder(first);
+                reader.engine.registerHolder(second);
+                first.save(row, () -> {}, failure -> fail("Save failed", failure));
+
+                final Query<JsonItem> initial = Query.create(JsonItem.class).where(BeanFields.PROFILE, Condition.field(Integer.class, Condition.equalTo(1), "scores", "-1"));
+                final JsonItem snapshot = second.findById(row.getId()).orElseThrow();
+
+                assertEquals(List.of(row.getId()), second.findAllByQuery(initial, Tier.LOCAL).stream().map(JsonItem::getId).toList());
+
+                final CountDownLatch start = new CountDownLatch(1);
+                final Future<?> one = workers.submit(() -> {
+                    assertTrue(start.await(3L, TimeUnit.SECONDS));
+                    first.update(row, updated -> updated.getProfile().getLevels().add(2), () -> {}, failure -> fail("First update failed", failure));
+                    return null;
+                });
+                final Future<?> two = workers.submit(() -> {
+                    assertTrue(start.await(3L, TimeUnit.SECONDS));
+                    second.update(row, updated -> updated.getProfile().getLevels().add(3), () -> {}, failure -> fail("Second update failed", failure));
+                    return null;
+                });
+
+                start.countDown();
+                one.get(10L, TimeUnit.SECONDS);
+                two.get(10L, TimeUnit.SECONDS);
+
+                final long deadline = System.nanoTime() + Duration.ofSeconds(5L).toNanos();
+
+                while (second.findByQuery(initial, Tier.LOCAL).isPresent()) {
+                    assertTrue(System.nanoTime() < deadline, "LOCAL retained the old JSON path after both commits");
+                    Thread.sleep(10L);
+                }
+
+                assertEquals(List.of(1), snapshot.getProfile().getLevels());
+                assertEquals(List.of(1, 2, 3), second.findById(row.getId()).orElseThrow().getProfile().getLevels().stream().sorted().toList());
+
+                final Query<JsonItem> updated = Query.create(JsonItem.class).where(BeanFields.PROFILE, Condition.field(Integer.class, Condition.greaterThan(1), "scores", "2"));
+
+                for (final Tier tier : tiers) {
+                    final JsonItem result = second.findByQuery(updated, tier).orElseThrow();
+
+                    assertEquals(row.getId(), result.getId());
+                    assertEquals(List.of(1, 2, 3), result.getProfile().getLevels().stream().sorted().toList());
                 }
             }
         }

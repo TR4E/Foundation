@@ -3,6 +3,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "py"))
+from campaign_runtime import baseline_passed, junit_passed, phases_passed
+
 
 def log(name):
     path = root / name
@@ -94,10 +97,9 @@ export("numerical-churn.csv", churn_header, churn)
 export("numerical-oracle.csv", ("sample", "row_type", "field_1", "field_2", "field_3", "field_4", "field_5"), reconciliation)
 
 regression = test_totals(log("engine-tests.log"))
-surefire = list(csv.DictReader(log("surefire.csv").splitlines()))
 previous = test_totals(log("numerical-previous-tests.log"))
-baseline = sum(int(row["tests"]) for row in surefire) == 42 and all(int(row[key]) == 0 for row in surefire
-        for key in ("errors", "failures", "skipped")) and regression["successful"] == 48 and regression["failed"] == 0 and previous["successful"] == 5
+phases = {row["phase"]: row["exit_code"] for row in csv.DictReader(log("phases.csv").splitlines())}
+baseline = baseline_passed(root, phases) and junit_passed(root / "numerical-previous-tests.log", 5)
 checks = [
     ("Original regression", baseline, bool(surefire) and regression["found"] is not None),
     ("Tier, tenant and numeric matrix", passed("numericalMutationsMatchAuthoritativeState", 22), "numericalMutationsMatchAuthoritativeState" in cases),
@@ -119,18 +121,23 @@ reported = sum(int(row[1]) for row in persistence)
 verified = sum(int(row[4]) for row in persistence)
 plan = list(csv.DictReader(log("numerical-plan.csv").splitlines()))
 failed_phase = any(re.fullmatch(r"exit-[1-9][0-9]*", row.get("status", "")) for row in plan)
+scheduled = {row["phase"] for row in plan if row.get("status") == "exit-0"}
+measured = {row[0].removeprefix("numerical-") for row in persistence + simulations}
+if log("numerical-admission-lock.csv") and log("numerical-admission-lock-summary.csv"):
+    measured.add("admission-lock")
+missing_results = not scheduled or not scheduled <= measured
 soak = [row for row in reconciliation if row[1] == "soak_reconciled"]
 soak_failed = any(int(row[4]) != 0 or int(row[5]) != int(row[6]) for row in soak)
 soak_verified = bool(soak) and not soak_failed
 volume = next((row[-1] for row in persistence if row[0] == "numerical-volume-100000000"), "unverified")
-failed = any(not ok and attempted for _, ok, attempted in checks) or (persistence and reported != verified) or failed_phase or soak_failed
+failed = any(not ok and attempted for _, ok, attempted in checks) or (persistence and reported != verified) or failed_phase or soak_failed or not phases_passed(phases)
 gate = "FAILED" if failed else (
-    "PASSED WITHIN TESTED SCOPE" if score == 100 and persistence and reported == verified and soak_verified else "UNVERIFIED")
+    "PASSED WITHIN TESTED SCOPE" if score == 100 and persistence and reported == verified and soak_verified and not missing_results else "UNVERIFIED")
 export("numerical-verification-gate.csv", ("status",), [("PASS" if gate == "PASSED WITHIN TESTED SCOPE" else gate,)])
 report = (
     "# Round Seven numerical mutation verification\n\n"
     f"- Release gate: {gate}\n"
-    f"- Numerical correctness assessment: {score}/100 under the ten equally weighted checks\n"
+    f"- Numerical correctness assessment: {'INCOMPLETE' if score == 100 and gate != 'PASSED WITHIN TESTED SCOPE' else f'{score}/100'} under the ten equally weighted checks\n"
     f"- Additional automated tests: {totals}\n"
     f"- Original integration tests: {regression}. Round Six follow-up: {previous}.\n"
     f"- Benchmark API submissions returned successfully: {reported:,}\n"
@@ -164,3 +171,5 @@ with (root / "chatgpt-evidence.txt").open("a", encoding="utf-8") as stream:
                      "numerical-admission-lock.csv", "numerical-admission-lock-summary.csv"):
         stream.write(f"\n--- {filename} ---\n")
         stream.write(log(filename))
+
+sys.exit(0 if gate == "PASSED WITHIN TESTED SCOPE" else 1)

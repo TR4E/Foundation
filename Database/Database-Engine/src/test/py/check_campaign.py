@@ -8,8 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from campaign import PROFILES, add_options, reconstruction_phases, set_options, summarize_jfr
-from campaign_runtime import Campaign, redact
+from campaign import PROFILES, add_options, cache_verification, reconstruction_phases, set_options, summarize_jfr
+from campaign_runtime import Campaign, baseline_passed, benchmark_passed, case_roster, redact, test_cases_passed, write_csv
 from docker_backend import verify_owned
 from jdk_metadata import package
 
@@ -63,8 +63,69 @@ class DockerOwnershipTest(unittest.TestCase):
                     verify_owned(self.environment)
                 self.containers["a" * 64][key] = original
 
+    def test_rejects_resources_above_or_below_the_planned_backend_limits(self):
+        self.environment.update(FOUNDATION_RUN_BACKEND_CPUS="4", FOUNDATION_RUN_BACKEND_MEMORY_MIB="4096")
+        for container in self.containers.values():
+            container["HostConfig"].update(NanoCpus=4_000_000_000, Memory=4096 * 1024**2, MemorySwap=4096 * 1024**2, PidsLimit=256)
+        with patch("docker_backend.docker", self.inspect):
+            verify_owned(self.environment)
+            for name in ("NanoCpus", "Memory", "MemorySwap", "PidsLimit"):
+                limit = self.containers["a" * 64]["HostConfig"]
+                previous = limit[name]
+                limit[name] += 1
+                with self.subTest(name=name), self.assertRaises(RuntimeError):
+                    verify_owned(self.environment)
+                limit[name] = previous
+
 
 class EvidenceTest(unittest.TestCase):
+    def test_benchmark_needs_complete_distinct_error_free_measurements(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "benchmark.log"
+            header = "phase,workers,attempts,errors\n"
+            log.write_text(header + "cache-read,1,10,0\ncache-read,10,10,0\n", encoding="utf-8")
+            self.assertTrue(benchmark_passed(log, 2, 20))
+            self.assertFalse(benchmark_passed(log, 2, 21))
+            for lines in ("", "cache-read,1,10,0\n", "cache-read,1,10,0\ncache-read,1,10,0\n", "cache-read,1,10,0\ncache-read,10,10,1\n"):
+                log.write_text(header + lines, encoding="utf-8")
+                self.assertFalse(benchmark_passed(log, 2, 20))
+
+    def test_missing_replaced_or_skipped_tests_cannot_pass_current_gates(self):
+        def results(scope):
+            expected = case_roster(scope)
+            count = expected.total()
+            return ("\n".join(f"campaign_case,{owner},{method},SUCCESSFUL" for (owner, method), total in expected.items() for _ in range(total))
+                    + "\n" + "\n".join(f"[ {amount} tests {state} ]" for state, amount in
+                                           (("found", count), ("started", count), ("successful", count), ("failed", 0), ("aborted", 0), ("skipped", 0))))
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            query = root / "query-correctness.log"
+            content = results("query")
+            query.write_text(content, encoding="utf-8")
+            self.assertTrue(test_cases_passed(query, case_roster("query")))
+            for bad in ("", content.split("\n", 1)[1], content.replace("decimalMapEqualityMatchesEntriesOneToOneInLocalAndPostgres", "replacement", 1),
+                        content.replace("0 tests skipped", "1 tests skipped"), content + "\n[ 0 tests failed ]"):
+                with self.subTest(evidence=bad[:80]):
+                    query.write_text(bad, encoding="utf-8")
+                    self.assertFalse(test_cases_passed(query, case_roster("query")))
+
+            (root / "engine-tests.log").write_text(results("engine"), encoding="utf-8")
+            phase = {"maven-tests": 0, "engine-tests": 0}
+            reactor = [(owner, method, "passed") for (owner, method), total in case_roster("reactor").items() for _ in range(total)]
+            write_csv(root / "reactor-cases.csv", ("class", "method", "status"), reactor)
+            self.assertTrue(baseline_passed(root, phase))
+            self.assertFalse(baseline_passed(root, {**phase, "maven-tests": 1}))
+            write_csv(root / "reactor-cases.csv", ("class", "method", "status"), reactor[:-1])
+            self.assertFalse(baseline_passed(root, phase))
+
+    def test_successful_cache_phase_exit_without_results_is_incomplete(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_csv(root / "phases.csv", ("phase", "exit_code"), (("cache-benchmark", 0), ("cache-correctness", 0)))
+            rows = cache_verification(root, "ultimate")
+            self.assertEqual({"INCOMPLETE"}, {status for _, _, status in rows})
+
     def test_reconstruction_translates_completed_phase_names_without_changing_statuses(self):
         contents = "phase,exit_code,elapsed_seconds\nengine-tests,0,3.5\nbenchmark-reads,1,2.2\nadded,0,1\n"
         self.assertEqual(reconstruction_phases(contents), contents + "existing,0,3.5\nlegacy-reads,1,2.2\n")

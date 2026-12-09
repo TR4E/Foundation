@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from campaign_runtime import FLAGS, append_csv, fingerprint, read, stop, write_csv
+from campaign_runtime import FLAGS, append_csv, case_roster, fingerprint, read, stop, write_csv
 
 
 def round_six(run, cp, historical=False):
@@ -16,7 +16,8 @@ def round_six(run, cp, historical=False):
     plan = results / "round6-plan.csv"
     write_csv(plan, ("phase", "workload", "tier", "entities", "workers", "jvms", "gc", "budget", "target_seconds", "status"))
     write_csv(results / "round6-rubric.csv", ("gate", "required_evidence"), (
-        ("regression", "90 existing automated tests passed"), ("integrity", "5 seeded model and concurrency cases"),
+        ("regression", f"{case_roster('reactor').total() + case_roster('engine').total()} baseline automated tests passed"),
+        ("integrity", "5 seeded model and concurrency cases"),
         ("recovery", "owned abrupt stops and indexed recovery"), ("renewal", "immediate cancellation and empty queues"),
         ("soak", "target duration and authoritative reconciliation"), ("scalability", "measured progression and explicit caps"),
         ("performance", "latency and bounded JFR"), ("operational_safety", "ownership guard and cleanup")))

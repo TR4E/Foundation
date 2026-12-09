@@ -8,6 +8,7 @@ unset FOUNDATION_R6_GUARD_BASH FOUNDATION_R6_GUARD_PATH
 repo=https://github.com/TR4E/Foundation.git
 ref=origin/HEAD
 check_only=0
+verify_execution=0
 output=$PWD
 mode=tests-only
 limit=2700
@@ -39,6 +40,7 @@ Usage: bash run-database-ubuntu.sh [--output DIR] [--ref COMMIT_OR_BRANCH] [PROF
 Default: run the regression suite on the repository default branch (origin/HEAD).
 Use --round1 through --round7 to run individual verification rounds.
 Use --check to validate arguments without provisioning or running a workload.
+Use --verify-execution to run correctness stages and short workload probes without full campaign scoring.
 With --benchmarks: also run the 48 original phases, R3/R4 warm-read comparison,
 and round-five retention. Run this mode in a production maintenance window.
 With --comprehensive: run the current revision, extra integrity tests, workload
@@ -91,6 +93,7 @@ while (($#)); do
             printf -v "${parameter//-/_}" '%s' "$2"
             shift 2 ;;
         --check) check_only=1; shift ;;
+        --verify-execution) verify_execution=1; shift ;;
         --help|-h) usage; exit 0 ;;
         *) printf 'Unknown option: %s\n' "$1" >&2; usage >&2; exit 2 ;;
     esac
@@ -132,6 +135,7 @@ plan_options=(--profile "$mode" --max-workers "$max_workers" --max-entities "$ma
 ((soak_seconds == 0)) || plan_options+=(--soak-seconds "$soak_seconds")
 ((lifecycle_cycles == 0)) || plan_options+=(--lifecycle-cycles "$lifecycle_cycles")
 ((fault_cycles == 0)) || plan_options+=(--fault-cycles "$fault_cycles")
+((verify_execution == 0)) || plan_options+=(--verify-execution)
 
 if ((check_only)); then
     local_database=$(cd -- "$(dirname -- "$0")" && pwd -P)
@@ -262,6 +266,7 @@ cleanup() {
     printf 'container_cleanup_failed=%s\n' "$cleanup_failed" >"$results/audit.txt"
     if [[ -n ${shared:-} && -f $shared/campaign.py ]]; then
         report_args=(--root "$src" --results "$results" --profile "$mode" --reports-only)
+        ((verify_execution == 0)) || report_args+=(--verify-execution)
         ((soak_seconds == 0)) || report_args+=(--soak-seconds "$soak_seconds")
         timeout -k 5s 260s python3 -B "$shared/campaign.py" "${report_args[@]}" || status=1
     fi
@@ -556,7 +561,7 @@ remaining=$((deadline - SECONDS))
 ((remaining > 0)) || exit 124
 campaign_args=(--root "$src" --work "$work/campaign" --results "$results" --commit "$commit"
     --limit "$remaining" --maven-repo "$work/m2" --maven-settings "$work/settings.xml" "${plan_options[@]}")
-if [[ $mode == ultimate ]]; then
+if [[ $mode == ultimate ]] && ((verify_execution == 0)); then
     # The shared plan separately enforces the preparation and soak deadlines.
     deadline=$((deadline + soak_seconds + 240))
 fi

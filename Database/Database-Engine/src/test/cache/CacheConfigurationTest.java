@@ -106,7 +106,7 @@ final class CacheConfigurationTest {
                 EngineIntegrationEnvironment.save(ordinary, ordinaryItem);
 
                 assertEquals(2L, remote.redis.getCommands().zcard(redis.getNamespace() + ":cache:expiry"));
-                CacheFixture.await(Duration.ofSeconds(3L), () -> {
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(3L), () -> {
                     holder.expireLocal();
                     return !local.contains(item.getId());
                 });
@@ -114,7 +114,7 @@ final class CacheConfigurationTest {
                 assertEquals(Set.of(item.getId()), memoryGroups.get("cached"));
 
                 redis.saveWithExpiry(item.getId(), item, 1L);
-                CacheFixture.await(Duration.ofSeconds(3L), () -> redis.isExpired(item.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(3L), () -> redis.isExpired(item.getId()));
 
                 assertTrue(redis.contains(item.getId()));
                 assertTrue(holder.findByProperty(Properties.MEMORY, "cached", Tier.REDIS).isEmpty());
@@ -130,7 +130,7 @@ final class CacheConfigurationTest {
 
                 EngineIntegrationEnvironment.update(holder, item, current -> current.setMemory("again"));
                 redis.saveWithExpiry(item.getId(), holder.findById(item.getId(), Tier.REDIS).orElseThrow(), 1L);
-                CacheFixture.await(Duration.ofSeconds(3L), () -> redis.isExpired(item.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(3L), () -> redis.isExpired(item.getId()));
 
                 EngineIntegrationEnvironment.update(holder, item, current -> {
                     assertNull(current.getMemory());
@@ -181,14 +181,14 @@ final class CacheConfigurationTest {
                     }
 
                     if (policy != LocalCachePolicy.MANUAL) {
-                        CacheFixture.await(Duration.ofSeconds(3L), () -> memory.findByProperty(Properties.MEMORY, "temporary", Tier.LOCAL).isEmpty());
+                        EngineIntegrationEnvironment.await(Duration.ofSeconds(3L), () -> memory.findByProperty(Properties.MEMORY, "temporary", Tier.LOCAL).isEmpty());
                         assertTrue(memoryLocal.contains(first.getId()));
                     }
 
                     assertNull(memory.findAllByProperty(Properties.CODE, first.getCode()).iterator().next().getMemory());
                     assertNull(memory.findByProperty(Properties.CODE, first.getCode()).orElseThrow().getMemory());
 
-                    CacheFixture.await(Duration.ofSeconds(3L), () -> {
+                    EngineIntegrationEnvironment.await(Duration.ofSeconds(3L), () -> {
                         memory.expireLocal();
                         ordinary.expireLocal();
                         return !memoryLocal.contains(first.getId()) && !ordinaryLocal.contains(second.getId());
@@ -247,7 +247,7 @@ final class CacheConfigurationTest {
                 EngineIntegrationEnvironment.save(holder, first);
                 holder.save(second, () -> fail("Duplicate committed while the MEMORY owner was live"), failure -> assertInstanceOf(IllegalStateException.class, failure));
                 assertEquals(0L, CacheFixture.rows(node, environment.namespace, second.getId()));
-                CacheFixture.await(Duration.ofSeconds(3L), () -> holder.findByProperty(MemoryReservationRecoveryTest.Properties.UNIQUE_MEMORY, "temporary", Tier.LOCAL).isEmpty());
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(3L), () -> holder.findByProperty(MemoryReservationRecoveryTest.Properties.UNIQUE_MEMORY, "temporary", Tier.LOCAL).isEmpty());
                 assertTrue(local.contains(first.getId()));
 
                 EngineIntegrationEnvironment.save(holder, second);
@@ -277,7 +277,7 @@ final class CacheConfigurationTest {
                 EngineIntegrationEnvironment.save(holder, first);
                 holder.pin(holder.findById(first.getId()).orElseThrow());
                 redis.saveWithExpiry(first.getId(), first, 1L);
-                CacheFixture.await(Duration.ofSeconds(3L), () -> redis.isExpired(first.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(3L), () -> redis.isExpired(first.getId()));
 
                 EngineIntegrationEnvironment.save(holder, second);
                 holder.expireRedis(() -> false);
@@ -425,7 +425,7 @@ final class CacheConfigurationTest {
                 holder.pin(holder.findById(first.getId()).orElseThrow());
                 expireRedisCopy(holder, redis, first);
                 redis.saveWithExpiry(second.getId(), second, 1L);
-                CacheFixture.await(Duration.ofSeconds(3L), () -> redis.isExpired(second.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(3L), () -> redis.isExpired(second.getId()));
 
                 assertEquals(second.getId(), memoryOwners.get("replacement").orElseThrow());
 
@@ -529,7 +529,7 @@ final class CacheConfigurationTest {
                 final Storage<String, UUID> owners = engine.getStorageProvider(Tier.REDIS).create(environment.namespace + ":index:code", TenantScope.SHARED);
 
                 EngineIntegrationEnvironment.save(holder, item);
-                CacheFixture.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
                 holder.expireRedis(() -> false);
                 assertFalse(redis.contains(item.getId()));
                 assertEquals(item.getId(), owners.get(item.getCode()).orElseThrow());
@@ -559,7 +559,7 @@ final class CacheConfigurationTest {
             try {
                 assertTrue(running.await(5L, TimeUnit.SECONDS));
                 final Future<?> closed = executor.submit(engine::close);
-                CacheFixture.await(Duration.ofSeconds(5L), cache::isShutdown);
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), cache::isShutdown);
                 assertTrue(buffer.isShutdown());
                 assertFalse(closed.isDone());
                 release.countDown();
@@ -574,7 +574,7 @@ final class CacheConfigurationTest {
 
     private static void expireRedisCopy(final Holder holder, final ExpiringStorage<UUID, Item> redis, final Item item) throws InterruptedException {
         redis.saveWithExpiry(item.getId(), item, 1L);
-        CacheFixture.await(Duration.ofSeconds(3L), () -> redis.isExpired(item.getId()));
+        EngineIntegrationEnvironment.await(Duration.ofSeconds(3L), () -> redis.isExpired(item.getId()));
         holder.expireRedis(() -> false);
 
         assertFalse(redis.contains(item.getId()));

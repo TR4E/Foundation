@@ -29,37 +29,40 @@ public final class RunMutationBenchmark {
     private static final int BATCH_SIZE = 8;
 
     public static void main(final String[] arguments) throws InterruptedException {
-        System.err.printf("Java %s, processors %d, JVM flags %s, %d operations per phase, %d rows per bulk call%n", Runtime.version(),
-                Runtime.getRuntime().availableProcessors(), ManagementFactory.getRuntimeMXBean().getInputArguments(), OPERATIONS, BATCH_SIZE);
+        final int operations = arguments.length == 0 ? OPERATIONS : Integer.parseInt(arguments[0]);
+        final int[] workerCounts = arguments.length == 0 ? WORKER_COUNTS : new int[]{1};
 
-        warmUp();
+        System.err.printf("Java %s, processors %d, JVM flags %s, %d operations per phase, %d rows per bulk call%n", Runtime.version(),
+                Runtime.getRuntime().availableProcessors(), ManagementFactory.getRuntimeMXBean().getInputArguments(), operations, BATCH_SIZE);
+
+        warmUp(Math.min(32, operations));
 
         BenchmarkPhase.printHeader();
 
-        for (final int workers : WORKER_COUNTS) {
-            distributed(workers);
-            bulk(workers, Tier.POSTGRES);
-            bulk(workers, Tier.REDIS);
+        for (final int workers : workerCounts) {
+            distributed(workers, operations);
+            bulk(workers, operations, Tier.POSTGRES);
+            bulk(workers, operations, Tier.REDIS);
         }
     }
 
-    private static void distributed(final int workers) throws InterruptedException {
+    private static void distributed(final int workers, final int operations) throws InterruptedException {
         try (final EngineIntegrationEnvironment environment = new EngineIntegrationEnvironment()) {
             final Node first = environment.open("first", DISTRIBUTED_TIERS);
             final Node second = environment.open("second", DISTRIBUTED_TIERS);
             final List<ItemHolder> holders = List.of(first.holder(TenantScope.SHARED, CoherenceScope.DISTRIBUTED), second.holder(TenantScope.SHARED, CoherenceScope.DISTRIBUTED));
             final List<HikariPoolMXBean> pools = List.of(RunDatabaseBenchmark.pool(first), RunDatabaseBenchmark.pool(second));
-            final List<Item> items = new ArrayList<>(OPERATIONS);
+            final List<Item> items = new ArrayList<>(operations);
 
-            for (int index = 0; index < OPERATIONS; index++) {
+            for (int index = 0; index < operations; index++) {
                 items.add(RunDatabaseBenchmark.item(index));
             }
 
-            final int createErrors = BenchmarkPhase.run("distributed-create", workers, OPERATIONS, pools, index -> EngineIntegrationEnvironment.save(holders.get(index % 2), items.get(index)));
+            final int createErrors = BenchmarkPhase.run("distributed-create", workers, operations, pools, index -> EngineIntegrationEnvironment.save(holders.get(index % 2), items.get(index)));
 
-            assertEquals(OPERATIONS - createErrors, rowCount(first, environment.namespace));
+            assertEquals(operations - createErrors, rowCount(first, environment.namespace));
 
-            final int deleteErrors = BenchmarkPhase.run("distributed-delete", workers, OPERATIONS, pools, index -> EngineIntegrationEnvironment.delete(holders.get(index % 2), items.get(index)));
+            final int deleteErrors = BenchmarkPhase.run("distributed-delete", workers, operations, pools, index -> EngineIntegrationEnvironment.delete(holders.get(index % 2), items.get(index)));
 
             assertEquals(0, rowCount(first, environment.namespace));
 
@@ -67,7 +70,7 @@ public final class RunMutationBenchmark {
         }
     }
 
-    private static void bulk(final int workers, final Tier tier) throws InterruptedException {
+    private static void bulk(final int workers, final int operations, final Tier tier) throws InterruptedException {
         try (final EngineIntegrationEnvironment environment = new EngineIntegrationEnvironment()) {
             final Node first = environment.open("first", Set.of(tier));
             final Node second = environment.open("second", Set.of(tier));
@@ -78,9 +81,9 @@ public final class RunMutationBenchmark {
             );
             final List<HikariPoolMXBean> pools = tier == Tier.POSTGRES ? List.of(RunDatabaseBenchmark.pool(first), RunDatabaseBenchmark.pool(second)) : List.of();
             final String name = tier == Tier.POSTGRES ? "postgres" : "redis";
-            final List<Map<UUID, Item>> batches = new ArrayList<>(OPERATIONS);
+            final List<Map<UUID, Item>> batches = new ArrayList<>(operations);
 
-            for (int index = 0; index < OPERATIONS; index++) {
+            for (int index = 0; index < operations; index++) {
                 final LinkedHashMap<UUID, Item> batch = new LinkedHashMap<>();
 
                 for (int row = 0; row < BATCH_SIZE; row++) {
@@ -92,11 +95,11 @@ public final class RunMutationBenchmark {
                 batches.add(batch);
             }
 
-            final int errors = BenchmarkPhase.run("%s-bulk-insert".formatted(name), workers, OPERATIONS, pools, index -> storages.get(index % 2).saveAll(batches.get(index)));
+            final int errors = BenchmarkPhase.run("%s-bulk-insert".formatted(name), workers, operations, pools, index -> storages.get(index % 2).saveAll(batches.get(index)));
 
-            assertEquals((OPERATIONS - errors) * (long) BATCH_SIZE, storages.getFirst().size());
+            assertEquals((operations - errors) * (long) BATCH_SIZE, storages.getFirst().size());
 
-            BenchmarkPhase.run("%s-bulk-delete".formatted(name), workers, OPERATIONS, pools, index -> storages.get(index % 2).deleteAll(batches.get(index).keySet()));
+            BenchmarkPhase.run("%s-bulk-delete".formatted(name), workers, operations, pools, index -> storages.get(index % 2).deleteAll(batches.get(index).keySet()));
 
             assertEquals(0L, storages.getLast().size());
         }
@@ -106,11 +109,11 @@ public final class RunMutationBenchmark {
         return node.postgres.getContext().fetchSingle("select count(*) from %s".formatted(table)).get(0, Integer.class);
     }
 
-    private static void warmUp() {
+    private static void warmUp(final int operations) {
         try (final EngineIntegrationEnvironment environment = new EngineIntegrationEnvironment()) {
             final ItemHolder holder = environment.open("warmup", DISTRIBUTED_TIERS).holder(TenantScope.SHARED, CoherenceScope.DISTRIBUTED);
 
-            for (int index = 0; index < 32; index++) {
+            for (int index = 0; index < operations; index++) {
                 final Item item = RunDatabaseBenchmark.item(index);
 
                 EngineIntegrationEnvironment.save(holder, item);

@@ -118,7 +118,7 @@ final class BulkSnapshotTest {
                     EngineIntegrationEnvironment.delete(source, encounteredInBulk);
                     EngineIntegrationEnvironment.update(source, changed, entity -> entity.setCount(42));
                     EngineIntegrationEnvironment.delete(source, deleted);
-                    CacheFixture.await(Duration.ofSeconds(5L), () -> !pins.contains(changedBefore) && !pins.contains(deletedBefore));
+                    EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> !pins.contains(changedBefore) && !pins.contains(deletedBefore));
                 } finally {
                     resume.countDown();
                 }

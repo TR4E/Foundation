@@ -75,7 +75,7 @@ final class TargetedInterestTest {
                 final UUID schedulerProbe = UUID.randomUUID();
                 final String schedulerChannel = "%s:coherence:0:%s".formatted(environment.namespace, schedulerProbe);
                 assertTrue(holder.findById(schedulerProbe).isEmpty());
-                CacheFixture.await(Duration.ofSeconds(12L), () -> TargetedRoutingTest.subscribers(node, schedulerChannel) == 0L);
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(12L), () -> TargetedRoutingTest.subscribers(node, schedulerChannel) == 0L);
                 assertEquals(1L, TargetedRoutingTest.subscribers(node, channel));
 
                 CacheFixture.scheduler(engine, "bufferedMutationScheduler").shutdown();
@@ -165,7 +165,7 @@ final class TargetedInterestTest {
                         .orElseThrow().split(" ")[0].substring(3);
                 assertEquals(1L, node.redis.getCommands().clientKill(new KillArgs().id(Long.parseLong(client))));
                 final Item snapshot = items.iterator().next();
-                CacheFixture.await(Duration.ofSeconds(8L), () -> TargetedRoutingTest.subscribers(node, "%s:%s".formatted(namespace, snapshot.getId())) == 1L);
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(8L), () -> TargetedRoutingTest.subscribers(node, "%s:%s".formatted(namespace, snapshot.getId())) == 1L);
                 for (final Item item : items) {
                     assertEquals(1L, TargetedRoutingTest.subscribers(node, "%s:%s".formatted(namespace, item.getId())));
                 }

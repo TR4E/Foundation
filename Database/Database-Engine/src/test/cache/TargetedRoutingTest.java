@@ -51,7 +51,7 @@ final class TargetedRoutingTest {
 
                 servers.forEach(server -> server.connection().sync().subscribe(namespace));
                 assertEquals(4L, hubTwo.node().redis.getCommands().publish(namespace, new byte[]{0}));
-                CacheFixture.await(Duration.ofSeconds(5L), () -> servers.stream().allMatch(server -> server.count(namespace) == 1));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> servers.stream().allMatch(server -> server.count(namespace) == 1));
                 servers.forEach(server -> server.connection().sync().unsubscribe(namespace));
 
                 EngineIntegrationEnvironment.update(hubTwo.holder(), player1, entity -> entity.setCount(42));
@@ -65,7 +65,7 @@ final class TargetedRoutingTest {
 
                 EngineIntegrationEnvironment.delete(hubTwo.holder(), player1);
                 awaitDeliveries(proxyOne, hubOne, target, 4);
-                CacheFixture.await(Duration.ofSeconds(5L), () -> !hubOne.holder().isPinnedById(player1.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> !hubOne.holder().isPinnedById(player1.getId()));
                 assertEquals(0, proxyTwo.count(target));
                 assertEquals(0, hubTwo.count(target));
                 assertEquals(0L, CacheFixture.rows(hubTwo.node(), environment.namespace, player1.getId()));
@@ -75,7 +75,7 @@ final class TargetedRoutingTest {
 
                 EngineIntegrationEnvironment.update(proxyTwo.holder(), player2, entity -> entity.setCount(31));
                 assertEquals(2L, proxyTwo.node().redis.getCommands().publish(other, new byte[]{0}));
-                CacheFixture.await(Duration.ofSeconds(5L), () -> proxyTwo.count(other) == 3 && hubTwo.count(other) == 3);
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> proxyTwo.count(other) == 3 && hubTwo.count(other) == 3);
                 assertEquals(31, CacheFixture.store(proxyTwo.holder(), Tier.LOCAL).get(player2.getId()).orElseThrow().getCount());
             }
         }
@@ -100,7 +100,7 @@ final class TargetedRoutingTest {
                 peer.holder().findById(item.getId()).orElseThrow();
                 assertEquals(1L, subscribers(backend, channel));
                 EngineIntegrationEnvironment.update(source, item, entity -> entity.setCount(51));
-                CacheFixture.await(Duration.ofSeconds(5L), () -> peer.count(channel) == 2);
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> peer.count(channel) == 2);
                 assertFalse(CacheFixture.store(peer.holder(), Tier.LOCAL).contains(item.getId()));
                 assertEquals(51, CacheFixture.value(backend, environment.namespace, item.getId()));
             }
@@ -112,7 +112,7 @@ final class TargetedRoutingTest {
     }
 
     private static void awaitDeliveries(final Wire first, final Wire second, final String channel, final int count) throws InterruptedException {
-        CacheFixture.await(Duration.ofSeconds(5L), () -> first.count(channel) == count && second.count(channel) == count);
+        EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> first.count(channel) == count && second.count(channel) == count);
     }
 
     private static Wire open(final EngineIntegrationEnvironment environment, final String name, final LocalCachePolicy policy) {

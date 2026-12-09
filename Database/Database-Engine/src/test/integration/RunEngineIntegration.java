@@ -43,7 +43,10 @@ public final class RunEngineIntegration {
         final SummaryGeneratingListener listener = new SummaryGeneratingListener();
         final Launcher launcher = LauncherFactory.create();
 
-        launcher.registerTestExecutionListeners(listeners);
+        if (listeners.length != 0) {
+            launcher.registerTestExecutionListeners(listeners);
+        }
+
         launcher.execute(request, listener, new TestExecutionListener() {
 
             @Override

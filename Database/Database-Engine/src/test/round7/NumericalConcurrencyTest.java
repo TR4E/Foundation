@@ -295,7 +295,7 @@ final class NumericalConcurrencyTest {
 
     private static void child(final String table, final UUID id, final String action, final int expected) throws Exception {
         final Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-        final Process process = new ProcessBuilder(java.toString(), "-Xmx256m", "-XX:ActiveProcessorCount=2", "-cp", System.getProperty("java.class.path"), NumericalConcurrencyTest.class.getName(), table, id.toString(), action).inheritIO().start();
+        final Process process = new ProcessBuilder(java.toString(), "-Xmx192m", "-XX:ActiveProcessorCount=2", "-cp", System.getProperty("java.class.path"), NumericalConcurrencyTest.class.getName(), table, id.toString(), action).inheritIO().start();
 
         try {
             assertTrue(process.waitFor(18L, TimeUnit.SECONDS));

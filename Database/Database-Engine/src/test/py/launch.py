@@ -7,7 +7,7 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from campaign import add_options, set_options
+from campaign import add_options, compile_integration, set_options
 from campaign_runtime import Campaign, FLAGS, benchmark_passed, case_roster, read, test_cases_passed
 
 
@@ -33,15 +33,12 @@ def main():
         if not re.match(r"^javac 25(?:\.|\s|$)", version):
             parser.error("Set JAVA_HOME to JDK 25")
         run.aggregate()
-        sources = list((run.test / "integration").glob("*.java"))
         extra = {}
         params = ()
         if args.entry in ("reads", "mutations"):
             main_class = "RunDatabaseBenchmark" if args.entry == "reads" else "RunMutationBenchmark"
         else:
-            sources += [run.test / "round5/RoundFiveIntegrityTest.java"]
             if args.entry.startswith("reconstruction-"):
-                sources += list((run.test / "unified").glob("UnifiedLegacy*Test.java")) + [run.test / "unified/RunRoundOneTwoVerification.java"]
                 main_class = "RunRoundOneTwoVerification"
                 params = (args.entry.removeprefix("reconstruction-"),)
             else:
@@ -59,7 +56,7 @@ def main():
                 params = ("all" if extra else "without-restarts",)
             elif args.entry == "reconstruction-existing" and not extra:
                 params = ("existing-without-restarts",)
-        cp = run.compile("single-suite", sorted(sources), run.classpath)
+        cp = compile_integration(run, args.entry.startswith("reconstruction-"))
         passed = run.stage("suite", main_class, cp, params, flags=(*args.java_option, *FLAGS), limit=720, extra=extra)
         log = args.results / "suite.log"
         if args.entry in ("reads", "mutations"):

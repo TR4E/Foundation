@@ -49,7 +49,7 @@ public final class MemoryReservationRecoveryTest {
 
             if (expirePayload) {
                 storage.saveWithExpiry(owner.getId(), owner, 1L);
-                CacheFixture.await(Duration.ofSeconds(3L), () -> storage.isExpired(owner.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(3L), () -> storage.isExpired(owner.getId()));
 
                 assertTrue(storage.isExpired(owner.getId()));
                 assertTrue(storage.contains(owner.getId()));
@@ -70,7 +70,7 @@ public final class MemoryReservationRecoveryTest {
                 assertNull(contender.findById(owner.getId()).orElseThrow().getMemory());
 
                 storage.saveWithExpiry(duplicate.getId(), duplicate, 1L);
-                CacheFixture.await(Duration.ofSeconds(3L), () -> storage.isExpired(duplicate.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(3L), () -> storage.isExpired(duplicate.getId()));
                 contender.expireRedis(() -> false);
 
                 assertTrue(index.get("in-use").isEmpty());

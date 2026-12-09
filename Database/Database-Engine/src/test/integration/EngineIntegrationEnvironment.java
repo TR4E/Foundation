@@ -23,10 +23,12 @@ import me.trae.foundation.database.redis.driver.RedisDriver;
 import me.trae.foundation.database.redis.storage.RedisStorageProvider;
 import org.jooq.impl.DSL;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
@@ -90,6 +92,18 @@ final class EngineIntegrationEnvironment implements AutoCloseable {
         holder.delete(item, () -> {}, error -> fail("Delete failed", error));
     }
 
+    static void await(final Duration timeout, final BooleanSupplier condition) throws InterruptedException {
+        final long deadline = System.nanoTime() + timeout.toNanos();
+
+        while (!condition.getAsBoolean()) {
+            if (System.nanoTime() >= deadline) {
+                fail("Condition did not converge within %s".formatted(timeout));
+            }
+
+            Thread.sleep(10L);
+        }
+    }
+
     private void cleanRedis(final RedisDriver driver) {
         final List<String> keyList = new ArrayList<>();
         final ScanArgs scan = ScanArgs.Builder.matches("*%s*".formatted(this.namespace));
@@ -132,12 +146,16 @@ final class EngineIntegrationEnvironment implements AutoCloseable {
         @Override
         public void close() {
             try {
-                if (this.redis != null) {
-                    this.redis.close();
-                }
+                this.engine.close();
             } finally {
-                if (this.postgres != null) {
-                    this.postgres.close();
+                try {
+                    if (this.redis != null) {
+                        this.redis.close();
+                    }
+                } finally {
+                    if (this.postgres != null) {
+                        this.postgres.close();
+                    }
                 }
             }
         }

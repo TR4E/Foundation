@@ -70,7 +70,7 @@ public final class CacheExpirationExtended {
         RoundSixFaults.awaitBackend(node, true);
         assertEquals(deadline, node.redis.getCommands().zrangeWithScores(key, 0, -1).getFirst().getScore());
         assertEquals(10, redis.getAndRefresh(item.getId(), 1L).orElseThrow().getCount());
-        CacheFixture.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
+        EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
         holder.expireRedis(() -> false);
         assertEquals(0L, node.redis.getCommands().zcard(key));
         assertFalse(redis.contains(item.getId()));
@@ -96,13 +96,13 @@ public final class CacheExpirationExtended {
         assertTrue(redis.contains(item.getId()));
         Thread.sleep(Math.max(0L, TimeUnit.NANOSECONDS.toMillis(starting + Duration.ofMinutes(5L).minusSeconds(1L).toNanos() - System.nanoTime())));
         assertTrue(local.contains(item.getId()));
-        CacheFixture.await(Duration.ofSeconds(35L), () -> !local.contains(item.getId()));
+        EngineIntegrationEnvironment.await(Duration.ofSeconds(35L), () -> !local.contains(item.getId()));
         final long localElapsed = System.nanoTime() - starting;
         assertTrue(localElapsed >= holder.getLocalCacheTTL().toNanos());
         assertTrue(redis.contains(item.getId()));
         Thread.sleep(Math.max(0L, TimeUnit.NANOSECONDS.toMillis(starting + Duration.ofMinutes(10L).minusSeconds(1L).toNanos() - System.nanoTime())));
         assertTrue(redis.contains(item.getId()));
-        CacheFixture.await(Duration.ofSeconds(35L), () -> !redis.contains(item.getId()));
+        EngineIntegrationEnvironment.await(Duration.ofSeconds(35L), () -> !redis.contains(item.getId()));
         final long redisElapsed = System.nanoTime() - starting;
         assertTrue(redisElapsed >= holder.getRedisCacheTTL().toNanos());
         assertEquals(1L, CacheFixture.rows(node, environment.namespace, item.getId()));
@@ -118,7 +118,7 @@ public final class CacheExpirationExtended {
         for (int index = 0; index < 1025; index++) {
             EngineIntegrationEnvironment.save(holder, CacheFixture.item("item-%d".formatted(index)));
         }
-        CacheFixture.await(Duration.ofSeconds(5L), () -> redis.findExpired(1025).size() == 1025);
+        EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> redis.findExpired(1025).size() == 1025);
         assertEquals(1025L, node.redis.getCommands().zcard(expiry));
         final long start = System.nanoTime();
 

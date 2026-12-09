@@ -10,6 +10,9 @@ import org.junit.jupiter.api.Timeout;
 import static me.trae.foundation.database.engine.integration.NumericalFixture.DISTRIBUTED;
 import static me.trae.foundation.database.engine.integration.NumericalFixture.TENANT;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 @Timeout(25)
 final class UnifiedShutdownResourceTest {
@@ -17,7 +20,7 @@ final class UnifiedShutdownResourceTest {
     @Test
     void rejectedDistributedHolderConstructionDoesNotAllocateBackendResources() {
         try (final EngineIntegrationEnvironment environment = new EngineIntegrationEnvironment()) {
-            final Node node = environment.open(TENANT, DISTRIBUTED);
+            final Node node = environment.open(TENANT, DISTRIBUTED, driver -> spy(driver));
             final String table = "public." + environment.namespace;
             final String channel = "%s:coherence:%d".formatted(environment.namespace, node.redis.getSettings().getDatabase());
 
@@ -37,6 +40,7 @@ final class UnifiedShutdownResourceTest {
                     () -> assertFalse(createdTable, "Rejected Holder construction created a PostgreSQL table"),
                     () -> assertEquals(0L, subscriberCount, "Rejected Holder construction opened Redis subscriptions")
             );
+            verify(node.redis, never()).openPubSub();
         }
     }
 

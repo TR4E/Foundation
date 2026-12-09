@@ -15,7 +15,8 @@ $javac = Join-Path $JavaHome 'bin/javac.exe'
 if ((& $javac -version) -notmatch '^javac 25(?:\.|\s|$)' -or $LASTEXITCODE -ne 0) { throw 'Pass a JDK 25 installation.' }
 $env:JAVA_HOME = $JavaHome
 $env:MAVEN_OPTS = '-Xmx512m -XX:+UseG1GC'
-$env:JDK_JAVA_OPTIONS = '-Xmx1g -XX:+UseG1GC'
+$env:JAVA_TOOL_OPTIONS = '-Xmx512m'
+$env:JDK_JAVA_OPTIONS = '-Xmx192m -XX:+UseG1GC'
 $database = Join-Path $state.scratch 'HEAD/Database'
 $test = Join-Path $database 'Database-Engine/src/test'
 $label = $Phase.ToLowerInvariant()
@@ -30,7 +31,7 @@ if (!$dockerRunner.Contains($original)) { throw 'Could not scope disposable cont
 $dockerRun = [regex]'(?m)^(\s*)docker run --rm --pull never -d --name '
 if ($dockerRun.Matches($dockerRunner).Count -ne 2) { throw 'Could not cap both archived Docker backends.' }
 $dockerRunner = $dockerRunner.Replace($original, ('$suffix = ''{0}''' -f $suffix))
-$dockerRun.Replace($dockerRunner, ('${1}docker run --rm --pull never -d --cpus 1 --memory 256m --memory-swap 256m --pids-limit 256 --label "{0}" --name ' -f $ownership)) | Set-Content -LiteralPath $runner
+$dockerRun.Replace($dockerRunner, ('$1docker run --rm --pull never -d --cpus 1 --memory 256m --memory-swap 256m --pids-limit 256 --label "{0}" --name ' -f $ownership)) | Set-Content -LiteralPath $runner
 
 if ($Phase -eq 'Final') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'RoundFiveIntegrityTest.java') -Destination (Join-Path $test 'integration')

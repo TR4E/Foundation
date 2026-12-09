@@ -40,11 +40,11 @@ final class LocalCacheTest {
                 final long admitted = System.nanoTime();
                 Thread.sleep(1100L);
                 holder.findById(item.getId(), Tier.LOCAL).orElseThrow().setCount(99);
-                CacheFixture.await(Duration.ofSeconds(3L), () -> System.nanoTime() - admitted >= ttl.toNanos());
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(3L), () -> System.nanoTime() - admitted >= ttl.toNanos());
                 holder.expireLocal();
                 assertEquals(10, local.get(item.getId()).orElseThrow().getCount());
 
-                CacheFixture.await(Duration.ofSeconds(4L), () -> {
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(4L), () -> {
                     holder.expireLocal();
                     return !local.contains(item.getId());
                 });
@@ -141,7 +141,7 @@ final class LocalCacheTest {
                 assertTrue(holder.isPinnedById(item.getId()));
                 assertEquals(10, local.get(item.getId()).orElseThrow().getCount());
                 holder.unpin(item);
-                CacheFixture.await(Duration.ofSeconds(3L), () -> {
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(3L), () -> {
                     holder.expireLocal();
                     return !local.contains(item.getId());
                 });

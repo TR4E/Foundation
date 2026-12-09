@@ -21,9 +21,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.function.BooleanSupplier;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 @UtilityClass
 final class CacheFixture {
@@ -59,16 +56,6 @@ final class CacheFixture {
 
     static int value(final Node node, final String table, final UUID id) {
         return node.postgres.getContext().fetchSingle("select count from {0} where id = {1}", DSL.name("public", table), DSL.val(id)).get(0, Integer.class);
-    }
-
-    static void await(final Duration timeout, final BooleanSupplier condition) throws InterruptedException {
-        final long deadline = System.nanoTime() + timeout.toNanos();
-
-        while (!condition.getAsBoolean()) {
-            assertTrue(System.nanoTime() < deadline, "Condition did not converge within %s".formatted(timeout));
-
-            Thread.sleep(10L);
-        }
     }
 
     static ScheduledExecutorService scheduler(final DatabaseEngine engine, final String field) throws ReflectiveOperationException {

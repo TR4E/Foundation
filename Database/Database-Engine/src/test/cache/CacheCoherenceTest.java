@@ -54,13 +54,13 @@ public final class CacheCoherenceTest {
                 EngineIntegrationEnvironment.save(holder, item);
                 holder.pin(holder.findById(item.getId()).orElseThrow());
                 remote(environment.namespace, item.getId(), "update");
-                CacheFixture.await(Duration.ofSeconds(5L), () -> !local.contains(item.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> !local.contains(item.getId()));
                 assertTrue(holder.isPinnedById(item.getId()));
                 assertEquals(42, holder.findById(item.getId()).orElseThrow().getCount());
                 assertEquals(42, local.get(item.getId()).orElseThrow().getCount());
 
                 remote(environment.namespace, item.getId(), "delete");
-                CacheFixture.await(Duration.ofSeconds(5L), () -> !holder.isPinnedById(item.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> !holder.isPinnedById(item.getId()));
                 assertFalse(local.contains(item.getId()));
                 assertEquals(0L, CacheFixture.rows(node, environment.namespace, item.getId()));
                 assertEquals(0L, node.redis.getCommands().zcard(CacheFixture.redis(holder).getNamespace() + ":cache:expiry"));
@@ -91,7 +91,7 @@ public final class CacheCoherenceTest {
                 assertEquals(item.getId(), holder.findByCondition(Properties.MEMORY, Condition.equalTo("initial"), Tier.LOCAL).orElseThrow().getId());
 
                 remote(environment.namespace, item.getId(), "memory");
-                CacheFixture.await(Duration.ofSeconds(5L), () -> !local.contains(item.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> !local.contains(item.getId()));
 
                 assertTrue(holder.isPinnedById(item.getId()));
                 assertEquals("initial", old.getMemory());
@@ -122,7 +122,7 @@ public final class CacheCoherenceTest {
                 final Item old = peer.findById(item.getId()).orElseThrow();
                 peer.pin(old);
                 EngineIntegrationEnvironment.update(source, item, updated -> updated.setCount(42));
-                CacheFixture.await(Duration.ofSeconds(5L), () -> !local.contains(item.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> !local.contains(item.getId()));
                 assertEquals(42, CacheFixture.value(writer, environment.namespace, item.getId()));
 
                 assertThrows(ConcurrentModificationException.class, () -> peer.pin(old));
@@ -204,7 +204,7 @@ public final class CacheCoherenceTest {
                     peer.expireLocal();
                     assertEquals(2L, TargetedRoutingTest.subscribers(reader, "%s:coherence:0:%s".formatted(environment.namespace, item.getId())));
                     EngineIntegrationEnvironment.update(source, item, entity -> entity.setCount(42));
-                    CacheFixture.await(Duration.ofSeconds(5L), () -> !local.contains(item.getId()));
+                    EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> !local.contains(item.getId()));
                 } finally {
                     resume.countDown();
                 }
@@ -250,7 +250,7 @@ public final class CacheCoherenceTest {
                 try {
                     assertTrue(captured.await(10L, TimeUnit.SECONDS));
                     EngineIntegrationEnvironment.update(source, item, entity -> entity.setCount(84));
-                    CacheFixture.await(Duration.ofSeconds(5L), () -> !local.contains(item.getId()));
+                    EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> !local.contains(item.getId()));
                     assertFalse(CacheFixture.pins(peer).contains(initial));
                     assertEquals(84, CacheFixture.value(writer, environment.namespace, item.getId()));
                     assertEquals(84, CacheFixture.redis(source).get(item.getId()).orElseThrow().getCount());
@@ -401,7 +401,7 @@ public final class CacheCoherenceTest {
     static boolean rendezvous(final Path ready, final Path other) {
         try {
             Files.createFile(ready);
-            CacheFixture.await(Duration.ofSeconds(20L), () -> Files.exists(other));
+            EngineIntegrationEnvironment.await(Duration.ofSeconds(20L), () -> Files.exists(other));
         } catch (final InterruptedException exception) {
             Thread.currentThread().interrupt();
             fail("Expiration barrier interrupted", exception);

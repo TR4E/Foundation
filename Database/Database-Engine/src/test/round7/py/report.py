@@ -101,7 +101,7 @@ previous = test_totals(log("numerical-previous-tests.log"))
 phases = {row["phase"]: row["exit_code"] for row in csv.DictReader(log("phases.csv").splitlines())}
 baseline = baseline_passed(root, phases) and junit_passed(root / "numerical-previous-tests.log", 5)
 checks = [
-    ("Original regression", baseline, bool(surefire) and regression["found"] is not None),
+    ("Original regression", baseline, bool(log("reactor-cases.csv")) and regression["found"] is not None),
     ("Tier, tenant and numeric matrix", passed("numericalMutationsMatchAuthoritativeState", 22), "numericalMutationsMatchAuthoritativeState" in cases),
     ("Bounds and missing state", all(passed(n) for n in ("boundsAndNonFiniteValuesFailOnceWithoutPersisting", "nullMissingAndDeletedCountersRemainUnchanged", "unsupportedNumberIsRejectedAndMemoryRemainsOutsidePostgres", "coalescedRoundingAndCancellationPreserveAuthoritativeRevisionAndDeltas")), "boundsAndNonFiniteValuesFailOnceWithoutPersisting" in cases),
     ("Immediate property eligibility", passed("immediateRejectsUnregisteredDescriptorEvenIfItAliasesARegisteredField"), "immediateRejectsUnregisteredDescriptorEvenIfItAliasesARegisteredField" in cases),

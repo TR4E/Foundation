@@ -29,66 +29,69 @@ public final class RunDatabaseBenchmark {
     private static final int DATASET_SIZE = 2_000;
 
     public static void main(final String[] arguments) throws InterruptedException {
-        System.err.printf("Java %s, processors %d, JVM flags %s, %d entities per phase%n", Runtime.version(),
-                Runtime.getRuntime().availableProcessors(), ManagementFactory.getRuntimeMXBean().getInputArguments(), DATASET_SIZE);
+        final int size = arguments.length == 0 ? DATASET_SIZE : Integer.parseInt(arguments[0]);
+        final int[] workerCounts = arguments.length == 0 ? WORKER_COUNTS : new int[]{1};
 
-        warmUp();
+        System.err.printf("Java %s, processors %d, JVM flags %s, %d entities per phase%n", Runtime.version(),
+                Runtime.getRuntime().availableProcessors(), ManagementFactory.getRuntimeMXBean().getInputArguments(), size);
+
+        warmUp(Math.min(128, size));
 
         BenchmarkPhase.printHeader();
 
-        for (final int workers : WORKER_COUNTS) {
-            runLocal(workers);
-            runPostgres(workers);
-            runDistributed(workers);
+        for (final int workers : workerCounts) {
+            runLocal(workers, size);
+            runPostgres(workers, size);
+            runDistributed(workers, size);
         }
     }
 
-    private static void runLocal(final int workers) throws InterruptedException {
+    private static void runLocal(final int workers, final int size) throws InterruptedException {
         try (final EngineIntegrationEnvironment environment = new EngineIntegrationEnvironment()) {
             final ItemHolder holder = environment.open("benchmark", Set.of(Tier.LOCAL)).holder(TenantScope.SHARED, CoherenceScope.STANDALONE);
 
-            for (int index = 0; index < DATASET_SIZE; index++) {
+            for (int index = 0; index < size; index++) {
                 EngineIntegrationEnvironment.save(holder, item(index));
             }
 
-            BenchmarkPhase.run("local-warm-id", workers, DATASET_SIZE * 64, List.of(), index -> checkId(holder, index % DATASET_SIZE));
+            BenchmarkPhase.run("local-warm-id", workers, size * 64, List.of(), index -> checkId(holder, index % size));
         }
     }
 
-    private static void runPostgres(final int workers) throws InterruptedException {
+    private static void runPostgres(final int workers, final int size) throws InterruptedException {
         try (final EngineIntegrationEnvironment environment = new EngineIntegrationEnvironment()) {
             final Node node = environment.open("benchmark", Set.of(Tier.POSTGRES));
             final ItemHolder holder = node.holder(TenantScope.SHARED, CoherenceScope.STANDALONE);
 
-            seed(node, environment.namespace, DATASET_SIZE);
+            seed(node, environment.namespace, size);
 
-            BenchmarkPhase.run("postgres-id", workers, DATASET_SIZE, List.of(pool(node)), index -> checkId(holder, index));
+            BenchmarkPhase.run("postgres-id", workers, size, List.of(pool(node)), index -> checkId(holder, index));
         }
     }
 
-    private static void runDistributed(final int workers) throws InterruptedException {
+    private static void runDistributed(final int workers, final int size) throws InterruptedException {
         try (final EngineIntegrationEnvironment environment = new EngineIntegrationEnvironment()) {
             final Node first = environment.open("benchmark", DISTRIBUTED_TIERS);
             final Node second = environment.open("benchmark", DISTRIBUTED_TIERS);
             final List<ItemHolder> holders = List.of(first.holder(TenantScope.SHARED, CoherenceScope.DISTRIBUTED), second.holder(TenantScope.SHARED, CoherenceScope.DISTRIBUTED));
             final List<HikariPoolMXBean> pools = List.of(pool(first), pool(second));
 
-            seed(first, environment.namespace, DATASET_SIZE);
+            seed(first, environment.namespace, size);
 
-            BenchmarkPhase.run("distributed-cold-id", workers, DATASET_SIZE, pools, index -> checkId(holders.get(index % 2), index));
+            BenchmarkPhase.run("distributed-cold-id", workers, size, pools, index -> checkId(holders.get(index % 2), index));
 
-            for (int index = 0; index < DATASET_SIZE; index++) {
+            for (int index = 0; index < size; index++) {
                 checkId(holders.get(index % 2), index);
             }
 
-            BenchmarkPhase.run("distributed-warm-id", workers, DATASET_SIZE * 2, pools, index -> checkId(holders.get(index % 2), index % DATASET_SIZE));
-            BenchmarkPhase.run("distributed-redis-index", workers, DATASET_SIZE, pools, index -> {
+            BenchmarkPhase.run("distributed-warm-id", workers, size * 2, pools, index -> checkId(holders.get(index % 2), index % size));
+            BenchmarkPhase.run("distributed-redis-index", workers, size, pools, index -> {
                 final Item found = holders.get(index % 2).findByProperty(Properties.CODE, "code-%d".formatted(index), Tier.REDIS).orElseThrow();
 
                 assertEquals(new UUID(0L, index), found.getId());
             });
 
-            final int updates = DATASET_SIZE / 2;
+            final int updates = size / 2;
             final int failed = BenchmarkPhase.run("distributed-indexed-update", workers, updates, pools, index -> EngineIntegrationEnvironment.update(holders.get(index % 2), new Item(new UUID(0L, index)), entry -> {
                 entry.setGroup("after");
                 entry.setCount(entry.getCount() + 1);
@@ -100,14 +103,14 @@ public final class RunDatabaseBenchmark {
         }
     }
 
-    private static void warmUp() {
+    private static void warmUp(final int size) {
         try (final EngineIntegrationEnvironment environment = new EngineIntegrationEnvironment()) {
             final Node node = environment.open("warmup", DISTRIBUTED_TIERS);
             final ItemHolder holder = node.holder(TenantScope.SHARED, CoherenceScope.DISTRIBUTED);
 
-            seed(node, environment.namespace, 128);
+            seed(node, environment.namespace, size);
 
-            for (int index = 0; index < 128; index++) {
+            for (int index = 0; index < size; index++) {
                 checkId(holder, index);
                 checkId(holder, index);
 

@@ -2,10 +2,12 @@ package me.trae.foundation.database.engine.integration;
 
 import io.lettuce.core.pubsub.StatefulRedisPubSubConnection;
 import me.trae.foundation.database.api.coherence.CoherenceScope;
+import me.trae.foundation.database.api.query.Condition;
 import me.trae.foundation.database.api.tenant.TenantScope;
 import me.trae.foundation.database.api.tier.Tier;
 import me.trae.foundation.database.engine.integration.EngineIntegrationEnvironment.Item;
 import me.trae.foundation.database.engine.integration.EngineIntegrationEnvironment.ItemHolder;
+import me.trae.foundation.database.engine.integration.EngineIntegrationEnvironment.Node;
 import me.trae.foundation.database.engine.integration.EngineIntegrationEnvironment.Properties;
 import me.trae.foundation.database.redis.driver.RedisDriver;
 import org.junit.jupiter.api.Test;
@@ -25,35 +27,41 @@ final class MissedInvalidationTest {
     void warmLocalReadRefreshesAfterSubscriberMissesRealPublication() {
         try (final EngineIntegrationEnvironment environment = new EngineIntegrationEnvironment()) {
             final Set<Tier> tiers = Set.of(Tier.LOCAL, Tier.REDIS, Tier.POSTGRES);
-            final ItemHolder writer = environment.open("writer", tiers).holder(TenantScope.SHARED, CoherenceScope.DISTRIBUTED);
-            final Item item = new Item(UUID.randomUUID());
-
-            item.setCode("id");
-            item.setGroup("before");
-
-            EngineIntegrationEnvironment.save(writer, item);
-
+            final Node source = environment.open("writer", tiers);
             final AtomicReference<StatefulRedisPubSubConnection<String, byte[]>> subscription = new AtomicReference<>();
-            final ItemHolder reader = environment.open("reader", tiers, original -> observeSubscription(original, subscription)).holder(TenantScope.SHARED, CoherenceScope.DISTRIBUTED);
+            final Node copy = environment.open("reader", tiers, original -> observeSubscription(original, subscription));
 
-            assertEquals("before", reader.findById(item.getId()).orElseThrow().getGroup());
-            assertEquals("before", reader.findById(item.getId(), Tier.LOCAL).orElseThrow().getGroup());
+            try (source.engine; copy.engine) {
+                final ItemHolder writer = source.holder(TenantScope.SHARED, CoherenceScope.DISTRIBUTED);
+                final ItemHolder reader = copy.holder(TenantScope.SHARED, CoherenceScope.DISTRIBUTED);
+                final Item item = new Item(UUID.randomUUID());
 
-            final StatefulRedisPubSubConnection<String, byte[]> connection = subscription.get();
+                item.setCode("id");
+                item.setGroup("before");
+                EngineIntegrationEnvironment.save(writer, item);
 
-            assertNotNull(connection);
+                assertEquals("before", reader.findById(item.getId()).orElseThrow().getGroup());
+                assertEquals("before", reader.findById(item.getId(), Tier.LOCAL).orElseThrow().getGroup());
 
-            final String channel = "%s:coherence:0".formatted(environment.namespace);
+                final StatefulRedisPubSubConnection<String, byte[]> connection = subscription.get();
 
-            connection.sync().unsubscribe(channel);
+                assertNotNull(connection);
 
-            EngineIntegrationEnvironment.update(writer, item, changed -> changed.setGroup("after"));
+                final String channel = "%s:coherence:0:%s".formatted(environment.namespace, item.getId());
 
-            connection.sync().subscribe(channel);
+                assertEquals(2L, source.redis.getCommands().pubsubNumsub(channel).get(channel));
+                connection.sync().unsubscribe(channel);
+                assertEquals(1L, source.redis.getCommands().pubsubNumsub(channel).get(channel));
 
-            assertEquals("after", reader.findById(item.getId(), Tier.LOCAL).orElseThrow().getGroup());
-            assertTrue(reader.findByProperty(Properties.GROUP, "before", Tier.LOCAL).isEmpty());
-            assertEquals(item.getId(), reader.findByProperty(Properties.GROUP, "after", Tier.REDIS).orElseThrow().getId());
+                EngineIntegrationEnvironment.update(writer, item, changed -> changed.setGroup("after"));
+
+                assertEquals(item.getId(), reader.findByCondition(Properties.GROUP, Condition.equalTo("before"), Tier.LOCAL).orElseThrow().getId());
+                connection.sync().subscribe(channel);
+
+                assertEquals("after", reader.findById(item.getId(), Tier.LOCAL).orElseThrow().getGroup());
+                assertTrue(reader.findByProperty(Properties.GROUP, "before", Tier.LOCAL).isEmpty());
+                assertEquals(item.getId(), reader.findByProperty(Properties.GROUP, "after", Tier.REDIS).orElseThrow().getId());
+            }
         }
     }
 

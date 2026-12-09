@@ -58,7 +58,7 @@ final class RedisCacheTest {
                 final double refreshed = writer.redis.getCommands().zrangeWithScores(expiry, 0, -1).getFirst().getScore();
                 assertTrue(refreshed > first);
                 assertFalse(redis.isExpired(item.getId()));
-                CacheFixture.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
 
                 try (final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
                     final Future<?> a = executor.submit(() -> holder.expireRedis(() -> false));
@@ -107,7 +107,7 @@ final class RedisCacheTest {
                 EngineIntegrationEnvironment.save(holder, item);
                 holder.incrementBuffered(item, Properties.COUNT, 9);
                 holder.decrementBuffered(item, Properties.COUNT, 2);
-                CacheFixture.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
                 holder.expireRedis(() -> false);
                 holder.expireLocal();
                 assertFalse(redis.contains(item.getId()));
@@ -136,7 +136,7 @@ final class RedisCacheTest {
                 CacheFixture.scheduler(engine, "cacheExpirationScheduler").shutdown();
                 EngineIntegrationEnvironment.save(holder, item);
 
-                CacheFixture.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
                 final AtomicInteger candidates = new AtomicInteger(0);
                 holder.expireRedis(() -> {
                     candidates.incrementAndGet();
@@ -150,7 +150,7 @@ final class RedisCacheTest {
                 assertFalse(redis.isExpired(item.getId()));
 
                 redis.getAndRefresh(item.getId(), 1L);
-                CacheFixture.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
                 holder.expireRedis(() -> {
                     candidates.incrementAndGet();
                     EngineIntegrationEnvironment.update(holder, item, updated -> updated.setCount(21));
@@ -162,7 +162,7 @@ final class RedisCacheTest {
                 assertEquals(21, CacheFixture.value(node, environment.namespace, item.getId()));
 
                 redis.getAndRefresh(item.getId(), 1L);
-                CacheFixture.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
                 holder.expireRedis(() -> {
                     candidates.incrementAndGet();
                     EngineIntegrationEnvironment.delete(holder, item);
@@ -187,7 +187,7 @@ final class RedisCacheTest {
                 final RoundSixPostgresRetryChecks.Borrows borrows = RoundSixPostgresRetryChecks.track(node);
                 CacheFixture.scheduler(engine, "cacheExpirationScheduler").shutdown();
                 EngineIntegrationEnvironment.save(holder, item);
-                CacheFixture.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
 
                 try (final Connection first = borrows.acquire(); final Connection second = borrows.acquire(); final Connection third = borrows.acquire(); final Connection fourth = borrows.acquire()) {
                     assertThrows(org.jooq.exception.DataAccessException.class, () -> holder.expireRedis(() -> false));
@@ -215,7 +215,7 @@ final class RedisCacheTest {
                 final Path peer = signals.resolve("peer");
                 CacheFixture.scheduler(engine, "cacheExpirationScheduler").shutdown();
                 EngineIntegrationEnvironment.save(holder, item);
-                CacheFixture.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> redis.isExpired(item.getId()));
 
                 final Process child = CacheCoherenceTest.child(environment.namespace, item.getId(), "expire", peer.toString(), parent.toString());
                 try {

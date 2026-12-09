@@ -4,19 +4,19 @@
 
 **Tested technical assessment 100/100. Tested release gate passed.** All 86 original cases passed before any new tests were introduced. The final combined suite passed **90/90**, including all four added tests. There were zero failures, skips, or blocked cases. No new confirmed production defects were identified within the tested scope. The historical distributed warm-read slowdown did not reproduce.
 
-| Measure | Outcome |
-| --- | ---: |
-| Baseline original cases | 86/86 passed |
-| Final original cases | 86/86 passed |
-| Final new cases | 4/4 passed |
-| Final failed / skipped / blocked | 0 / 0 / 0 |
-| Confirmed new production defects | 0 |
-| Confirmed throughput regressions | 0 |
-| Recorded benchmark runs | 20 |
-| Measured benchmark operations / errors | 4,764,721 / 0 |
-| Discarded warm-up operations / errors | 887,850 / 0 |
-| Measured benchmark duration | 100.10 seconds |
-| Campaign wall time to final regression | 27.33 minutes |
+| Measure                                |        Outcome |
+|----------------------------------------|---------------:|
+| Baseline original cases                |   86/86 passed |
+| Final original cases                   |   86/86 passed |
+| Final new cases                        |     4/4 passed |
+| Final failed / skipped / blocked       |      0 / 0 / 0 |
+| Confirmed new production defects       |              0 |
+| Confirmed throughput regressions       |              0 |
+| Recorded benchmark runs                |             20 |
+| Measured benchmark operations / errors |  4,764,721 / 0 |
+| Discarded warm-up operations / errors  |    887,850 / 0 |
+| Measured benchmark duration            | 100.10 seconds |
+| Campaign wall time to final regression |  27.33 minutes |
 
 The wall time includes archive preparation, compilation, benchmark fixture setup, cooldowns, diagnostics, and the two regression passes. The added workload budget covered two concurrency scenarios, two rejection or recovery scenarios, and three dedicated retention workloads. Benchmark operations and churn iterations remain separate from the test count. [Test results](../csv/test-results.csv), [environment and budgets](environment.txt).
 
@@ -24,35 +24,35 @@ Docker Desktop was stopped initially and was started without restarting it or ch
 
 ## B. Module assessment
 
-| Module | Original tests | New tests | Final passed | Failed | Verified score |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Database-API | 4 | 0 | 4 | 0 | 10/10 |
-| Database-Local | 5 | 0 | 5 | 0 | 10/10 |
-| Database-Redis | 11 | 0 | 11 | 0 | 10/10 |
-| Database-Postgres | 9 | 0 | 9 | 0 | 10/10 |
-| Database-Concurrency | 5 | 0 | 5 | 0 | 10/10 |
-| Database-Engine | 52 | 4 | 56 | 0 | 10/10 |
-| **Total** | **86** | **4** | **90** | **0** | **10/10** |
+| Module               | Original tests | New tests | Final passed | Failed | Verified score |
+|----------------------|---------------:|----------:|-------------:|-------:|---------------:|
+| Database-API         |              4 |         0 |            4 |      0 |          10/10 |
+| Database-Local       |              5 |         0 |            5 |      0 |          10/10 |
+| Database-Redis       |             11 |         0 |           11 |      0 |          10/10 |
+| Database-Postgres    |              9 |         0 |            9 |      0 |          10/10 |
+| Database-Concurrency |              5 |         0 |            5 |      0 |          10/10 |
+| Database-Engine      |             52 |         4 |           56 |      0 |          10/10 |
+| **Total**            |         **86** |     **4** |       **90** |  **0** |      **10/10** |
 
 The final count is 42 Maven Surefire cases and 48 cross-module integration cases. Engine's total includes eight Surefire cases. No module had a deduction under the verified rubric. [Baseline Surefire](../csv/baseline-surefire.csv), [baseline integration](baseline-integration.txt), [final Surefire](../csv/final-surefire.csv), [final integration](final-integration.txt).
 
 ## C. Technical quality assessment
 
-| Category | Evidence | Verified score |
-| --- | --- | ---: |
-| Functional correctness | Original tier matrix, CRUD, properties, lifecycle and registration pass | 100/100 |
-| Data integrity | Durable row counts, exact increments, revision progression, rejected working-copy isolation | 100/100 |
-| Thread safety | Original concurrency suite, per-key cleanup, and mixed-property mutations pass | 100/100 |
-| Distributed concurrency | Cross-instance exclusion, revision-conflict handling, and update/delete contention pass | 100/100 |
-| Cache consistency | Original missed invalidation and cross-instance checks pass, with added warm-reader visibility checks | 100/100 |
-| Index correctness | Contention, rollback, converter equality, deleted ownership reuse, and cycle cleanup pass | 100/100 |
-| Tenant isolation | Original shared and isolated namespace and persistence checks pass | 100/100 |
-| Serialization and ValueConverters | Original native UUID, binary equality, null transition, and converter tests pass | 100/100 |
-| Fault tolerance | Original restart, lease, and pool tests pass, with added repeated connection replacement | 100/100 |
-| Crash recovery | Original post-commit crash and stale reservation regression cases pass | 100/100 |
-| Resource management | Original cleanup tests and new bounded retention and lifecycle checks pass | 100/100 |
-| **Overall verified technical score** | **Equal-weight mean of the eleven verified categories** | **100/100** |
-| Tested release gate | Separate assessment of verified release criteria | **Passed** |
+| Category                             | Evidence                                                                                              | Verified score |
+|--------------------------------------|-------------------------------------------------------------------------------------------------------|---------------:|
+| Functional correctness               | Original tier matrix, CRUD, properties, lifecycle and registration pass                               |        100/100 |
+| Data integrity                       | Durable row counts, exact increments, revision progression, rejected working-copy isolation           |        100/100 |
+| Thread safety                        | Original concurrency suite, per-key cleanup, and mixed-property mutations pass                        |        100/100 |
+| Distributed concurrency              | Cross-instance exclusion, revision-conflict handling, and update/delete contention pass               |        100/100 |
+| Cache consistency                    | Original missed invalidation and cross-instance checks pass, with added warm-reader visibility checks |        100/100 |
+| Index correctness                    | Contention, rollback, converter equality, deleted ownership reuse, and cycle cleanup pass             |        100/100 |
+| Tenant isolation                     | Original shared and isolated namespace and persistence checks pass                                    |        100/100 |
+| Serialization and ValueConverters    | Original native UUID, binary equality, null transition, and converter tests pass                      |        100/100 |
+| Fault tolerance                      | Original restart, lease, and pool tests pass, with added repeated connection replacement              |        100/100 |
+| Crash recovery                       | Original post-commit crash and stale reservation regression cases pass                                |        100/100 |
+| Resource management                  | Original cleanup tests and new bounded retention and lifecycle checks pass                            |        100/100 |
+| **Overall verified technical score** | **Equal-weight mean of the eleven verified categories**                                               |    **100/100** |
+| Tested release gate                  | Separate assessment of verified release criteria                                                      |     **Passed** |
 
 The previous methodology scores checks within the tested scope. Performance measurements and unverified production-scale capabilities carry no points in this rubric.
 
@@ -61,9 +61,9 @@ The previous methodology scores checks within the tested scope. Performance meas
 The historical 1,000-worker difference was −48.8% across two approximately 4,000-operation bursts. The archived round-four results also independently reconcile to 580,000 operations, 48 phases, zero errors, a 164.38 MiB sampled heap peak, and an 85.58 MiB non-heap peak. [Historical R3](../../round3/csv/benchmark-results-round3.csv), [historical R4](../../round4/csv/benchmark-results.csv), [historical mutations](../../round4/csv/benchmark-mutations.csv).
 
 | Workers | R3 median ops/s | R4 median ops/s | Difference | R3 / R4 median P99 |
-| ---: | ---: | ---: | ---: | ---: |
-| 1 | 2,161.37 | 1,951.16 | −9.73% | 0.996 / 1.289 ms |
-| 1,000 | 85,099.91 | 90,074.70 | +5.85% | 40.253 / 32.603 ms |
+|--------:|----------------:|----------------:|-----------:|-------------------:|
+|       1 |        2,161.37 |        1,951.16 |     −9.73% |   0.996 / 1.289 ms |
+|   1,000 |       85,099.91 |       90,074.70 |     +5.85% | 40.253 / 32.603 ms |
 
 The ranges overlapped at both worker counts. R4 allocated more bytes per completed read in every paired run. The converter comparison path is a probable contributor to that allocation increase. The comparison does not support it as the cause of the historical throughput difference. There was one Redis HGET per measured call and zero active PostgreSQL connections during measured warm reads. The [benchmark analysis](benchmark-analysis.md) has all 20 individual rows in their actual execution order, paired differences, means, standard deviations, IQRs, CVs, allocation and CPU metrics, GC and contention observations, and instrumentation limits.
 
@@ -71,16 +71,16 @@ The ranges overlapped at both worker counts. R4 allocated more bytes per complet
 
 The steady workload ran approximately 180 seconds with 2,000 active entities and ten virtual workers. It completed **88,413 reads and 1,401 updates**, below the 90,000-call cap. PostgreSQL independently returned 2,000 rows and 1,401 total committed increments. The workload included three natural collections totaling 3 ms. The process-wide allocated-byte counter advanced by approximately 562 MiB during the active window, or 3.12 MiB/s.
 
-| Measurement | Observed |
-| --- | ---: |
-| Initial steady retained heap after forced GC | 16.045 MiB |
-| Peak sampled steady heap | 166.30 MiB |
-| Steady heap immediately before cleanup GC | 141.79 MiB |
-| Steady retained heap after cleanup GC | 16.221 MiB |
-| Peak sampled steady non-heap | 79.28 MiB |
-| Committed heap at all steady samples | 256 MiB |
-| Peak sampled PostgreSQL active and waiting | 2 active, 0 waiting |
-| Steady Redis clients | 4 |
+| Measurement                                  |            Observed |
+|----------------------------------------------|--------------------:|
+| Initial steady retained heap after forced GC |          16.045 MiB |
+| Peak sampled steady heap                     |          166.30 MiB |
+| Steady heap immediately before cleanup GC    |          141.79 MiB |
+| Steady retained heap after cleanup GC        |          16.221 MiB |
+| Peak sampled steady non-heap                 |           79.28 MiB |
+| Committed heap at all steady samples         |             256 MiB |
+| Peak sampled PostgreSQL active and waiting   | 2 active, 0 waiting |
+| Steady Redis clients                         |                   4 |
 
 Forced GC was limited to separate initial and cleanup checkpoints. Committed heap and transient usage were recorded separately from retained heap. Steady reader cache cardinality was 2,000 initially and 1,970 at the final sample, with 1,970 unique keys and one group key. The final state also includes any legitimate writer cache contents and runtime warm-up.
 
@@ -107,29 +107,29 @@ No new confirmed production defects were identified within the tested scope. No 
 
 ## H. Testing progression
 
-| Round | Passed | Total | Failed | Pass rate |
-| ---: | ---: | ---: | ---: | ---: |
-| 1 | 41 | 61 | 20 | 67.21% |
-| 2 | 71 | 75 | 4 | 94.67% |
-| 3 | 81 | 83 | 2 | 97.59% |
-| 4 | 86 | 86 | 0 | 100% |
-| **5** | **90** | **90** | **0** | **100%** |
+| Round | Passed |  Total | Failed | Pass rate |
+|------:|-------:|-------:|-------:|----------:|
+|     1 |     41 |     61 |     20 |    67.21% |
+|     2 |     71 |     75 |      4 |    94.67% |
+|     3 |     81 |     83 |      2 |    97.59% |
+|     4 |     86 |     86 |      0 |      100% |
+| **5** | **90** | **90** |  **0** |  **100%** |
 
 Rounds one through four use the recorded historical counts. Round five independently reran the original suite once at baseline and once within the final combined verification. The verified technical score remains 100/100 from round four under the same eleven-category rubric.
 
 ## I. Framework quality ratings
 
-| Area | Assessment |
-| --- | --- |
-| Overall engineering quality | 100/100 within the verified technical rubric |
-| Architecture | Reviewed and verified at the exercised boundaries between providers, Engine, and typed API |
-| Functional correctness and developer API | Verified for the existing contracts, including ordinary creation, typed update consumers, lookups, and callback handling |
-| Thread and distributed concurrency | Verified in the bounded original and new concurrent scenarios |
-| Distributed reliability and data integrity | Verified for the specific restart, disconnect, crash, ordering, and consistency scenarios |
-| Resource efficiency and memory retention | Bounded cleanup observed within the documented duration. R4 allocates more per warm read than R3 under this benchmark |
-| Local benchmark performance | Measured with reproducible runs on the stated Windows and Docker Desktop configuration |
-| Tested production readiness | Release gate passed. Ready for application-level integration and the next dedicated verification campaign |
-| Absolute scalability, global deployment, and sustained production reliability | **NOT VERIFIED** by this local campaign |
+| Area                                                                          | Assessment                                                                                                               |
+|-------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|
+| Overall engineering quality                                                   | 100/100 within the verified technical rubric                                                                             |
+| Architecture                                                                  | Reviewed and verified at the exercised boundaries between providers, Engine, and typed API                               |
+| Functional correctness and developer API                                      | Verified for the existing contracts, including ordinary creation, typed update consumers, lookups, and callback handling |
+| Thread and distributed concurrency                                            | Verified in the bounded original and new concurrent scenarios                                                            |
+| Distributed reliability and data integrity                                    | Verified for the specific restart, disconnect, crash, ordering, and consistency scenarios                                |
+| Resource efficiency and memory retention                                      | Bounded cleanup observed within the documented duration. R4 allocates more per warm read than R3 under this benchmark    |
+| Local benchmark performance                                                   | Measured with reproducible runs on the stated Windows and Docker Desktop configuration                                   |
+| Tested production readiness                                                   | Release gate passed. Ready for application-level integration and the next dedicated verification campaign                |
+| Absolute scalability, global deployment, and sustained production reliability | **NOT VERIFIED** by this local campaign                                                                                  |
 
 ## J. Future dedicated verification
 

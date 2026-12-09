@@ -67,7 +67,7 @@ def configure(args, env, owner, backends, networks):
             call(env, "pull", image, timeout=240)
     net = call(env, "network", "create", "--driver", "bridge", "--label", f"{LABEL}={owner}", owner + "-net")
     networks.append(net)
-    memory = 256 if args.integration_only else 512
+    memory = 256 if args.integration_only or args.verify_execution else 512
     env.update(FOUNDATION_RUN_BACKEND_CPUS="1", FOUNDATION_RUN_BACKEND_MEMORY_MIB=str(memory))
     limits = ("--cpus", "1", "--memory", f"{memory}m", "--memory-swap", f"{memory}m", "--pids-limit", "256",
               "--ulimit", "fsize=3221225472", "--log-driver", "local", "--log-opt", "max-size=10m", "--log-opt", "max-file=2")
@@ -136,7 +136,7 @@ def main():
     parser.add_argument("--redis-port", type=int, default=0)
     parser.add_argument("--integration-only", action="store_true", help="Run the legacy reactor and Engine suite, optionally with the original fixed benchmarks")
     args = parser.parse_args()
-    if args.integration_only and args.profile not in ("tests-only", "benchmarks"):
+    if args.integration_only and (args.verify_execution or args.profile not in ("tests-only", "benchmarks")):
         parser.error("--integration-only supports tests-only and benchmarks")
     try:
         set_options(args)
@@ -199,7 +199,7 @@ def main():
             (args.results / "audit.txt").write_text(f"container_cleanup_failed={int(owned_cleanup_failed)}\n", encoding="utf-8")
             if (args.results / "phases.csv").exists():
                 mode = ("integration" if args.profile == "tests-only" else "integration-benchmarks") if args.integration_only else args.profile
-                report_status = reports(args.root / "Database/Database-Engine/src/test", args.results, mode, args.soak_seconds)
+                report_status = reports(args.root / "Database/Database-Engine/src/test", args.results, mode, args.soak_seconds, args.verify_execution)
                 status = status or report_status
             status = status or int(owned_cleanup_failed)
             (args.results / "run-status.txt").write_text(f"exit_code={status}\nwall_seconds={time.monotonic()-started:.1f}\nmode={args.profile}\n", encoding="utf-8")

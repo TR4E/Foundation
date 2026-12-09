@@ -97,6 +97,11 @@ def round_six(run, cp, historical=False):
         return code == 0
 
     ok = run.stage("round6-integrity", "RunRoundSixIntegration", cp, limit=150)
+    if getattr(a, "verify_execution", False):
+        ok = sample("read", "read", "distributed", 4, 1, 1, 8) and ok
+        ok = run.stage("round6-faults", "RoundSixFaults", cp, (1,), limit=105, extra=run.mutation_environment()) and ok
+        ok = run.stage("round6-network", "RoundSixRedisNetwork", cp, (15,), limit=100) and ok
+        return run.stage("round6-lifecycle", "RoundSixLifecycle", cp, (1,), limit=48) and ok
     if historical:
         cases = [("read", "read", "distributed"), ("hot", "hot", "distributed"), ("mixed", "mixed", "distributed"),
                  ("cold", "cold", "distributed"), ("missing", "missing", "distributed"), ("unique", "unique", "distributed"),
@@ -168,6 +173,8 @@ def round_seven(run, cp, allowance=0):
     fingerprint(run.root, results / "numerical-source-fingerprints.csv")
     flags = (*FLAGS, "-XX:ActiveProcessorCount=4")
     ok = run.stage("numerical-integrity", "RunNumericalIntegration", cp, flags=flags, limit=230)
+    if getattr(a, "verify_execution", False):
+        return run.stage("numerical-increment-1", "NumericalBenchmark", cp, ("increment", "uniform", 4, 1, 8, 10, "distributed"), flags=flags, limit=45) and ok
     ok = run.stage("numerical-lifecycle", "NumericalLifecycle", cp, (a.lifecycle_cycles, 10), flags=flags, limit=250) and ok
     ok = run.stage("numerical-outages", "NumericalOutages", cp, flags=flags, limit=130) and ok
     size = min(a.max_entities, 128)

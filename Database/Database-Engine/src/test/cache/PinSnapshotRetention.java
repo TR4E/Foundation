@@ -60,7 +60,7 @@ public final class PinSnapshotRetention {
                         assertTrue(bulkReads.isEmpty());
                     }
                     System.gc();
-                    CacheFixture.await(Duration.ofSeconds(20L), () -> {
+                    EngineIntegrationEnvironment.await(Duration.ofSeconds(20L), () -> {
                         synchronized (registry) {
                             return reads.isEmpty();
                         }

@@ -1,7 +1,7 @@
 package me.trae.foundation.database.engine.integration;
 
 import me.trae.foundation.database.api.coherence.CoherenceScope;
-import me.trae.foundation.database.api.storage.Storage;
+import me.trae.foundation.database.api.storage.ExpiringStorage;
 import me.trae.foundation.database.api.tenant.TenantScope;
 import me.trae.foundation.database.api.tier.Tier;
 import me.trae.foundation.database.engine.DatabaseEngine;
@@ -16,7 +16,6 @@ import org.junit.jupiter.api.Timeout;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
-import java.util.EnumMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -176,8 +175,8 @@ final class NumericalRecoveryTest {
             final Node peer = environment.open(TENANT, DISTRIBUTED);
             final Counters holder = new Counters(node, environment.namespace, TenantScope.SHARED, CoherenceScope.DISTRIBUTED);
             final Counters reader = new Counters(peer, environment.namespace, TenantScope.SHARED, CoherenceScope.DISTRIBUTED);
-            final Field stores = field(EntityHolder.class, "storages");
-            @SuppressWarnings("unchecked") final Map<Tier, Storage<UUID, Counter>> original = (Map<Tier, Storage<UUID, Counter>>) stores.get(holder);
+            final Field cache = field(EntityHolder.class, "expiringRedis");
+            final Object redis = cache.get(holder);
             final Counter item = item();
 
             try {
@@ -185,9 +184,8 @@ final class NumericalRecoveryTest {
                 save(holder, item);
 
                 final AtomicBoolean once = new AtomicBoolean(true);
-                final Storage<UUID, Counter> redis = original.get(Tier.REDIS);
-                @SuppressWarnings("unchecked") final Storage<UUID, Counter> failSave = (Storage<UUID, Counter>) Proxy.newProxyInstance(Storage.class.getClassLoader(), new Class<?>[]{Storage.class}, (_, method, arguments) -> {
-                    if (method.getName().equals("save") && once.getAndSet(false)) {
+                final Object failSave = Proxy.newProxyInstance(ExpiringStorage.class.getClassLoader(), new Class<?>[]{ExpiringStorage.class}, (_, method, arguments) -> {
+                    if (method.getName().equals("saveWithExpiry") && once.getAndSet(false)) {
                         assertEquals(15L, count(peer, reader, item), "Cache failpoint must follow authoritative commit");
                         throw new IllegalStateException("test: cache reconciliation unavailable");
                     }
@@ -199,9 +197,7 @@ final class NumericalRecoveryTest {
                     }
                 });
 
-                final EnumMap<Tier, Storage<UUID, Counter>> replacement = new EnumMap<>(original);
-                replacement.put(Tier.REDIS, failSave);
-                stores.set(holder, Map.copyOf(replacement));
+                cache.set(holder, failSave);
                 holder.incrementBuffered(item, Properties.COUNT, 5);
                 holder.flushBufferedMutations();
 
@@ -210,7 +206,7 @@ final class NumericalRecoveryTest {
                 assertEquals(15, reader.findById(item.getId()).orElseThrow().getCount());
                 assertEquals(15, direct(reader, Tier.REDIS, item).getCount());
                 holder.resolveBufferedMutationFailure(item.getId(), true);
-                stores.set(holder, original);
+                cache.set(holder, redis);
                 holder.incrementBuffered(item, Properties.COUNT, 2);
                 holder.flushBufferedMutations();
 
@@ -218,7 +214,7 @@ final class NumericalRecoveryTest {
                 assertEquals(17, direct(reader, Tier.REDIS, item).getCount());
                 assertFalse(holder.hasBufferedMutations());
             } finally {
-                stores.set(holder, original);
+                cache.set(holder, redis);
                 holder.getFailedBufferedMutations().keySet().forEach(id -> holder.resolveBufferedMutationFailure(id, true));
                 node.engine.close();
                 peer.engine.close();

@@ -145,11 +145,11 @@ final class PinSnapshotRegistryTest {
                 final Map<?, ?> reads = Map.class.cast(RoundSixData.field(PinSnapshotRegistry.class, registry, "readMap"));
                 final WeakReference<Item> reference = new WeakReference<>(holder.findById(item.getId()).orElseThrow());
                 assertFalse(reads.isEmpty());
-                CacheFixture.await(Duration.ofSeconds(5L), () -> {
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(5L), () -> {
                     System.gc();
                     return reference.refersTo(null);
                 });
-                CacheFixture.await(Duration.ofSeconds(15L), () -> {
+                EngineIntegrationEnvironment.await(Duration.ofSeconds(15L), () -> {
                     synchronized (registry) {
                         return reads.isEmpty();
                     }

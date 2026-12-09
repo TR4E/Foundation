@@ -1042,6 +1042,28 @@ The source and JUnit discovery audit found **172 test methods and 222 invocation
 
 The readiness audit compiled the current test sources, ran JUnit discovery, checked all launcher syntax, and validated both Ubuntu argument plans with the authorized limits. **19 lightweight runner and reporting checks** and **four focused Java cases** passed. The Java cases verified generic query compilation, concurrent bean updates and LOCAL invalidation, cross-JVM MEMORY queries, and the capped crash-recovery peer JVM. The mixed-tier guarantee remains asserted at **one PostgreSQL checkout, one Redis `HMGET`, and zero Redis `HGET` calls**. Historical campaign results retain their original scope. Native systemd enforcement and full campaign execution remain to be verified on the dedicated server.
 
+### Short campaign execution check
+
+Run `--verify-execution` before starting a long campaign. It provisions disposable backends and runs the actual Maven reactor, standalone compiler stages, JUnit launchers and correctness suites for the selected profile. Unified also runs the historical selectors, reconstructed cases and archived converter controls. Ultimate runs the numerical suite, Redis restart and snapshot retention checks. The shared workload launchers use small datasets and one fault and lifecycle cycle. The short run omits scalability sweeps, sustained calibration, the extended cache backlog and default-TTL observations, and soaks. It writes `execution-verification.csv` and `cache-verification.csv` alongside phase logs, JUnit evidence, and `run-status.txt`. A passing short run verifies execution and evidence collection for the phases it ran. Full campaign scoring still requires the full workloads.
+
+The standalone compiler exposed a fixture dependency that the Maven reactor and source discovery audit missed. The MEMORY reservation test now uses the polling method in the shared Engine fixture, which is compiled before both Engine and cache launchers. The launchers validate actual class, method and invocation evidence against their rosters. The archived Round Five replay uses its own compiler and classpath.
+
+The Windows JDK 25 execution checks passed in **404.9 seconds for Unified** and **354.3 seconds for Ultimate**. Both exercised 51 Maven, 48 Engine, 13 query, 45 cache, five Round Six, and 41 numerical invocations without skips or unexpected failures. Unified also passed the four historical selections, 16 reconstructed cases, and both shutdown replays. The archived converter comparison reproduced two expected R3 failures and passed all six R4 cases. The archived Round Five Final wrapper separately passed 42 Maven and 48 Engine invocations. Both short campaigns checked the bulk reconstruction budget of one PostgreSQL checkout, one Redis `HMGET`, and zero Redis `HGET` calls. The full reporters consumed the captured evidence and rejected the missing full-duration workloads. Native Ubuntu provisioning and systemd execution remain unverified by these Windows runs.
+
+On Windows, run from the repository root with JDK 25 in `JAVA_HOME`.
+
+```powershell
+.\Database\run-database-docker.ps1 -Profile unified -CampaignOptions @('--verify-execution', '--limit', '720')
+.\Database\run-database-docker.ps1 -Profile ultimate -CampaignOptions @('--verify-execution', '--limit', '720')
+```
+
+On Ubuntu, run from `Database` and use a published revision containing the repair.
+
+```bash
+bash ./run-database-ubuntu.sh --unified --verify-execution --ref YOUR_PUBLISHED_REF --scope-cpu-percent 800 --scope-memory-mib 16384 --backend-cpus 4 --backend-memory-mib 4096
+bash ./run-database-ubuntu.sh --ultimate --verify-execution --ref YOUR_PUBLISHED_REF --scope-cpu-percent 800 --scope-memory-mib 16384 --backend-cpus 4 --backend-memory-mib 4096
+```
+
 ### Dedicated Ubuntu server
 
 Run from the directory containing `run-database-ubuntu.sh`.

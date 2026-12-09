@@ -1,6 +1,5 @@
 package me.trae.foundation.database.engine.integration;
 
-import io.lettuce.core.pubsub.StatefulRedisPubSubConnection;
 import me.trae.foundation.database.api.coherence.CoherenceScope;
 import me.trae.foundation.database.api.tenant.TenantScope;
 import me.trae.foundation.database.engine.DatabaseEngine;
@@ -21,7 +20,9 @@ import static me.trae.foundation.database.engine.integration.NumericalFixture.DI
 import static me.trae.foundation.database.engine.integration.NumericalFixture.TENANT;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 @Timeout(30)
 final class UnifiedHolderShutdownOrderingTest {
@@ -51,7 +52,8 @@ final class UnifiedHolderShutdownOrderingTest {
             assertEquals(environment.namespace, construction.get(10L, TimeUnit.SECONDS).getNamespace());
             shutdown.get(8L, TimeUnit.SECONDS);
             assertThrows(IllegalStateException.class, node.engine::requireOpen);
-            assertResources(node, environment.namespace, true, 1L);
+            assertResources(node, environment.namespace, true);
+            verify(node.redis).openPubSub();
         }
     }
 
@@ -61,7 +63,7 @@ final class UnifiedHolderShutdownOrderingTest {
         final CountDownLatch release = new CountDownLatch(1);
 
         try (final EngineIntegrationEnvironment environment = new EngineIntegrationEnvironment()) {
-            final Node node = environment.open(TENANT, DISTRIBUTED);
+            final Node node = environment.open(TENANT, DISTRIBUTED, driver -> spy(driver));
             node.engine.registerBufferedMutation(() -> {}, () -> false, () -> awaitRelease(entered, release));
 
             final FutureTask<Void> shutdown = new FutureTask<>(node.engine::close, null);
@@ -74,14 +76,16 @@ final class UnifiedHolderShutdownOrderingTest {
                 final Thread constructor = Thread.ofPlatform().daemon().start(construction);
 
                 awaitEngineMonitor(constructor, closer, node.engine);
-                assertResources(node, environment.namespace, false, 0L);
+                assertResources(node, environment.namespace, false);
+                verify(node.redis, never()).openPubSub();
             } finally {
                 release.countDown();
             }
 
             shutdown.get(8L, TimeUnit.SECONDS);
             assertEquals("Database is closed", construction.get(8L, TimeUnit.SECONDS).getMessage());
-            assertResources(node, environment.namespace, false, 0L);
+            assertResources(node, environment.namespace, false);
+            verify(node.redis, never()).openPubSub();
         }
     }
 
@@ -91,7 +95,7 @@ final class UnifiedHolderShutdownOrderingTest {
         doAnswer(invocation -> {
             awaitRelease(entered, release);
 
-            return StatefulRedisPubSubConnection.class.cast(invocation.callRealMethod());
+            return invocation.callRealMethod();
         }).when(decorated).openPubSub();
 
         return decorated;
@@ -124,11 +128,11 @@ final class UnifiedHolderShutdownOrderingTest {
         fail("Expected the second operation to wait on the Engine monitor");
     }
 
-    private static void assertResources(final Node node, final String namespace, final boolean tableExists, final long subscriptions) {
+    private static void assertResources(final Node node, final String namespace, final boolean tableExists) {
         final String table = "public." + namespace;
         final String channel = "%s:coherence:%d".formatted(namespace, node.redis.getSettings().getDatabase());
 
         assertEquals(tableExists, node.postgres.getContext().fetchSingle("select to_regclass(?) is not null", table).get(0, Boolean.class));
-        assertEquals(subscriptions, node.redis.getCommands().pubsubNumsub(channel).getOrDefault(channel, 0L));
+        assertEquals(0L, node.redis.getCommands().pubsubNumsub(channel).getOrDefault(channel, 0L));
     }
 }

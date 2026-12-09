@@ -25,6 +25,7 @@ Use the same entity and property definitions across all four profiles below. The
 - [Holder registration](#holder-registration)
 - [Storage profiles](#storage-profiles)
 - [Entity operations](#entity-operations)
+- [Queries](#queries)
 - [Numerical mutations](#numerical-mutations)
 - [Shutdown](#shutdown)
 - [Troubleshooting](#troubleshooting)
@@ -531,8 +532,10 @@ accounts.delete(account, () -> System.out.println("Account deleted"), Throwable:
 | `update()` | Change an existing entity through the supplied mutation consumer. Its UUID identifies the target. |
 | `delete()` | Remove the entity identified by its UUID. |
 | `findById()` | Retrieve an entity by UUID. |
-| `findByProperty()` | Retrieve one matching entity using a registered property and its typed value. |
-| `findAllByProperty()` | Retrieve matching entities as a set. |
+| `findByProperty()` | Retrieve one exact-value match for a registered property. |
+| `findAllByProperty()` | Retrieve exact-value matches as a set. |
+| `findByCondition()` | Retrieve the first match for a typed condition on a registered property. |
+| `findAllByCondition()` | Retrieve condition matches as an ordered list. |
 
 Holder reads return isolated copies of registered entity state. To persist changes, put every setter call for an existing entity inside the `update()` consumer. The Engine acquires the applicable locks and retrieves the authoritative snapshot. The consumer receives an isolated working copy. The Engine detects changes against the snapshot, applies converters internally, and uses property deltas and revision checks for PostgreSQL updates. It coordinates unique and group indexes and cache synchronization. Reservation recovery reuses the prepared changes so it can retry without executing the consumer again.
 
@@ -541,6 +544,38 @@ An operation can fail because of a PostgreSQL connection issue, a revision confl
 Lookup overloads accept one tier or a set of assigned tiers. A cache-only ID miss raises an exception when the authoritative tier was excluded and absence cannot be confirmed. Cache property lookups require an index tag and index only non-null values. PostgreSQL supports equality and null matching for searchable persistent properties and converts lookup values internally. PostgreSQL-backed `findAllByProperty()` retrieves matches in bulk, batches eligible `MEMORY` value retrieval, and leaves the caches unchanged. Point reads still fill eligible caches. For direct storage access, see the lower-level [`Storage` contract](Database-API/README.md#storage-contracts).
 
 For a Holder with a `MANUAL` or `HYBRID` LOCAL cache, use `pin()` with a snapshot returned by that Holder. If the entity is absent from LOCAL and the snapshot has been retired, `pin()` throws `ConcurrentModificationException`. Retrieve a fresh snapshot before retrying. A distributed ID lookup can detect a stale LOCAL entry and return a pinnable Redis replacement. Pinning itself performs no Redis or PostgreSQL I/O, so it cannot discover a change the Holder has yet to observe. [Snapshot replacement verification](TEST.md#focused-snapshot-replacement-recheck).
+
+## Queries
+
+Import `Condition`, `Query`, and `Sort` from `me.trae.foundation.database.api.query`. Pass the registered properties from `AccountProperties`.
+
+```java
+final Optional<Account> byEmail = accounts.findByCondition(AccountProperties.EMAIL, Condition.equalTo(email));
+final List<Account> aliases = accounts.findAllByCondition(AccountProperties.ALIASES, Condition.containsElement("Alice"));
+final List<Account> preferences = accounts.findAllByCondition(AccountProperties.PREFERENCES, Condition.containsKey("notifications"));
+
+final Query<Account> query = Query.<Account>create()
+        .where(AccountProperties.BUTTON_CLICKS, Condition.greaterThanOrEqualTo(1000L))
+        .where(Query.<Account>create()
+                .where(AccountProperties.DISPLAY_NAME, Condition.startsWith("Alice"))
+                .orWhere(AccountProperties.DISPLAY_NAME, Condition.startsWith("Alex")))
+        .sort(AccountProperties.BUTTON_CLICKS, Sort.DESCENDING)
+        .sort(AccountProperties.DISPLAY_NAME, Sort.ASCENDING)
+        .limit(100);
+
+final List<Account> matches = accounts.findAllByQuery(query);
+final Optional<Account> first = accounts.findByQuery(query);
+```
+
+The condition-based methods accept a single `Tier` or a `Set<Tier>`. The requested tiers must include the Holder's authoritative tier. Use `Condition.isNull()` with a condition method. Existing exact-value property methods still accept a bare `null` where the requested tier supports null matching.
+
+| Authoritative tier | Query support |
+| --- | --- |
+| `POSTGRES` | Persistent scalar, native-array, and typed JSONB conditions. PostgreSQL filters, sorts, and limits results before the Engine reconstructs eligible MEMORY values. |
+| `LOCAL` | Scalar and collection conditions, groups, sorting, and limits against the authoritative in-process data. Eligible exact equality uses existing indexes. |
+| `REDIS` | One non-null equality against an eligible existing unique or group index. Results use entity ID order and accept a limit. |
+
+PostgreSQL queries reject filters or sorts on `MEMORY` properties. Keep `INDEX_GROUP` and `INDEX_UNIQUE` off list, set, and map properties. PostgreSQL's explicit `IndexType` remains separate. [Condition semantics](Database-API/README.md#conditions-and-queries) · [PostgreSQL JSONB paths](Database-Postgres/README.md#queries).
 
 ## Numerical mutations
 

@@ -122,7 +122,7 @@ public final class PostgresType {
             try {
                 final Object jsonValue = property.getKeyType() == null ? value : encodeMap(Map.class.cast(value));
 
-                return JSONB.valueOf(JSON_MAPPER.writeValueAsString(jsonValue));
+                return encodeJson(jsonValue);
             } catch (final JacksonException exception) {
                 throw new IllegalArgumentException("Failed to encode JSONB property %s".formatted(property.getFieldName()), exception);
             }
@@ -151,6 +151,10 @@ public final class PostgresType {
 
             KRYO_POOL.free(kryo);
         }
+    }
+
+    public static JSONB encodeJson(final Object value) {
+        return JSONB.valueOf(JSON_MAPPER.writeValueAsString(value));
     }
 
     public static Object decodeTyped(final Property<?, ?> property, final Object value) {

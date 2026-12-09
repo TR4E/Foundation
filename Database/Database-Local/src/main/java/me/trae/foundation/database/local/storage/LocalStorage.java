@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @AllArgsConstructor
 public final class LocalStorage<Key, Value> implements Storage<Key, Value> {
@@ -59,6 +60,11 @@ public final class LocalStorage<Key, Value> implements Storage<Key, Value> {
     @Override
     public Map<Key, Value> getAll(final Collection<Key> keys) {
         return keys.stream().map(key -> new AbstractMap.SimpleEntry<>(key, this.map.get(key))).filter(entry -> entry.getValue() != null).collect(Collectors.toMap(AbstractMap.SimpleEntry::getKey, AbstractMap.SimpleEntry::getValue, (first, _) -> first));
+    }
+
+    @Override
+    public Stream<Value> stream() {
+        return this.map.values().stream();
     }
 
     @Override

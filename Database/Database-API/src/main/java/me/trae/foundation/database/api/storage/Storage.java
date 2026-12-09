@@ -3,6 +3,7 @@ package me.trae.foundation.database.api.storage;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 public interface Storage<Key, Value> {
 
@@ -27,6 +28,10 @@ public interface Storage<Key, Value> {
     Optional<Value> get(final Key key);
 
     Map<Key, Value> getAll(final Collection<Key> keys);
+
+    default Stream<Value> stream() {
+        throw new UnsupportedOperationException("Entity iteration is not supported by this storage");
+    }
 
     boolean contains(final Key key);
 

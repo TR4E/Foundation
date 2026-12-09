@@ -18,6 +18,7 @@ Application classes implement the `Entity` interface and own their UUID. The [in
 
 | Verification result | Outcome |
 | --- | --- |
+| Focused typed queries | **8/8** distinct checks passed across PostgreSQL 17, Redis 7, and LOCAL. The mixed-tier query used one PostgreSQL checkout and one Redis bulk read. [Focused results](TEST.md#focused-query-verification) |
 | Focused PostgreSQL property storage | **4/4** passed on PostgreSQL 17. Coverage includes the new factories, native arrays, JSONB round-trips, and legacy BYTEA compatibility. [Focused results](TEST.md#focused-postgresql-property-storage) |
 | Windows Unified, historical rubric | **700/700** across Rounds One through Seven. **139/139** historical cases and **16/16** reconstruction cases passed. |
 | Windows Ultimate, historical rubric | **100/100**, with **11/11** categories passed. The **180.095-second** soak completed **90,000** calls and reconciled **18,000** committed increments with zero errors. |
@@ -73,6 +74,8 @@ The Unified and Ultimate scores belong to previous revisions. The targeted-coher
 Matching in-flight ID reads coalesce by entity ID and requested tier set, reducing duplicate fetches during a cache stampede. LOCAL indexes use hash maps with average O(1) key lookup. Group reads also enumerate and verify their matching entities. PostgreSQL-backed group reads fetch matches together and reconstruct eligible `MEMORY` values in batches. The verified 32-match lookup went from 33 PostgreSQL checkouts to one. Unique and group indexes use converter-derived values when configured, including content-based LOCAL equality for byte arrays. Redis uses atomic conditional ownership and set operations. [Bulk retrieval verification](TEST.md#windows-cache-and-bulk-retrieval-campaign).
 
 Distributed cache notifications reach Holders subscribed to the affected entity. Interest tracks active reads, cached entries, pins, and live pinnable snapshots across cache policies. After a missed invalidation, a distributed ID read checks Redis before serving a LOCAL hit and discards a detected stale entry. A verified replacement can be pinned on an eligible Holder without backend I/O. [Targeted coherence verification](TEST.md#targeted-redis-coherence).
+
+`Query<E>` adds typed conditions, AND and OR groups, ordered sorts, and an optional limit. Queries use the authoritative tier. PostgreSQL evaluates scalar, array, and JSONB conditions in SQL. Authoritative LOCAL supports getter-based queries, and authoritative Redis supports eligible indexed equality. Existing exact-value overloads remain available. [Query examples and tier capabilities](INSTALLATION.md#queries).
 
 ### Writes and recovery
 

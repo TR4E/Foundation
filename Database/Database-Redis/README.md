@@ -50,6 +50,8 @@ Entity storage encodes the UUID and declared properties in a deterministic prope
 
 The Engine derives index keys from registered properties and coordinates updates to entity and index stores. It stores unique ownership in `RedisStorage` and group membership in `RedisIndexStorage`. Conditional Lua scripts reserve a value if unclaimed or already held by the same owner, and delete it only if ownership matches. Redis set operations add or remove group members atomically. Inside a lease, the guarded script verifies the lock token before applying the mutation.
 
+Authoritative Redis can execute a single non-null equality using an existing unique or group index when the encoded key has compatible equality semantics. The Holder validates the indexed candidates with `HMGET`, orders by entity ID, and applies the requested limit. Explicit Redis queries reject unindexed equality, other operators, logical groups, and custom sorting. When PostgreSQL is authoritative, normal queries use PostgreSQL and may use Redis for batched MEMORY reconstruction. [Tier capabilities](../INSTALLATION.md#queries).
+
 ## Leases and write fencing
 
 [`RedisLockBackend`](src/main/java/me/trae/foundation/database/redis/lock/RedisLockBackend.java) acquires a lease with Redis `SET NX PX`. Renewal and release check ownership by token. The provider waits up to its acquisition budget, holds a 60-second lease, and schedules renewal every 20 seconds. The lease context is cleared and renewal is canceled when the operation exits.

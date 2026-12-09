@@ -5,11 +5,14 @@ import me.trae.foundation.database.api.cache.LocalCachePolicy;
 import me.trae.foundation.database.api.coherence.CoherenceScope;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.property.Property;
+import me.trae.foundation.database.api.query.Condition;
+import me.trae.foundation.database.api.query.Query;
 import me.trae.foundation.database.api.tenant.TenantScope;
 import me.trae.foundation.database.api.tier.Tier;
 
 import java.time.Duration;
 import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -87,5 +90,55 @@ public interface Holder<E extends Entity> {
 
     default <Value> Set<E> findAllByProperty(final Property<E, Value> property, final Value value) {
         return this.findAllByProperty(property, value, this.getAssignedTiers());
+    }
+
+    default <Value> Optional<E> findByCondition(final Property<E, Value> property, final Condition condition, final Set<Tier> tiers) {
+        return this.findByQuery(Query.<E>create().where(property, condition), tiers);
+    }
+
+    default <Value> Optional<E> findByCondition(final Property<E, Value> property, final Condition condition, final Tier tier) {
+        return this.findByCondition(property, condition, Collections.singleton(tier));
+    }
+
+    default <Value> Optional<E> findByCondition(final Property<E, Value> property, final Condition condition) {
+        return this.findByCondition(property, condition, this.getAssignedTiers());
+    }
+
+    default <Value> List<E> findAllByCondition(final Property<E, Value> property, final Condition condition, final Set<Tier> tiers) {
+        return this.findAllByQuery(Query.<E>create().where(property, condition), tiers);
+    }
+
+    default <Value> List<E> findAllByCondition(final Property<E, Value> property, final Condition condition, final Tier tier) {
+        return this.findAllByCondition(property, condition, Collections.singleton(tier));
+    }
+
+    default <Value> List<E> findAllByCondition(final Property<E, Value> property, final Condition condition) {
+        return this.findAllByCondition(property, condition, this.getAssignedTiers());
+    }
+
+    default Optional<E> findByQuery(final Query<E> query, final Set<Tier> tiers) {
+        if (query == null) {
+            throw new IllegalArgumentException("A query is required");
+        }
+
+        return this.findAllByQuery(query.limit(1), tiers).stream().findFirst();
+    }
+
+    default Optional<E> findByQuery(final Query<E> query, final Tier tier) {
+        return this.findByQuery(query, Collections.singleton(tier));
+    }
+
+    default Optional<E> findByQuery(final Query<E> query) {
+        return this.findByQuery(query, this.getAssignedTiers());
+    }
+
+    List<E> findAllByQuery(final Query<E> query, final Set<Tier> tiers);
+
+    default List<E> findAllByQuery(final Query<E> query, final Tier tier) {
+        return this.findAllByQuery(query, Collections.singleton(tier));
+    }
+
+    default List<E> findAllByQuery(final Query<E> query) {
+        return this.findAllByQuery(query, this.getAssignedTiers());
     }
 }

@@ -1,6 +1,7 @@
 package me.trae.foundation.database.api.storage;
 
 import me.trae.foundation.database.api.entity.Entity;
+import me.trae.foundation.database.api.query.Query;
 
 import java.util.List;
 import java.util.Map;
@@ -15,6 +16,10 @@ public interface PersistentStorage<E extends Entity> extends Storage<UUID, E> {
     Optional<E> findBy(final String property, final Object value);
 
     List<E> findAllBy(final String property, final Object value);
+
+    default List<E> findAllByQuery(final Query<E> query) {
+        throw new UnsupportedOperationException("Queries are not supported by this persistent storage");
+    }
 
     boolean update(final UUID id, final long expectedRevision, final Map<String, Object> changes);
 

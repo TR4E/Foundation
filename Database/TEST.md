@@ -19,6 +19,7 @@
 <summary>On this page</summary>
 
 - [Latest verification](#latest-verification)
+  - [Focused query verification](#focused-query-verification)
   - [Focused PostgreSQL property storage](#focused-postgresql-property-storage)
   - [Targeted Redis coherence](#targeted-redis-coherence)
   - [Focused snapshot replacement recheck](#focused-snapshot-replacement-recheck)
@@ -50,6 +51,39 @@
 </details>
 
 ## Latest verification
+
+### Focused query verification
+
+**8/8 distinct tests passed** sequentially on Java 25 with disposable PostgreSQL 17 and Redis 7. [PostgreSQL cases](Database-Postgres/src/test/java/me/trae/foundation/database/postgres/PostgresQueryTest.java) · [Holder integration cases](Database-Engine/src/test/integration/EntityQueryIntegrationTest.java).
+
+| Case | Result |
+| --- | --- |
+| PostgreSQL scalar queries | Passed scalar ranges and inclusion, temporal comparison, literal strings and injection-shaped operands, AND and OR groups, sort and limit, and tenant isolation. |
+| PostgreSQL collections | Passed native array membership and exact list equality, order-independent set and map equality, null members, and same-entry map matching. |
+| PostgreSQL JSONB paths | Passed custom object equality, bound nested paths, scalar type checks, and distinct missing, JSON null, and SQL NULL behavior. |
+| PostgreSQL compatibility | Passed converted equality and legacy exact lookup. Opaque collection equality and ordering on converted values were rejected. |
+| LOCAL Holder | Passed typed conditions, validation, existing exact indexes, sorting, a single-result limit, and detached results. |
+| Redis Holder | Passed indexed equality, entity ID ordering, a single-result limit, and rejection of unsupported conditions. The group query used one `HMGET` and zero `HGET` calls. |
+| Mixed-tier Holder | Returned a PostgreSQL-only row alongside cached rows, reconstructed MEMORY values with one PostgreSQL checkout and one Redis `HMGET`, and returned a pinnable snapshot. |
+| JSONB through the Holder | Returned detached mutable JSONB values and rejected an unregistered descriptor. |
+
+The final PostgreSQL test run reported **2.230 seconds** for four tests. The first Holder run reported **3.303 seconds** for four tests, and a follow-up ran three directly affected Holder cases in **3.240 seconds**. Maven used a 512 MiB heap cap and test JVMs used a 1 GiB cap. Each disposable backend was capped at one CPU and 256 MiB. Historical campaign results and scores retain their original revision scope.
+
+#### Map equality and API compatibility correction
+
+Three targeted test invocations passed sequentially. The existing PostgreSQL collection case passed in **1.377 seconds**. The two Holder cases passed in **2.170 seconds** under the same resource caps. [PostgreSQL collection case](Database-Postgres/src/test/java/me/trae/foundation/database/postgres/PostgresQueryTest.java) · [Holder correction cases](Database-Engine/src/test/integration/EntityQueryIntegrationTest.java).
+
+- LOCAL and PostgreSQL returned the same IDs for decimal-key maps with reordered entries, scale-equivalent keys, repeated equivalent pairs, different pair multiplicities, and SQL NULL. The PostgreSQL equality query used one connection checkout.
+- Record operands with mutable components and serializable operands stayed detached after mutations to both the originals and the copies returned from `getOperands()`. Unsupported operands and a mismatched single-element `contains` condition were rejected.
+- Java 25 compiled valid typed calls and a typed null. It rejected mismatched operands for `containsAll`, `containsAny`, `containsKey`, `containsValue`, and `containsEntry`. Both bare-null Holder calls were ambiguous. The existing single-element `contains` call with a mismatched element compiled and was rejected by property metadata validation.
+
+The earlier mixed-tier checkout, Redis batching, and snapshot results remain the verification evidence for those paths.
+
+#### Final query API verification
+
+Java 25 compiled all six legacy exact-value calls with bare `null`, covering one-result and all-results lookups with default tiers, a single tier, and a tier set. It compiled correctly typed calls to the renamed condition methods and rejected an integer element for `List<String>`, a string element for `Set<UUID>`, and the string-only `contains` factory on a list property.
+
+Two directly affected PostgreSQL cases passed in **1.634 seconds**. Five directly affected Holder cases passed in **3.680 seconds**. The mixed-tier case again measured one PostgreSQL checkout, one Redis `HMGET`, and zero Redis `HGET` calls while returning an uncached authoritative row and a pinnable snapshot. Verification was sequential under the existing resource caps. [PostgreSQL query tests](Database-Postgres/src/test/java/me/trae/foundation/database/postgres/PostgresQueryTest.java) · [Holder query tests](Database-Engine/src/test/integration/EntityQueryIntegrationTest.java).
 
 ### Focused PostgreSQL property storage
 

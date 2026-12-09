@@ -2,6 +2,7 @@ package me.trae.foundation.database.postgres.storage;
 
 import lombok.AllArgsConstructor;
 import me.trae.foundation.database.api.entity.Entity;
+import me.trae.foundation.database.api.query.Query;
 import me.trae.foundation.database.api.storage.PersistentStorage;
 import me.trae.foundation.database.api.tenant.TenantScope;
 import me.trae.foundation.database.postgres.driver.PostgresDriver;
@@ -10,8 +11,10 @@ import me.trae.foundation.database.postgres.type.PostgresType;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
-import org.jooq.Query;
+import org.jooq.JSONB;
 import org.jooq.Record;
+import org.jooq.SelectLimitStep;
+import org.jooq.SortField;
 import org.jooq.exception.DataAccessException;
 import org.jooq.impl.DSL;
 
@@ -53,7 +56,7 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
             return;
         }
 
-        final List<Query> queryList = new ArrayList<>(map.size());
+        final List<org.jooq.Query> queryList = new ArrayList<>(map.size());
 
         map.forEach((id, entity) -> queryList.add(this.insertQuery(id, entity)));
 
@@ -226,25 +229,9 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
         }
     }
 
-    public Optional<Long> getRevision(final UUID id) {
-        return this.getContext()
-                .select(this.schema.getRevisionField())
-                .from(this.schema.getTable())
-                .where(this.condition(id))
-                .fetchOptional(this.schema.getRevisionField());
-    }
-
     @Override
     public Optional<E> findBy(final String property, final Object value) {
-        final Field<?> field = this.schema.getPropertyFieldMap().get(property);
-        if (field == null) {
-            throw new IllegalArgumentException("Unknown persistent property %s".formatted(property));
-        }
-
-        if (PostgresType.isCollection(this.schema.getPropertyMap().get(property).getStoredType())) {
-            throw new IllegalArgumentException("Collection property lookups are not supported by Postgres");
-        }
-
+        final Field<?> field = this.legacyQueryField(property);
         final Object encoded = this.schema.encodeValue(property, value);
 
         final Record record = this.getContext()
@@ -264,15 +251,7 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
 
     @Override
     public List<E> findAllBy(final String property, final Object value) {
-        final Field<?> field = this.schema.getPropertyFieldMap().get(property);
-        if (field == null) {
-            throw new IllegalArgumentException("Unknown persistent property %s".formatted(property));
-        }
-
-        if (PostgresType.isCollection(this.schema.getPropertyMap().get(property).getStoredType())) {
-            throw new IllegalArgumentException("Collection property lookups are not supported by Postgres");
-        }
-
+        final Field<?> field = this.legacyQueryField(property);
         final Object encoded = this.schema.encodeValue(property, value);
 
         return this.getContext()
@@ -281,6 +260,50 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
                 .where(this.tenantCondition().and(this.propertyCondition(field, encoded)))
                 .orderBy(this.schema.getKeyField())
                 .fetch(this.schema::decode);
+    }
+
+    @Override
+    public List<E> findAllByQuery(final Query<E> query) {
+        if (query == null || (query.getEntityType() != null && query.getEntityType() != this.schema.getEntityType())) {
+            throw new IllegalArgumentException("Invalid query for %s".formatted(this.schema.getEntityType().getSimpleName()));
+        }
+
+        final Condition condition = query.combine(this.schema::condition, Condition::and, Condition::or, DSL.noCondition());
+
+        final List<SortField<?>> order = new ArrayList<>();
+
+        query.getOrders().forEach(sort -> order.add(this.schema.sort(sort)));
+
+        order.add(this.schema.getKeyField().asc());
+
+        final SelectLimitStep<Record> selection = this.getContext().select(this.schema.getFields()).from(this.schema.getTable()).where(this.tenantCondition().and(condition)).orderBy(order);
+
+        return query.getLimit() == null ? selection.fetch(this.schema::decode) : selection.limit(query.getLimit().getValue()).fetch(this.schema::decode);
+    }
+
+    public Optional<Long> getRevision(final UUID id) {
+        return this.getContext()
+                .select(this.schema.getRevisionField())
+                .from(this.schema.getTable())
+                .where(this.condition(id))
+                .fetchOptional(this.schema.getRevisionField());
+    }
+
+    private Field<?> legacyQueryField(final String name) {
+        final Field<?> field = this.schema.getPropertyFieldMap().get(name);
+        if (field == null) {
+            throw new IllegalArgumentException("Unknown persistent property %s".formatted(name));
+        }
+
+        if (PostgresType.isCollection(this.schema.getPropertyMap().get(name).getStoredType())) {
+            throw new IllegalArgumentException("Collection property lookups are not supported by Postgres");
+        }
+
+        if (field.getType() == JSONB.class) {
+            throw new IllegalArgumentException("Use a condition to search JSONB property %s".formatted(name));
+        }
+
+        return field;
     }
 
     private void releaseLock(final Connection connection, final DSLContext context, final String key) {
@@ -303,7 +326,7 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
         return context != null ? context : this.postgresDriver.getContext();
     }
 
-    private Query insertQuery(final UUID id, final E entity) {
+    private org.jooq.Query insertQuery(final UUID id, final E entity) {
         if (!id.equals(entity.getId())) {
             throw new IllegalArgumentException("Entity ID does not match storage key");
         }

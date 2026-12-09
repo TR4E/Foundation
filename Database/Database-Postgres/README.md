@@ -18,6 +18,7 @@ Database-Postgres supplies the POSTGRES tier. When a Holder assigns it, PostgreS
 - [At a glance](#at-a-glance)
 - [Schema and indexes](#schema-and-indexes)
 - [Property mapping](#property-mapping)
+- [Queries](#queries)
 - [Persistence and concurrency](#persistence-and-concurrency)
 - [Driver lifecycle](#driver-lifecycle)
 - [Usage](#usage)
@@ -69,15 +70,21 @@ The schema resolves the declared stored Java type through `PostgresType`.
 | `Property.createMap` | `JSONB` array of key-value pairs |
 | Supported custom objects declared with `Property.create` | `JSONB` |
 
-The typed factories take the element class or the key and value classes explicitly. `byte[]` elements use JSONB. PostgreSQL stores timestamps with time zone by instant, so `OffsetDateTime` array elements may read back with a different offset. [Factory declaration examples](../INSTALLATION.md#property-declarations).
+The typed factories take the element class or the key and value classes explicitly. `byte[]` elements use JSONB. PostgreSQL stores timestamps with time zone by instant, so `OffsetDateTime` array elements may read back with a different offset. [Factory declaration examples](../INSTALLATION.md#collection-property-factories).
 
 Lists, sets, and maps decode as `ArrayList`, `LinkedHashSet`, and `LinkedHashMap`. A legacy declaration must accept its decoded implementation. The JSONB map format preserves declared key types, including keys represented as JSON objects. JSONB custom types must be concrete types Jackson can serialize and deserialize, such as records and compatible Java beans. Use a concrete class to model nested generic values. See the [Engine copying requirements](../Database-Engine/README.md#properties-and-indexes) for custom objects.
 
 Initialization checks each property column's PostgreSQL base type. Existing legacy declarations keep reading and writing `BYTEA`. Changing a `BYTEA` declaration to a typed factory requires a separate data migration. Initialization fails on a type mismatch and rolls back schema changes made in that transaction.
 
-Searches use equality and SQL null matching for supported scalar stored types. Collection membership, map and JSONB field searches, and advanced indexing remain future work.
-
 The schema chooses the converter's stored type when a property has a `ValueConverter` and applies it in both directions. For example, the [Coordinate property](../INSTALLATION.md#property-declarations) uses `VARCHAR` via its converter, while `REFERENCE` uses native `UUID`. `MEMORY` fields stay outside the schema and persistent changes.
+
+## Queries
+
+PostgreSQL uses bound values, native scalar comparisons, array containment and overlap, and JSONB operators. List equality compares the whole array. Set equality ignores insertion order. Map equality compares sorted JSONB entry pairs, preserving how many times each pair occurs under PostgreSQL comparison. For example, two decimal keys with different scales can compare equal and still contribute two entries. `containsEntry` checks the key and value in the same stored pair. Legacy Kryo BYTEA collections support only `isNull` and `isNotNull` through the query API.
+
+Use a path such as `Condition.field(Integer.class, Condition.greaterThanOrEqualTo(10), "statistics", "score")` against a custom JSONB object property. The path segments are passed as a bound array. At a path, `isNull` matches an explicit JSON null, and `isNotNull` matches an existing non-null field. A missing path matches neither. Ranges within JSON paths support numbers and strings. Other scalar path comparisons use the declared JSON representation.
+
+Filtering, sorting and limits run in PostgreSQL under the existing tenant predicate. PostgreSQL rejects ordering on converted properties, and the query API does not add indexes. String comparisons and ordering use PostgreSQL's `C` collation. [Condition semantics](../Database-API/README.md#conditions-and-queries) · [Focused verification](../TEST.md#focused-query-verification).
 
 ## Persistence and concurrency
 

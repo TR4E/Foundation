@@ -68,6 +68,12 @@ public final class PropertyRegistry<E extends Entity> {
                 }
 
                 if (property.hasTag(PropertyTag.INDEX_GROUP) || property.hasTag(PropertyTag.INDEX_UNIQUE)) {
+                    final Class<?> valueType = property.getValueType();
+
+                    if (List.class.isAssignableFrom(valueType) || Set.class.isAssignableFrom(valueType) || Map.class.isAssignableFrom(valueType)) {
+                        throw new IllegalArgumentException("Collection property %s cannot have a cache index".formatted(name));
+                    }
+
                     indexedProperties.put(name, property);
                 }
 
@@ -148,12 +154,12 @@ public final class PropertyRegistry<E extends Entity> {
         values.forEach((name, value) -> this.apply(entity, this.getProperty(name), value));
     }
 
-    public E copy(final E entity) {
+    public E copy(final E entity, final boolean copyPersistentValues) {
         try {
             final E copy = this.constructor.newInstance(entity.getId());
 
             for (final Property<E, ?> property : this.propertyMap.values()) {
-                this.copyProperty(entity, copy, property);
+                this.copyProperty(entity, copy, property, copyPersistentValues);
             }
 
             return copy;
@@ -162,8 +168,17 @@ public final class PropertyRegistry<E extends Entity> {
         }
     }
 
-    private <Value> void copyProperty(final E source, final E target, final Property<E, Value> property) {
+    public E copy(final E entity) {
+        return this.copy(entity, true);
+    }
+
+    private <Value> void copyProperty(final E source, final E target, final Property<E, Value> property, final boolean copyPersistentValues) {
         final Value value = property.get(source);
+
+        if (!copyPersistentValues && !property.hasTag(PropertyTag.MEMORY)) {
+            property.set(target, value);
+            return;
+        }
 
         if (value != null && property.getValueConverter() != null) {
             property.set(target, this.copyConvertedValue(property.getValueConverter(), value));

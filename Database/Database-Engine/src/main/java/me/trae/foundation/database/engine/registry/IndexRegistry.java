@@ -70,7 +70,7 @@ public final class IndexRegistry<E extends Entity> {
         return this.uniqueIndexMap.getOrDefault(tier, Collections.emptyMap()).containsKey(property) || this.groupIndexMap.getOrDefault(tier, Collections.emptyMap()).containsKey(property);
     }
 
-    public <Value> Set<UUID> find(final Tier tier, final Property<E, Value> property, final Value value) {
+    public Set<UUID> find(final Tier tier, final Property<E, ?> property, final Object value) {
         if (value == null) {
             return Collections.emptySet();
         }

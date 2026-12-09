@@ -11,6 +11,8 @@ import me.trae.foundation.database.api.holder.Holder;
 import me.trae.foundation.database.api.index.IndexType;
 import me.trae.foundation.database.api.property.Property;
 import me.trae.foundation.database.api.property.PropertyTag;
+import me.trae.foundation.database.api.query.Condition.Operator;
+import me.trae.foundation.database.api.query.Query;
 import me.trae.foundation.database.api.storage.DistributedStorageProvider;
 import me.trae.foundation.database.api.storage.ExpiringStorage;
 import me.trae.foundation.database.api.storage.PersistentStorage;
@@ -25,8 +27,16 @@ import me.trae.foundation.database.engine.registry.IndexRegistry;
 import me.trae.foundation.database.engine.registry.PinSnapshotRegistry;
 import me.trae.foundation.database.engine.registry.PropertyRegistry;
 
+import java.math.BigInteger;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.ConcurrentModificationException;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -44,15 +54,19 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 public abstract class EntityHolder<E extends Entity> implements Holder<E> {
-
-    private static final long TIMEOUT = 10_000L;
 
     private static final Tier[] READ_ORDER = {Tier.LOCAL, Tier.REDIS, Tier.POSTGRES};
 
     private static final Tier[] WRITE_ORDER = {Tier.POSTGRES, Tier.REDIS, Tier.LOCAL};
+
+    private static final Set<Class<?>> QUERY_INDEX_TYPES = Set.of(String.class, UUID.class, boolean.class, Boolean.class, byte.class, Byte.class, short.class, Short.class, int.class, Integer.class, long.class, Long.class, BigInteger.class, char.class, Character.class, Instant.class, LocalDate.class, LocalTime.class, LocalDateTime.class, byte[].class);
+
+    private static final long TIMEOUT = 10_000L;
 
     private final InFlight<Lookup, LookupResult<E>> inFlight = new InFlight<>();
 
@@ -82,9 +96,6 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
     @Getter
     private final LocalCachePolicy localCachePolicy;
-
-    @Getter
-    private final Duration localCacheTTL, redisCacheTTL;
 
     private final Tier authoritativeTier;
 
@@ -151,8 +162,6 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
             this.tenantScope = tenantScope;
             this.coherenceScope = coherenceScope;
             this.localCachePolicy = localCachePolicy;
-            this.localCacheTTL = localCacheTTL;
-            this.redisCacheTTL = redisCacheTTL;
 
             this.authoritativeTier = this.resolveAuthoritativeTier();
 
@@ -627,6 +636,29 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         }
 
         return Set.copyOf(entities.values());
+    }
+
+    @Override
+    public final List<E> findAllByQuery(final Query<E> query, final Set<Tier> tiers) {
+        final Set<Tier> requestedTiers = Set.copyOf(tiers);
+
+        this.validateTiers(requestedTiers);
+
+        if (query == null || (query.getEntityType() != null && query.getEntityType() != this.entityType)) {
+            throw new IllegalArgumentException("Invalid query for %s".formatted(this.entityType.getSimpleName()));
+        }
+
+        if (!requestedTiers.contains(this.authoritativeTier)) {
+            throw new IllegalArgumentException("Complete queries require authoritative tier %s".formatted(this.authoritativeTier));
+        }
+
+        this.validateQuery(query);
+
+        return switch (this.authoritativeTier) {
+            case POSTGRES -> this.readQueryResults(() -> this.persistentStorage.findAllByQuery(query), requestedTiers, Tier.POSTGRES, entity -> this.propertyRegistry.copy(entity, false));
+            case LOCAL -> this.findLocalQuery(query);
+            case REDIS -> this.readQueryResults(() -> this.findRedisQuery(query), requestedTiers, Tier.REDIS, this.propertyRegistry::copy);
+        };
     }
 
     public final void expireLocal() {
@@ -1450,7 +1482,124 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         }
     }
 
+    private void validateQuery(final Query<E> query) {
+        for (final Query.Filter<E> filter : query.getFilters()) {
+            if (filter.group() != null) {
+                this.validateQuery(filter.group());
+                continue;
+            }
+
+            this.validateQueryProperty(filter.property());
+
+            if (filter.condition().getFieldType() != null && this.authoritativeTier != Tier.POSTGRES) {
+                throw new IllegalArgumentException("JSON paths require PostgreSQL");
+            }
+        }
+
+        query.getOrders().forEach(order -> this.validateQueryProperty(order.property()));
+    }
+
+    private void validateQueryProperty(final Property<E, ?> property) {
+        this.propertyRegistry.getName(property);
+
+        if (this.authoritativeTier == Tier.POSTGRES && property.hasTag(PropertyTag.MEMORY)) {
+            throw new IllegalArgumentException("PostgreSQL queries cannot filter or sort on MEMORY property %s".formatted(property.getFieldName()));
+        }
+    }
+
+    private Query.Filter<E> indexedEquality(final Query<E> query, final Tier tier) {
+        if (query.getFilters().size() != 1) {
+            return null;
+        }
+
+        final Query.Filter<E> filter = query.getFilters().getFirst();
+
+        if (filter.property() == null || filter.condition().getFieldType() != null || filter.condition().getOperator() != Operator.EQUAL) {
+            return null;
+        }
+
+        final Class<?> type = filter.property().getStoredType();
+
+        if (!QUERY_INDEX_TYPES.contains(type) && !type.isEnum()) {
+            return null;
+        }
+
+        return this.indexRegistry.contains(tier, filter.property()) ? filter : null;
+    }
+
+    private List<E> findLocalQuery(final Query<E> query) {
+        final Storage<UUID, E> storage = this.storages.get(Tier.LOCAL);
+
+        final Query.Filter<E> indexed = this.indexedEquality(query, Tier.LOCAL);
+
+        final Stream<E> candidates = indexed == null ? storage.stream() : this.indexRegistry.find(Tier.LOCAL, indexed.property(), indexed.condition().getOperands().getFirst()).stream().flatMap(id -> storage.get(id).stream());
+
+        try (candidates) {
+            final Stream<E> matching = candidates.filter(query::matches);
+
+            final Comparator<E> comparator = query.comparator();
+
+            if (query.getLimit() != null && query.getLimit().getValue() == 1) {
+                return matching.min(comparator).map(entity -> List.of(this.propertyRegistry.copy(entity))).orElseGet(Collections::emptyList);
+            }
+
+            final Stream<E> sorted = matching.sorted(comparator);
+
+            final Stream<E> limited = query.getLimit() == null ? sorted : sorted.limit(query.getLimit().getValue());
+
+            return limited.map(this.propertyRegistry::copy).toList();
+        }
+    }
+
+    private List<E> findRedisQuery(final Query<E> query) {
+        final Query.Filter<E> filter = this.indexedEquality(query, Tier.REDIS);
+
+        if (filter == null || !query.getOrders().isEmpty()) {
+            throw new IllegalArgumentException("Redis queries require one indexed equality and support entity ID ordering only");
+        }
+
+        final List<UUID> ids = this.indexRegistry.find(Tier.REDIS, filter.property(), filter.condition().getOperands().getFirst()).stream().sorted(Comparator.comparing(UUID::toString)).toList();
+
+        final Storage<UUID, E> storage = this.storages.get(Tier.REDIS);
+
+        final int limit = query.getLimit() == null ? ids.size() : query.getLimit().getValue();
+
+        final List<E> results = new ArrayList<>();
+
+        for (int start = 0; start < ids.size() && results.size() < limit; ) {
+            final int remaining = start == 0 ? limit : Math.max(16, limit - results.size());
+
+            final int batchSize = Math.min(ids.size() - start, remaining);
+
+            final int end = start + batchSize;
+
+            final List<UUID> batch = ids.subList(start, end);
+
+            final Map<UUID, E> entries = storage.getAll(batch);
+
+            for (final UUID id : batch) {
+                final E entity = entries.get(id);
+
+                if (entity != null && query.matches(entity)) {
+                    results.add(entity);
+
+                    if (results.size() == limit) {
+                        break;
+                    }
+                }
+            }
+
+            start = end;
+        }
+
+        return results;
+    }
+
     private <Value> Set<E> findPersistentGroup(final String name, final Value value, final Set<Tier> tiers) {
+        return Set.copyOf(this.readQueryResults(() -> this.persistentStorage.findAllBy(name, value), tiers, Tier.POSTGRES, this.propertyRegistry::copy));
+    }
+
+    private List<E> readQueryResults(final Supplier<List<E>> load, final Set<Tier> tiers, final Tier source, final Function<E, E> copyEntity) {
         final boolean bulk = this.coherenceChannel != null && this.pinSnapshotRegistry != null;
 
         if (bulk) {
@@ -1462,9 +1611,9 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         Collection<UUID> interests = Set.of();
 
         try {
-            final List<E> results = this.persistentStorage.findAllBy(name, value);
+            final List<E> results = load.get();
 
-            if (this.memory && tiers.size() > 1) {
+            if (source == Tier.POSTGRES && this.memory && tiers.size() > 1) {
                 this.mergeBulkMemory(results);
             }
 
@@ -1476,10 +1625,10 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
                 interests = ids;
             }
 
-            final Set<E> entities = new LinkedHashSet<>();
+            final List<E> entities = new ArrayList<>(results.size());
 
             for (final E entity : results) {
-                final E copy = this.propertyRegistry.copy(entity);
+                final E copy = copyEntity.apply(entity);
 
                 if (read != null) {
                     this.pinSnapshotRegistry.remember(copy, read);
@@ -1488,7 +1637,7 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
                 entities.add(copy);
             }
 
-            return Set.copyOf(entities);
+            return List.copyOf(entities);
         } finally {
             try {
                 if (read != null) {

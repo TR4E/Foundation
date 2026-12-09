@@ -15,6 +15,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -48,7 +49,12 @@ public final class PropertyRegistryTest {
         assertEquals(Set.of("payload", "memory"), registry.changes(original, copy, false).keySet());
         assertEquals(Set.of("payload"), registry.changes(original, copy, true).keySet());
         assertEquals(Set.of("payload"), registry.encode(copy, true).keySet());
-        assertThrows(IllegalArgumentException.class, () -> registry.copy(copy));
+
+        final Item detached = registry.copy(copy);
+
+        assertNotNull(detached.getMemory());
+        assertNotSame(copy.getMemory(), detached.getMemory());
+
         assertThrows(IllegalArgumentException.class, () -> registry.getProperty("unregistered"));
     }
 

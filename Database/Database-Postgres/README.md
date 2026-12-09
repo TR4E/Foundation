@@ -84,7 +84,9 @@ PostgreSQL uses bound values, native scalar comparisons, array containment and o
 
 Use a path such as `Condition.field(Integer.class, Condition.greaterThanOrEqualTo(10), "statistics", "score")` against a custom JSONB object property. The path segments are passed as a bound array. At a path, `isNull` matches an explicit JSON null, and `isNotNull` matches an existing non-null field. A missing path matches neither. Ranges within JSON paths support numbers and strings. Other scalar path comparisons use the declared JSON representation.
 
-Filtering, sorting and limits run in PostgreSQL under the existing tenant predicate. PostgreSQL rejects ordering on converted properties, and the query API does not add indexes. String comparisons and ordering use PostgreSQL's `C` collation. [Condition semantics](../Database-API/README.md#conditions-and-queries) · [Focused verification](../TEST.md#focused-query-verification).
+PostgreSQL paths address the stored JSONB produced by the shared Database-API mapper. LOCAL and Redis use the same mappings when evaluating paths. A converter-backed property supports PostgreSQL paths when its stored type maps to JSONB. Existing typed map entries retain their `[key, value]` array representation. [Shared JSON path semantics](../Database-API/README.md#conditions-and-queries).
+
+Filtering, sorting and limits run in PostgreSQL under the existing tenant predicate. A positive query limit emits SQL `LIMIT`. An unbounded query omits it. Explicit POSTGRES-only queries return persisted values, and multi-tier PostgreSQL queries can reconstruct available `MEMORY` values in batches after filtering. PostgreSQL rejects ordering on converted properties. String comparisons and ordering use PostgreSQL's `C` collation. [Condition semantics](../Database-API/README.md#conditions-and-queries) · [Focused verification](../TEST.md#focused-query-verification).
 
 ## Persistence and concurrency
 
@@ -139,7 +141,7 @@ The unified campaign checks PostgreSQL rows independently of Holder reads during
 
 ## Installation and build
 
-Use `me.trae.foundation.database:Database-Postgres:1.0-SNAPSHOT`. It depends on Database-API, PostgreSQL JDBC 42.7.9, HikariCP 7.0.2, jOOQ 3.21.10, Kryo 5.6.2, and Jackson Databind 3.2.1. Add Database-Engine for tier selection and Holder lifecycle integration.
+Use `me.trae.foundation.database:Database-Postgres:1.0-SNAPSHOT`. It depends on Database-API, PostgreSQL JDBC 42.7.9, HikariCP 7.0.2, jOOQ 3.21.10, and Kryo 5.6.2. Database-API supplies Jackson Databind 3.2.1. Add Database-Engine for tier selection and Holder lifecycle integration.
 
 **Verified results.** 9/9 module tests passed in the reported Windows post-fix Unified run. Round Five assessed the module at 10/10. Coverage includes type mapping, converter round-trips, batch rollback, optimistic revisions, advisory locks, tenant isolation, pool recovery, and resource cleanup.
 

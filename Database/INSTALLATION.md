@@ -541,7 +541,7 @@ Holder reads return isolated copies of registered entity state. To persist chang
 
 An operation can fail because of a PostgreSQL connection issue, a revision conflict, or a constraint violation. You do not need to manually revert the framework's working copy. PostgreSQL and Redis commit independently. A write to PostgreSQL can succeed before a Redis write or publication fails and invokes the failure callback. Keep application side effects out of the mutation consumer because the framework cannot roll them back. Put success-dependent actions in `onSuccess`, and handle reported failures in `onFailure`. Both callbacks run synchronously.
 
-Lookup overloads accept one tier or a set of assigned tiers. A cache-only ID miss raises an exception when the authoritative tier was excluded and absence cannot be confirmed. Cache property lookups require an index tag and index only non-null values. PostgreSQL supports equality and null matching for searchable persistent properties and converts lookup values internally. PostgreSQL-backed `findAllByProperty()` retrieves matches in bulk, batches eligible `MEMORY` value retrieval, and leaves the caches unchanged. Point reads still fill eligible caches. For direct storage access, see the lower-level [`Storage` contract](Database-API/README.md#storage-contracts).
+Lookup overloads accept one tier or a set of assigned tiers. A cache-only ID miss raises an exception when the authoritative tier was excluded and absence cannot be confirmed. Property and condition lookups can search cached entries by index or predicate. PostgreSQL-backed `findAllByProperty()` retrieves matches in bulk, batches eligible `MEMORY` value retrieval, and leaves the caches unchanged. For direct storage access, see the lower-level [`Storage` contract](Database-API/README.md#storage-contracts).
 
 For a Holder with a `MANUAL` or `HYBRID` LOCAL cache, use `pin()` with a snapshot returned by that Holder. If the entity is absent from LOCAL and the snapshot has been retired, `pin()` throws `ConcurrentModificationException`. Retrieve a fresh snapshot before retrying. A distributed ID lookup can detect a stale LOCAL entry and return a pinnable Redis replacement. Pinning itself performs no Redis or PostgreSQL I/O, so it cannot discover a change the Holder has yet to observe. [Snapshot replacement verification](TEST.md#focused-snapshot-replacement-recheck).
 
@@ -554,28 +554,22 @@ final Optional<Account> byEmail = accounts.findByCondition(AccountProperties.EMA
 final List<Account> aliases = accounts.findAllByCondition(AccountProperties.ALIASES, Condition.containsElement("Alice"));
 final List<Account> preferences = accounts.findAllByCondition(AccountProperties.PREFERENCES, Condition.containsKey("notifications"));
 
-final Query<Account> query = Query.<Account>create()
-        .where(AccountProperties.BUTTON_CLICKS, Condition.greaterThanOrEqualTo(1000L))
-        .where(Query.<Account>create()
-                .where(AccountProperties.DISPLAY_NAME, Condition.startsWith("Alice"))
-                .orWhere(AccountProperties.DISPLAY_NAME, Condition.startsWith("Alex")))
-        .sort(AccountProperties.BUTTON_CLICKS, Sort.DESCENDING)
-        .sort(AccountProperties.DISPLAY_NAME, Sort.ASCENDING)
-        .limit(100);
+final Query<Account> names = Query.create(Account.class).where(AccountProperties.DISPLAY_NAME, Condition.startsWith("Alice")).orWhere(AccountProperties.DISPLAY_NAME, Condition.startsWith("Alex"));
+final Query<Account> query = Query.create(Account.class).where(AccountProperties.BUTTON_CLICKS, Condition.greaterThanOrEqualTo(1000L)).where(names).sort(AccountProperties.BUTTON_CLICKS, Sort.DESCENDING).sort(AccountProperties.DISPLAY_NAME, Sort.ASCENDING).limit(100);
 
 final List<Account> matches = accounts.findAllByQuery(query);
 final Optional<Account> first = accounts.findByQuery(query);
 ```
 
-The condition-based methods accept a single `Tier` or a `Set<Tier>`. The requested tiers must include the Holder's authoritative tier. Use `Condition.isNull()` with a condition method. Existing exact-value property methods still accept a bare `null` where the requested tier supports null matching.
+The property, condition, and query methods accept a single `Tier` or a `Set<Tier>`, and default to the assigned tiers. A cache-only query searches the entries currently available in its requested caches. An empty result describes those caches. Use `Condition.isNull()` with a condition method or a bare `null` for an exact-value lookup.
 
-| Authoritative tier | Query support |
+| Requested tier | Query support |
 | --- | --- |
 | `POSTGRES` | Persistent scalar, native-array, and typed JSONB conditions. PostgreSQL filters, sorts, and limits results before the Engine reconstructs eligible MEMORY values. |
-| `LOCAL` | Scalar and collection conditions, groups, sorting, and limits against the authoritative in-process data. Eligible exact equality uses existing indexes. |
-| `REDIS` | One non-null equality against an eligible existing unique or group index. Results use entity ID order and accept a limit. |
+| `LOCAL` | Indexed candidates or an in-process predicate scan, with expiration checks, ordering, and limits. |
+| `REDIS` | Indexed candidates with batched reads, or cursor-based iteration over the entity hash. The Engine applies predicates, ordering, and limits. |
 
-PostgreSQL queries reject filters or sorts on `MEMORY` properties. Keep `INDEX_GROUP` and `INDEX_UNIQUE` off list, set, and map properties. PostgreSQL's explicit `IndexType` remains separate. [Condition semantics](Database-API/README.md#conditions-and-queries) · [PostgreSQL JSONB paths](Database-Postgres/README.md#queries).
+When PostgreSQL is requested and can evaluate the query, it determines membership, ordering, and limits. A query filtering or sorting on `MEMORY` uses the requested caches and requires at least one cache tier. For LOCAL and Redis together, Redis supplies the version of any UUID present in both, then the Engine considers LOCAL entries absent from Redis. It applies the result limit after reconciliation. Keep `INDEX_GROUP` and `INDEX_UNIQUE` off list, set, and map properties. [Conditions and shared JSON paths](Database-API/README.md#conditions-and-queries).
 
 ## Numerical mutations
 

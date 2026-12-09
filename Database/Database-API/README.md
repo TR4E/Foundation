@@ -65,15 +65,17 @@ Use one cache index tag per property. Properties expose typed accessors for the 
 | Literal strings | `contains`, `startsWith`, `endsWith`. Matching is case-sensitive and treats `%` and `_` literally. |
 | Lists and sets | `containsElement`, `containsAll`, `containsAny`, `isEmpty`, `isNotEmpty`, and exact equality. Lists retain order and duplicates. Sets compare membership. |
 | Maps | `containsKey`, `containsValue`, `containsEntry`, `isEmpty`, `isNotEmpty`, and exact equality of key-value associations. Each entry must match a distinct counterpart, including when decimal keys compare equal across scales. |
-| PostgreSQL JSONB paths | `Condition.field(FieldType.class, condition, path...)` compares one explicitly declared scalar field within a JSONB object. |
+| JSON paths | `Condition.field(FieldType.class, condition, path...)` compares a field in a structured value using its serialized JSON representation. |
 
 Ordinary conditions skip null property values. Equality and range operands and individual `IN` operands must be non-null. Collection members and map keys and values can be null. Empty `in` and `containsAny` match nothing. Empty `notIn` matches all non-null eligible values, and empty `containsAll` matches every non-null eligible collection. Range comparisons and sorting require supported unconverted types.
 
-`Query.create()` returns an immutable query. `where` combines conditions with AND, `orWhere` adds OR, and either method accepts a filter-only query as a parenthesized group. AND binds before OR. `sort` applies directions in declaration order with nulls last in both directions. Entity ID breaks ties. `limit(int)` accepts positive integers, and queries without a limit are unbounded. `findByQuery` applies a one-result limit without changing the supplied query.
+LOCAL, Redis, and PostgreSQL share the Jackson mapping in Database-API. Use serialized field names and scalar operand types that match the emitted JSON. This includes Jackson annotations and custom serializers. Array positions are zero-based. Negative positions count from the end. Typed maps use arrays of `[key, value]` pairs, so a path of `"0", "1"` selects the first entry's value. An explicit JSON null matches `isNull()`. Missing fields and null root properties match neither `isNull()` nor `isNotNull()` at a path. Converter-backed paths address the converted representation. PostgreSQL requires a JSONB column. [PostgreSQL query example](../Database-Postgres/README.md#queries).
+
+`Query.create(Entity.class)` returns an immutable query for the supplied entity type. `where` combines conditions with AND, `orWhere` adds OR, and either method accepts a filter-only query of the same entity type as a parenthesized group. AND binds before OR. `sort` applies directions in declaration order with nulls last in both directions. Entity ID breaks ties. `limit(int)` accepts positive integers, and `getLimit()` returns zero for an unbounded query. The separate `Limit` type was removed. `findByQuery` applies a one-result limit without changing the supplied query.
 
 Condition operands are snapshotted. Custom object operands must be records with copyable components or safely copyable through Java serialization. The Holder validates descriptor registration and tier compatibility before execution. [Holder examples and tier capabilities](../INSTALLATION.md#queries).
 
-`contains(String)` searches strings. Collection and map conditions validate operands against the property's declared component metadata when added to a query. Use `findByCondition` and `findAllByCondition` for conditions and `findByProperty` and `findAllByProperty` for exact-value lookups, including supported null values.
+`contains(String)` searches strings. Generic conditions keep scalar, collection element, and map operand types tied to the property at compile time. Collection and map conditions also check declared component metadata. Use `findByCondition` and `findAllByCondition` for conditions and `findByProperty` and `findAllByProperty` for exact-value lookups, including supported null values.
 
 ## Storage contracts
 
@@ -88,7 +90,7 @@ Condition operands are snapshotted. Custom object operands must be records with 
 
 The default conditional methods and `createIndex` throw `UnsupportedOperationException`. Check the provider's contract before using those operations directly.
 
-Providers implementing `PersistentStorage.findAllByQuery` return freshly materialized entities with independently owned persistent values. LOCAL implements `Storage.stream()` for in-process iteration. Both methods default to unsupported for other implementations.
+Providers implementing `PersistentStorage.findAllByQuery` return freshly materialized entities with independently owned persistent values. LOCAL and Redis implement `Storage.stream()` for tier-local iteration. Redis also implements non-refreshing batched reads for indexed candidates subject to expiration.
 
 ## Tiers and scopes
 

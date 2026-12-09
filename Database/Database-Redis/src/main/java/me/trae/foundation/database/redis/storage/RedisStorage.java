@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 @AllArgsConstructor
 public final class RedisStorage<Key, Value> implements ExpiringStorage<Key, Value> {
@@ -84,6 +85,30 @@ public final class RedisStorage<Key, Value> implements ExpiringStorage<Key, Valu
                 return 1
             end
             return 0
+            """);
+
+    private static final RedisScript SCAN_UNEXPIRED = new RedisScript(SERVER_TIME + """
+            local page = redis.call('HSCAN', KEYS[1], ARGV[1], 'COUNT', 128)
+            local result = {page[1]}
+            local expiring = redis.call('EXISTS', KEYS[2]) == 1
+            for i = 1, #page[2], 2 do
+                local deadline = expiring and redis.call('ZSCORE', KEYS[2], page[2][i])
+                if not deadline or tonumber(deadline) > now then
+                    result[#result + 1] = page[2][i + 1]
+                end
+            end
+            return result
+            """);
+
+    private static final RedisScript GET_ALL_UNEXPIRED = new RedisScript(SERVER_TIME + """
+            local values = redis.call('HMGET', KEYS[1], unpack(ARGV))
+            for i = 1, #ARGV do
+                local deadline = redis.call('ZSCORE', KEYS[2], ARGV[i])
+                if deadline and tonumber(deadline) <= now then
+                    values[i] = false
+                end
+            end
+            return values
             """);
 
     private static final RedisScript SAVE = new RedisScript("return redis.call('HSET', KEYS[1], unpack(ARGV))");
@@ -204,6 +229,37 @@ public final class RedisStorage<Key, Value> implements ExpiringStorage<Key, Valu
         }
 
         return entryMap;
+    }
+
+    @Override
+    public Map<Key, Value> getAllUnexpired(final Collection<Key> keys) {
+        if (keys.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        final List<Key> keyList = List.copyOf(keys);
+        final byte[][] fields = keyList.stream().map(key -> this.encodeKey(key).getBytes(StandardCharsets.US_ASCII)).toArray(byte[][]::new);
+        final List<byte[]> values = GET_ALL_UNEXPIRED.execute(this.redisDriver, ScriptOutputType.MULTI, this.expirationKeys(), fields);
+        final Map<Key, Value> result = new HashMap<>();
+
+        for (int index = 0; index < values.size(); index++) {
+            final byte[] value = values.get(index);
+
+            if (value != null) {
+                result.put(keyList.get(index), this.decoder.apply(value));
+            }
+        }
+
+        return result;
+    }
+
+    @Override
+    public Stream<Value> stream() {
+        final String[] keys = this.expirationKeys();
+        final byte[] start = {'0'};
+        final List<byte[]> first = SCAN_UNEXPIRED.execute(this.redisDriver, ScriptOutputType.MULTI, keys, start);
+
+        return Stream.iterate(first, page -> page != null, page -> page.getFirst().length == 1 && page.getFirst()[0] == '0' ? null : SCAN_UNEXPIRED.execute(this.redisDriver, ScriptOutputType.MULTI, keys, page.getFirst())).flatMap(page -> page.subList(1, page.size()).stream().map(this.decoder));
     }
 
     @Override

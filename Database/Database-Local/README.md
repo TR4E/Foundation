@@ -39,7 +39,7 @@ A unique index uses `saveIfAbsentOrEqual` to accept an unclaimed key or confirm 
 
 The Engine derives LOCAL index keys from the converter's serialized representation when present and snapshots `byte[]` index keys for content equality. `LocalStorage` uses the supplied key's Java equality and stores the supplied value references. Holder operations coordinate entity and index access and copy registered entity state across the public API boundary.
 
-When LOCAL is authoritative, the Holder uses existing indexes for eligible single equality queries. Other supported conditions run against property getters over the existing store. Sorting follows filtering, and a single-result query selects the best match without materializing a list of matches. JSONB path conditions require PostgreSQL. [Query examples and tier capabilities](../INSTALLATION.md#queries).
+For LOCAL queries, the Holder uses existing indexes when equality predicates cover every OR branch. Other supported conditions run against active entries of the existing store without refreshing candidate deadlines. A single-result query selects the best match, and limited queries retain a bounded set of results. Only returned LOCAL entities are copied. JSON path predicates use the shared Jackson mapping and reuse a property's JSON tree when multiple paths inspect it on the same candidate. [JSON path semantics](../Database-API/README.md#conditions-and-queries) · [Query examples and tier capabilities](../INSTALLATION.md#queries).
 
 ## Memory characteristics
 

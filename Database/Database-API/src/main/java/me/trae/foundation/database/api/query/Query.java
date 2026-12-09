@@ -5,10 +5,12 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.property.Property;
+import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.function.BinaryOperator;
 import java.util.function.Function;
@@ -20,13 +22,20 @@ public final class Query<E extends Entity> {
     private final Class<E> entityType;
     private final List<Filter<E>> filters;
     private final List<Order<E>> orders;
-    private final Limit limit;
+    private final int limit;
 
-    public static <E extends Entity> Query<E> create() {
-        return new Query<>(null, Collections.emptyList(), Collections.emptyList(), null);
+    @Getter(AccessLevel.NONE)
+    private final int pathCount;
+
+    public static <E extends Entity> Query<E> create(final Class<E> entityType) {
+        if (entityType == null) {
+            throw new IllegalArgumentException("An entity type is required");
+        }
+
+        return new Query<>(entityType, Collections.emptyList(), Collections.emptyList(), 0, 0);
     }
 
-    public <Value> Query<E> where(final Property<E, Value> property, final Condition condition) {
+    public <Value> Query<E> where(final Property<E, Value> property, final Condition<Value> condition) {
         return this.add(property, condition, false);
     }
 
@@ -34,7 +43,7 @@ public final class Query<E extends Entity> {
         return this.addGroup(group, false);
     }
 
-    public <Value> Query<E> orWhere(final Property<E, Value> property, final Condition condition) {
+    public <Value> Query<E> orWhere(final Property<E, Value> property, final Condition<Value> condition) {
         return this.add(property, condition, true);
     }
 
@@ -47,33 +56,22 @@ public final class Query<E extends Entity> {
             throw new IllegalArgumentException("A sort property and direction are required");
         }
 
+        this.validateType(property.getEntityType());
         Condition.validateSort(property);
 
-        return new Query<>(this.checkType(property.getEntityType()), this.filters, append(this.orders, new Order<>(property, sort)), this.limit);
+        return new Query<>(this.entityType, this.filters, append(this.orders, new Order<>(property, sort)), this.limit, this.pathCount);
     }
 
     public Query<E> limit(final int limit) {
-        return new Query<>(this.entityType, this.filters, this.orders, new Limit(limit));
+        if (limit <= 0) {
+            throw new IllegalArgumentException("Limit must be greater than zero");
+        }
+
+        return new Query<>(this.entityType, this.filters, this.orders, limit, this.pathCount);
     }
 
     public boolean matches(final E entity) {
-        boolean matches = true;
-
-        for (final Filter<E> filter : this.filters) {
-            if (filter.alternative()) {
-                if (matches) {
-                    return true;
-                }
-
-                matches = true;
-            }
-
-            if (matches) {
-                matches = filter.group() == null ? filter.condition().matches(filter.property(), entity) : filter.group().matches(entity);
-            }
-        }
-
-        return matches;
+        return this.matches(entity, this.pathCount < 2 ? null : new IdentityHashMap<>());
     }
 
     public <Result> Result combine(final Function<Filter<E>, Result> condition, final BinaryOperator<Result> and, final BinaryOperator<Result> or, final Result empty) {
@@ -126,30 +124,63 @@ public final class Query<E extends Entity> {
         };
     }
 
-    private <Value> Query<E> add(final Property<E, Value> property, final Condition condition, final boolean alternative) {
+    private boolean matches(final E entity, final IdentityHashMap<Property<E, ?>, JsonNode> jsonByProperty) {
+        boolean matches = true;
+
+        for (final Filter<E> filter : this.filters) {
+            if (filter.alternative()) {
+                if (matches) {
+                    return true;
+                }
+
+                matches = true;
+            }
+
+            if (!matches) {
+                continue;
+            }
+
+            if (filter.group() != null) {
+                matches = filter.group().matches(entity, jsonByProperty);
+            } else if (jsonByProperty != null && filter.condition().getFieldType() != null) {
+                final JsonNode json = jsonByProperty.computeIfAbsent(filter.property(), property -> filter.condition().json(property, entity));
+
+                matches = filter.condition().matchesPath(json);
+            } else {
+                matches = filter.condition().matches(filter.property(), entity);
+            }
+        }
+
+        return matches;
+    }
+
+    private <Value> Query<E> add(final Property<E, Value> property, final Condition<Value> condition, final boolean alternative) {
         if (property == null || condition == null) {
             throw new IllegalArgumentException("A query property and condition are required");
         }
 
+        this.validateType(property.getEntityType());
         condition.validate(property);
 
-        return new Query<>(this.checkType(property.getEntityType()), append(this.filters, new Filter<>(property, condition, null, alternative && !this.filters.isEmpty())), this.orders, this.limit);
+        final int count = condition.getFieldType() == null ? this.pathCount : Math.min(2, this.pathCount + 1);
+
+        return new Query<>(this.entityType, append(this.filters, new Filter<>(property, condition, null, alternative && !this.filters.isEmpty())), this.orders, this.limit, count);
     }
 
     private Query<E> addGroup(final Query<E> group, final boolean alternative) {
-        if (group == null || group.filters.isEmpty() || !group.orders.isEmpty() || group.limit != null) {
+        if (group == null || group.filters.isEmpty() || !group.orders.isEmpty() || group.limit != 0) {
             throw new IllegalArgumentException("A query group requires filters and accepts no sorting or limit");
         }
 
-        return new Query<>(this.checkType(group.entityType), append(this.filters, new Filter<>(null, null, group, alternative && !this.filters.isEmpty())), this.orders, this.limit);
+        this.validateType(group.entityType);
+
+        return new Query<>(this.entityType, append(this.filters, new Filter<>(null, null, group, alternative && !this.filters.isEmpty())), this.orders, this.limit, Math.min(2, this.pathCount + group.pathCount));
     }
 
-    private Class<E> checkType(final Class<E> type) {
-        if (this.entityType != null && this.entityType != type) {
+    private void validateType(final Class<E> type) {
+        if (this.entityType != type) {
             throw new IllegalArgumentException("Query properties must belong to the same entity type");
         }
-
-        return type;
     }
 
     private static <Value> List<Value> append(final List<Value> values, final Value value) {
@@ -160,7 +191,7 @@ public final class Query<E extends Entity> {
         return List.copyOf(copy);
     }
 
-    public record Filter<E extends Entity>(Property<E, ?> property, Condition condition, Query<E> group, boolean alternative) {
+    public record Filter<E extends Entity>(Property<E, ?> property, Condition<?> condition, Query<E> group, boolean alternative) {
     }
 
     public record Order<E extends Entity>(Property<E, ?> property, Sort sort) {

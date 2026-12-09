@@ -234,13 +234,7 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
         final Field<?> field = this.legacyQueryField(property);
         final Object encoded = this.schema.encodeValue(property, value);
 
-        final Record record = this.getContext()
-                .select(this.schema.getFields())
-                .from(this.schema.getTable())
-                .where(this.tenantCondition().and(this.propertyCondition(field, encoded)))
-                .orderBy(this.schema.getKeyField())
-                .limit(1)
-                .fetchOne();
+        final Record record = this.getContext().select(this.schema.getFields()).from(this.schema.getTable()).where(this.tenantCondition().and(this.propertyCondition(field, encoded))).orderBy(this.schema.getKeyField()).limit(1).fetchOne();
 
         if (record == null) {
             return Optional.empty();
@@ -254,17 +248,12 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
         final Field<?> field = this.legacyQueryField(property);
         final Object encoded = this.schema.encodeValue(property, value);
 
-        return this.getContext()
-                .select(this.schema.getFields())
-                .from(this.schema.getTable())
-                .where(this.tenantCondition().and(this.propertyCondition(field, encoded)))
-                .orderBy(this.schema.getKeyField())
-                .fetch(this.schema::decode);
+        return this.getContext().select(this.schema.getFields()).from(this.schema.getTable()).where(this.tenantCondition().and(this.propertyCondition(field, encoded))).orderBy(this.schema.getKeyField()).fetch(this.schema::decode);
     }
 
     @Override
     public List<E> findAllByQuery(final Query<E> query) {
-        if (query == null || (query.getEntityType() != null && query.getEntityType() != this.schema.getEntityType())) {
+        if (query == null || query.getEntityType() != this.schema.getEntityType()) {
             throw new IllegalArgumentException("Invalid query for %s".formatted(this.schema.getEntityType().getSimpleName()));
         }
 
@@ -278,7 +267,14 @@ public final class PostgresStorage<E extends Entity> implements PersistentStorag
 
         final SelectLimitStep<Record> selection = this.getContext().select(this.schema.getFields()).from(this.schema.getTable()).where(this.tenantCondition().and(condition)).orderBy(order);
 
-        return query.getLimit() == null ? selection.fetch(this.schema::decode) : selection.limit(query.getLimit().getValue()).fetch(this.schema::decode);
+        return query.getLimit() == 0 ? selection.fetch(this.schema::decode) : selection.limit(query.getLimit()).fetch(this.schema::decode);
+    }
+
+    @Override
+    public boolean supportsExactLookup(final String property) {
+        final Field<?> field = this.schema.getPropertyFieldMap().get(property);
+
+        return field != null && field.getType() != JSONB.class && !PostgresType.isCollection(this.schema.getPropertyMap().get(property).getStoredType());
     }
 
     public Optional<Long> getRevision(final UUID id) {

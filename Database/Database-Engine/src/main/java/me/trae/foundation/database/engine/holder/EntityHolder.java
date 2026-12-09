@@ -11,6 +11,7 @@ import me.trae.foundation.database.api.holder.Holder;
 import me.trae.foundation.database.api.index.IndexType;
 import me.trae.foundation.database.api.property.Property;
 import me.trae.foundation.database.api.property.PropertyTag;
+import me.trae.foundation.database.api.query.Condition;
 import me.trae.foundation.database.api.query.Condition.Operator;
 import me.trae.foundation.database.api.query.Query;
 import me.trae.foundation.database.api.storage.DistributedStorageProvider;
@@ -40,12 +41,13 @@ import java.util.Comparator;
 import java.util.ConcurrentModificationException;
 import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -56,6 +58,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 public abstract class EntityHolder<E extends Entity> implements Holder<E> {
@@ -96,6 +99,9 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
     @Getter
     private final LocalCachePolicy localCachePolicy;
+
+    @Getter
+    private final Duration localCacheTTL, redisCacheTTL;
 
     private final Tier authoritativeTier;
 
@@ -162,6 +168,8 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
             this.tenantScope = tenantScope;
             this.coherenceScope = coherenceScope;
             this.localCachePolicy = localCachePolicy;
+            this.localCacheTTL = localCacheTTL;
+            this.redisCacheTTL = redisCacheTTL;
 
             this.authoritativeTier = this.resolveAuthoritativeTier();
 
@@ -540,102 +548,42 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
     @Override
     public final <Value> Optional<E> findByProperty(final Property<E, Value> property, final Value value, final Set<Tier> tiers) {
-        final Set<Tier> requestedTiers = Set.copyOf(tiers);
+        if (property == null) {
+            throw new IllegalArgumentException("Property is not registered");
+        }
 
-        this.validateTiers(requestedTiers);
+        this.validateTiers(tiers);
 
-        final String name = this.propertyRegistry.getName(property);
+        if (tiers.contains(Tier.POSTGRES) && !property.hasTag(PropertyTag.MEMORY)) {
+            final String name = this.propertyRegistry.getName(property);
 
-        boolean searchable = false;
-
-        for (final Tier tier : READ_ORDER) {
-            if (!requestedTiers.contains(tier)) {
-                continue;
-            }
-
-            if (tier == Tier.POSTGRES) {
-                if (property.hasTag(PropertyTag.MEMORY)) {
-                    continue;
-                }
-
-                searchable = true;
-
+            if (this.persistentStorage.supportsExactLookup(name)) {
                 final Optional<E> result = this.persistentStorage.findBy(name, value);
 
-                if (result.isEmpty()) {
-                    continue;
-                }
-
-                final UUID id = result.get().getId();
-
-                final Optional<E> verified = this.execute(id, () -> this.readMatching(Tier.POSTGRES, id, property, value, requestedTiers));
-
-                if (verified.isPresent()) {
-                    return verified;
-                }
-
-                continue;
-            }
-
-            if (!this.indexRegistry.contains(tier, property) || value == null) {
-                continue;
-            }
-
-            searchable = true;
-
-            for (final UUID id : this.indexRegistry.find(tier, property, value)) {
-                final Optional<E> entity = this.execute(id, () -> this.readMatching(tier, id, property, value, requestedTiers));
-
-                if (entity.isPresent()) {
-                    return entity;
-                }
+                return result.flatMap(entity -> this.execute(entity.getId(), () -> this.readPersistentMatch(entity.getId(), property, value, tiers)));
             }
         }
 
-        if (!searchable) {
-            throw new IllegalArgumentException("Property %s cannot be searched using tiers %s".formatted(name, requestedTiers));
-        }
-
-        return Optional.empty();
+        return this.findByCondition(property, value == null ? Condition.isNull() : Condition.equalTo(value), tiers);
     }
 
     @Override
     public final <Value> Set<E> findAllByProperty(final Property<E, Value> property, final Value value, final Set<Tier> tiers) {
-        final Set<Tier> requestedTiers = Set.copyOf(tiers);
-
-        this.validateTiers(requestedTiers);
-
-        final String name = this.propertyRegistry.getName(property);
-
-        if (requestedTiers.contains(Tier.POSTGRES) && !property.hasTag(PropertyTag.MEMORY)) {
-            return this.findPersistentGroup(name, value, requestedTiers);
+        if (property == null) {
+            throw new IllegalArgumentException("Property is not registered");
         }
 
-        final Map<UUID, E> entities = new LinkedHashMap<>();
+        this.validateTiers(tiers);
 
-        boolean searchable = false;
+        if (tiers.contains(Tier.POSTGRES) && !property.hasTag(PropertyTag.MEMORY)) {
+            final String name = this.propertyRegistry.getName(property);
 
-        for (final Tier tier : READ_ORDER) {
-            if (!requestedTiers.contains(tier) || tier == Tier.POSTGRES || !this.indexRegistry.contains(tier, property)) {
-                continue;
-            }
-
-            searchable = true;
-
-            for (final UUID id : this.indexRegistry.find(tier, property, value)) {
-                if (entities.containsKey(id)) {
-                    continue;
-                }
-
-                this.execute(id, () -> this.readMatching(tier, id, property, value, requestedTiers)).ifPresent(entity -> entities.put(id, entity));
+            if (this.persistentStorage.supportsExactLookup(name)) {
+                return Set.copyOf(this.readQueryResults(() -> this.persistentStorage.findAllBy(name, value), tiers, Tier.POSTGRES, this.propertyRegistry::copy));
             }
         }
 
-        if (!searchable) {
-            throw new IllegalArgumentException("Property %s cannot be searched using tiers %s".formatted(name, requestedTiers));
-        }
-
-        return Set.copyOf(entities.values());
+        return Set.copyOf(this.findAllByCondition(property, value == null ? Condition.isNull() : Condition.equalTo(value), tiers));
     }
 
     @Override
@@ -644,22 +592,26 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
         this.validateTiers(requestedTiers);
 
-        if (query == null || (query.getEntityType() != null && query.getEntityType() != this.entityType)) {
+        if (query == null || query.getEntityType() != this.entityType) {
             throw new IllegalArgumentException("Invalid query for %s".formatted(this.entityType.getSimpleName()));
         }
 
-        if (!requestedTiers.contains(this.authoritativeTier)) {
-            throw new IllegalArgumentException("Complete queries require authoritative tier %s".formatted(this.authoritativeTier));
+        final boolean persistent = this.validateQuery(query);
+
+        if (persistent && requestedTiers.contains(Tier.POSTGRES)) {
+            return this.readQueryResults(() -> this.persistentStorage.findAllByQuery(query), requestedTiers, Tier.POSTGRES, entity -> this.propertyRegistry.copy(entity, false));
         }
 
-        this.validateQuery(query);
+        final boolean local = requestedTiers.contains(Tier.LOCAL);
+        final boolean redis = requestedTiers.contains(Tier.REDIS);
 
-        return switch (this.authoritativeTier) {
-            case POSTGRES -> this.readQueryResults(() -> this.persistentStorage.findAllByQuery(query), requestedTiers, Tier.POSTGRES, entity -> this.propertyRegistry.copy(entity, false));
-            case LOCAL -> this.findLocalQuery(query);
-            case REDIS -> this.readQueryResults(() -> this.findRedisQuery(query), requestedTiers, Tier.REDIS, this.propertyRegistry::copy);
-        };
+        if (!local && !redis) {
+            throw new IllegalArgumentException("PostgreSQL queries cannot filter or sort on MEMORY properties");
+        }
+
+        return this.readQueryResults(() -> this.findCacheQuery(query, local, redis), requestedTiers, redis ? Tier.REDIS : Tier.LOCAL, Function.identity());
     }
+
 
     public final void expireLocal() {
         if (this.pinSnapshotRegistry != null) {
@@ -819,17 +771,17 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         });
     }
 
-    private <Value> Optional<E> readMatching(final Tier tier, final UUID id, final Property<E, Value> property, final Value value, final Set<Tier> tiers) {
+    private <Value> Optional<E> readPersistentMatch(final UUID id, final Property<E, Value> property, final Value value, final Set<Tier> tiers) {
         final Collection<UUID> interests = this.retainInterest(id, this.pinSnapshotRegistry != null || tiers.contains(Tier.LOCAL));
 
         final PinSnapshotRegistry.Read read = this.beginPinRead(id);
 
         try {
-            final Optional<E> result = tier == Tier.POSTGRES && this.memory && tiers.size() > 1 ? this.getMutationSnapshot(id).map(MutationSnapshot::entity) : this.read(tier, id);
+            final Optional<E> result = this.memory && tiers.size() > 1 ? this.getMutationSnapshot(id).map(MutationSnapshot::entity) : this.storages.get(Tier.POSTGRES).get(id);
 
             final Optional<E> matched = result.filter(entity -> this.matchesValue(property, property.get(entity), value));
 
-            matched.ifPresent(entity -> this.populate(tier, entity, tiers));
+            matched.ifPresent(entity -> this.populate(Tier.POSTGRES, entity, tiers));
 
             return matched.map(entity -> this.copyForPin(entity, read));
         } finally {
@@ -1482,122 +1434,185 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         }
     }
 
-    private void validateQuery(final Query<E> query) {
+    private boolean validateQuery(final Query<E> query) {
+        boolean persistent = true;
+
         for (final Query.Filter<E> filter : query.getFilters()) {
-            if (filter.group() != null) {
-                this.validateQuery(filter.group());
+            persistent &= filter.group() == null ? this.validateQueryProperty(filter.property()) : this.validateQuery(filter.group());
+        }
+
+        for (final Query.Order<E> order : query.getOrders()) {
+            persistent &= this.validateQueryProperty(order.property());
+        }
+
+        return persistent;
+    }
+
+    private boolean validateQueryProperty(final Property<E, ?> property) {
+        if (!this.propertyRegistry.contains(property)) {
+            throw new IllegalArgumentException("Property is not registered");
+        }
+
+        return !property.hasTag(PropertyTag.MEMORY);
+    }
+
+    private List<Query.Filter<E>> indexedFilters(final Query<E> query, final Tier tier) {
+        List<Query.Filter<E>> alternatives = null;
+        List<Query.Filter<E>> clause = null;
+
+        for (final Query.Filter<E> filter : query.getFilters()) {
+            if (filter.alternative()) {
+                if (clause == null) {
+                    return null;
+                }
+
+                if (alternatives == null) {
+                    alternatives = new ArrayList<>();
+                }
+
+                alternatives.addAll(clause);
+
+                clause = null;
+            }
+
+            if (clause != null) {
                 continue;
             }
 
-            this.validateQueryProperty(filter.property());
+            if (filter.group() != null) {
+                clause = this.indexedFilters(filter.group(), tier);
+                continue;
+            }
 
-            if (filter.condition().getFieldType() != null && this.authoritativeTier != Tier.POSTGRES) {
-                throw new IllegalArgumentException("JSON paths require PostgreSQL");
+            if (filter.condition().getFieldType() != null || filter.condition().getOperator() != Operator.EQUAL) {
+                continue;
+            }
+
+            final Class<?> type = filter.property().getStoredType();
+
+            if ((QUERY_INDEX_TYPES.contains(type) || type.isEnum()) && this.indexRegistry.contains(tier, filter.property())) {
+                clause = List.of(filter);
             }
         }
 
-        query.getOrders().forEach(order -> this.validateQueryProperty(order.property()));
+        if (alternatives == null || clause == null) {
+            return clause;
+        }
+
+        alternatives.addAll(clause);
+
+        return alternatives;
     }
 
-    private void validateQueryProperty(final Property<E, ?> property) {
-        this.propertyRegistry.getName(property);
+    private Set<UUID> indexedCandidates(final List<Query.Filter<E>> filters, final Tier tier) {
+        if (filters.size() == 1) {
+            final Query.Filter<E> filter = filters.getFirst();
 
-        if (this.authoritativeTier == Tier.POSTGRES && property.hasTag(PropertyTag.MEMORY)) {
-            throw new IllegalArgumentException("PostgreSQL queries cannot filter or sort on MEMORY property %s".formatted(property.getFieldName()));
+            return this.indexRegistry.find(tier, filter.property(), filter.condition().getOperands().getFirst());
+        }
+
+        final Set<UUID> ids = new HashSet<>();
+
+        for (final Query.Filter<E> filter : filters) {
+            ids.addAll(this.indexRegistry.find(tier, filter.property(), filter.condition().getOperands().getFirst()));
+        }
+
+        return ids;
+    }
+
+    private List<E> findCacheQuery(final Query<E> query, final boolean local, final boolean redis) {
+        final int limit = query.getLimit();
+
+        final List<Query.Filter<E>> indexes = redis && !local ? this.indexedFilters(query, Tier.REDIS) : null;
+
+        final boolean orderedIndex = indexes != null && limit > 0 && query.getOrders().isEmpty();
+
+        final Set<UUID> seen = redis && indexes == null ? new HashSet<>() : Collections.emptySet();
+
+        final Stream<E> remote = redis ? this.redisCandidates(indexes, orderedIndex ? limit : 0) : Stream.empty();
+
+        final Stream<E> nearby = local ? this.localCandidates(query, redis) : Stream.empty();
+
+        final Stream<E> uniqueRemote = redis && indexes == null ? remote.filter(entity -> seen.add(entity.getId())) : remote;
+
+        final Stream<E> uniqueNearby = redis ? nearby.filter(entity -> !seen.contains(entity.getId())) : nearby;
+
+        try (final Stream<E> matching = Stream.concat(uniqueRemote, uniqueNearby).filter(query::matches)) {
+            if (orderedIndex) {
+                return matching.limit(limit).toList();
+            }
+
+            final Comparator<E> order = query.comparator();
+
+            final Function<E, E> detach = local ? entity -> seen.contains(entity.getId()) ? entity : this.propertyRegistry.copy(entity) : Function.identity();
+
+            if (limit == 0) {
+                return matching.sorted(order).map(detach).toList();
+            }
+
+            if (limit == 1) {
+                return matching.min(order).map(detach).map(List::of).orElseGet(Collections::emptyList);
+            }
+
+            final PriorityQueue<E> selected = new PriorityQueue<>(Math.min(limit, 128), order.reversed());
+
+            matching.forEach(entity -> {
+                if (selected.size() < limit) {
+                    selected.add(entity);
+                } else if (order.compare(entity, selected.element()) < 0) {
+                    selected.remove();
+                    selected.add(entity);
+                }
+            });
+
+            return selected.stream().sorted(order).map(detach).toList();
         }
     }
 
-    private Query.Filter<E> indexedEquality(final Query<E> query, final Tier tier) {
-        if (query.getFilters().size() != 1) {
-            return null;
-        }
-
-        final Query.Filter<E> filter = query.getFilters().getFirst();
-
-        if (filter.property() == null || filter.condition().getFieldType() != null || filter.condition().getOperator() != Operator.EQUAL) {
-            return null;
-        }
-
-        final Class<?> type = filter.property().getStoredType();
-
-        if (!QUERY_INDEX_TYPES.contains(type) && !type.isEnum()) {
-            return null;
-        }
-
-        return this.indexRegistry.contains(tier, filter.property()) ? filter : null;
-    }
-
-    private List<E> findLocalQuery(final Query<E> query) {
+    private Stream<E> localCandidates(final Query<E> query, final boolean merge) {
         final Storage<UUID, E> storage = this.storages.get(Tier.LOCAL);
 
-        final Query.Filter<E> indexed = this.indexedEquality(query, Tier.LOCAL);
+        final List<Query.Filter<E>> indexes = merge ? null : this.indexedFilters(query, Tier.LOCAL);
 
-        final Stream<E> candidates = indexed == null ? storage.stream() : this.indexRegistry.find(Tier.LOCAL, indexed.property(), indexed.condition().getOperands().getFirst()).stream().flatMap(id -> storage.get(id).stream());
+        final Stream<E> candidates = indexes == null ? storage.stream() : this.indexedCandidates(indexes, Tier.LOCAL).stream().flatMap(id -> storage.get(id).stream());
 
-        try (candidates) {
-            final Stream<E> matching = candidates.filter(query::matches);
-
-            final Comparator<E> comparator = query.comparator();
-
-            if (query.getLimit() != null && query.getLimit().getValue() == 1) {
-                return matching.min(comparator).map(entity -> List.of(this.propertyRegistry.copy(entity))).orElseGet(Collections::emptyList);
-            }
-
-            final Stream<E> sorted = matching.sorted(comparator);
-
-            final Stream<E> limited = query.getLimit() == null ? sorted : sorted.limit(query.getLimit().getValue());
-
-            return limited.map(this.propertyRegistry::copy).toList();
+        if (this.authoritativeTier == Tier.LOCAL) {
+            return candidates;
         }
+
+        return candidates.filter(entity -> {
+            synchronized (storage) {
+                final UUID id = entity.getId();
+
+                final Long lastAccess = this.localAccessMap.get(id);
+
+                return this.canCacheLocal(id) && (lastAccess == null || this.isPinnedById(id) || System.nanoTime() - lastAccess < this.localCacheNanos) && storage.get(id).orElse(null) == entity;
+            }
+        });
     }
 
-    private List<E> findRedisQuery(final Query<E> query) {
-        final Query.Filter<E> filter = this.indexedEquality(query, Tier.REDIS);
-
-        if (filter == null || !query.getOrders().isEmpty()) {
-            throw new IllegalArgumentException("Redis queries require one indexed equality and support entity ID ordering only");
-        }
-
-        final List<UUID> ids = this.indexRegistry.find(Tier.REDIS, filter.property(), filter.condition().getOperands().getFirst()).stream().sorted(Comparator.comparing(UUID::toString)).toList();
-
+    private Stream<E> redisCandidates(final List<Query.Filter<E>> indexes, final int orderedLimit) {
         final Storage<UUID, E> storage = this.storages.get(Tier.REDIS);
 
-        final int limit = query.getLimit() == null ? ids.size() : query.getLimit().getValue();
-
-        final List<E> results = new ArrayList<>();
-
-        for (int start = 0; start < ids.size() && results.size() < limit; ) {
-            final int remaining = start == 0 ? limit : Math.max(16, limit - results.size());
-
-            final int batchSize = Math.min(ids.size() - start, remaining);
-
-            final int end = start + batchSize;
-
-            final List<UUID> batch = ids.subList(start, end);
-
-            final Map<UUID, E> entries = storage.getAll(batch);
-
-            for (final UUID id : batch) {
-                final E entity = entries.get(id);
-
-                if (entity != null && query.matches(entity)) {
-                    results.add(entity);
-
-                    if (results.size() == limit) {
-                        break;
-                    }
-                }
-            }
-
-            start = end;
+        if (indexes == null) {
+            return storage.stream();
         }
 
-        return results;
+        final Set<UUID> candidates = this.indexedCandidates(indexes, Tier.REDIS);
+
+        final List<UUID> ids = orderedLimit == 0 ? List.copyOf(candidates) : candidates.stream().sorted(Comparator.comparing(UUID::toString)).toList();
+
+        final int batchSize = orderedLimit == 0 ? 128 : Math.min(orderedLimit, 128);
+
+        return IntStream.iterate(0, start -> start < ids.size(), start -> start + Math.min(batchSize, ids.size() - start)).boxed().flatMap(start -> {
+            final List<UUID> batch = ids.subList(start, start + Math.min(batchSize, ids.size() - start));
+
+            final Map<UUID, E> entries = this.expiringRedis == null ? storage.getAll(batch) : this.expiringRedis.getAllUnexpired(batch);
+
+            return orderedLimit == 0 ? entries.values().stream() : batch.stream().map(entries::get).filter(Objects::nonNull);
+        });
     }
 
-    private <Value> Set<E> findPersistentGroup(final String name, final Value value, final Set<Tier> tiers) {
-        return Set.copyOf(this.readQueryResults(() -> this.persistentStorage.findAllBy(name, value), tiers, Tier.POSTGRES, this.propertyRegistry::copy));
-    }
 
     private List<E> readQueryResults(final Supplier<List<E>> load, final Set<Tier> tiers, final Tier source, final Function<E, E> copyEntity) {
         final boolean bulk = this.coherenceChannel != null && this.pinSnapshotRegistry != null;

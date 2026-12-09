@@ -17,6 +17,10 @@ public interface PersistentStorage<E extends Entity> extends Storage<UUID, E> {
 
     List<E> findAllBy(final String property, final Object value);
 
+    default boolean supportsExactLookup(final String property) {
+        return true;
+    }
+
     default List<E> findAllByQuery(final Query<E> query) {
         throw new UnsupportedOperationException("Queries are not supported by this persistent storage");
     }

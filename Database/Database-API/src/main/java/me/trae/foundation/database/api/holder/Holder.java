@@ -92,27 +92,27 @@ public interface Holder<E extends Entity> {
         return this.findAllByProperty(property, value, this.getAssignedTiers());
     }
 
-    default <Value> Optional<E> findByCondition(final Property<E, Value> property, final Condition condition, final Set<Tier> tiers) {
-        return this.findByQuery(Query.<E>create().where(property, condition), tiers);
+    default <Value> Optional<E> findByCondition(final Property<E, Value> property, final Condition<Value> condition, final Set<Tier> tiers) {
+        return this.findByQuery(Query.create(this.getEntityType()).where(property, condition), tiers);
     }
 
-    default <Value> Optional<E> findByCondition(final Property<E, Value> property, final Condition condition, final Tier tier) {
+    default <Value> Optional<E> findByCondition(final Property<E, Value> property, final Condition<Value> condition, final Tier tier) {
         return this.findByCondition(property, condition, Collections.singleton(tier));
     }
 
-    default <Value> Optional<E> findByCondition(final Property<E, Value> property, final Condition condition) {
+    default <Value> Optional<E> findByCondition(final Property<E, Value> property, final Condition<Value> condition) {
         return this.findByCondition(property, condition, this.getAssignedTiers());
     }
 
-    default <Value> List<E> findAllByCondition(final Property<E, Value> property, final Condition condition, final Set<Tier> tiers) {
-        return this.findAllByQuery(Query.<E>create().where(property, condition), tiers);
+    default <Value> List<E> findAllByCondition(final Property<E, Value> property, final Condition<Value> condition, final Set<Tier> tiers) {
+        return this.findAllByQuery(Query.create(this.getEntityType()).where(property, condition), tiers);
     }
 
-    default <Value> List<E> findAllByCondition(final Property<E, Value> property, final Condition condition, final Tier tier) {
+    default <Value> List<E> findAllByCondition(final Property<E, Value> property, final Condition<Value> condition, final Tier tier) {
         return this.findAllByCondition(property, condition, Collections.singleton(tier));
     }
 
-    default <Value> List<E> findAllByCondition(final Property<E, Value> property, final Condition condition) {
+    default <Value> List<E> findAllByCondition(final Property<E, Value> property, final Condition<Value> condition) {
         return this.findAllByCondition(property, condition, this.getAssignedTiers());
     }
 

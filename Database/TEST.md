@@ -85,6 +85,29 @@ Java 25 compiled all six legacy exact-value calls with bare `null`, covering one
 
 Two directly affected PostgreSQL cases passed in **1.634 seconds**. Five directly affected Holder cases passed in **3.680 seconds**. The mixed-tier case again measured one PostgreSQL checkout, one Redis `HMGET`, and zero Redis `HGET` calls while returning an uncached authoritative row and a pinnable snapshot. Verification was sequential under the existing resource caps. [PostgreSQL query tests](Database-Postgres/src/test/java/me/trae/foundation/database/postgres/PostgresQueryTest.java) · [Holder query tests](Database-Engine/src/test/integration/EntityQueryIntegrationTest.java).
 
+#### Multi-tier query and lookup correction
+
+**13 distinct focused cases passed** sequentially. Four PostgreSQL cases passed in **1.931 seconds**. Seven Holder cases passed initially in **3.974 seconds**, two additional Holder cases passed during a three-case follow-up in **3.795 seconds**, and the two Holder index cases passed after the indexed OR change in **1.930 seconds**. Java 25 accepted all six legacy bare-null signatures and rejected mismatched condition types, a different entity type in a nested group, and the obsolete no-argument query factory.
+
+| Verification | Observed result |
+| --- | --- |
+| LOCAL and Redis under PostgreSQL authority | Both returned the requested cache contents. The combined cache query suppressed a stale LOCAL duplicate when Redis held a different version. |
+| Redis cursor and index execution | A 160-match query spanned multiple hash cursor pages and returned each UUID once. An overlapping indexed OR query returned two UUIDs and performed zero `HSCAN` calls. The indexed group used one `HMGET` and zero `HGET` calls. |
+| Expiration and JSON paths | LOCAL omitted an expired entry while PostgreSQL still returned it. Redis omitted an expired hash entry that was still physically present and evaluated the remaining record path. |
+| Native PostgreSQL and mixed-tier retrieval | SQL retained tenant isolation, native sorting and limits, array and JSONB matching, and map multiplicity. The three-row mixed-tier lookup used one PostgreSQL checkout, one Redis `HMGET`, and zero Redis `HGET` calls. It returned a PostgreSQL-only row and a pinnable result. |
+
+Each disposable backend was capped at one CPU and 256 MiB. Maven used a 512 MiB heap cap, and test JVMs used a 1 GiB heap cap. These focused checks retain their own scope alongside the historical results. [PostgreSQL query cases](Database-Postgres/src/test/java/me/trae/foundation/database/postgres/PostgresQueryTest.java) · [Holder cases](Database-Engine/src/test/integration/EntityQueryIntegrationTest.java).
+
+#### JSON path and LOCAL coherence follow-up
+
+The PostgreSQL parity case passed in **1.450 seconds**. It compared PostgreSQL results with the Java predicate for nested records and maps, collections and arrays, byte and character arrays, numeric comparisons, offset-sensitive equality, explicit nulls, and missing paths. At the time, the shared behavior covered record paths. The shared mapper follow-up below covers Jackson bean and serializer mappings.
+
+Four Holder cases passed sequentially in **3.591 seconds**. The new LOCAL case read pinned state with zero PostgreSQL checkouts and zero Redis `HGET`, `HMGET`, or `HSCAN` calls. A second Holder deleted the entity, the LOCAL result disappeared, and the previous snapshot was rejected for pinning. The affected regressions retained the mixed-tier **one checkout, one `HMGET`, zero `HGET`** result and the indexed Redis fast path. The previous 13 focused cases remain recorded above.
+
+#### Shared Jackson mapping follow-up
+
+Six directly affected cases passed sequentially. Three PostgreSQL cases passed in **1.807 seconds**, covering JSON path parity for structured values, explicit JSON null versus missing and SQL null, and existing native array and JSONB equality. The existing Holder checks for detached PostgreSQL records and Redis paths with expiration both passed. The new cross-tier Holder case passed in a **3.064-second** JUnit run with disposable PostgreSQL and Redis. It checked annotated bean names, a custom serializer and deserializer, nested typed map entries, converter-backed JSON, null and missing paths, and isolation after mutating saved and returned beans. It also verified that ordinary predicates skipped JSON conversion and that repeated paths reused the bean's serialized tree. The previous backend operation counts remain historical evidence. [PostgreSQL cases](Database-Postgres/src/test/java/me/trae/foundation/database/postgres/PostgresQueryTest.java) · [Holder cases](Database-Engine/src/test/integration/EntityQueryIntegrationTest.java).
+
 ### Focused PostgreSQL property storage
 
 All **4/4** focused tests passed sequentially on Java 25 against a disposable PostgreSQL 17 instance. [PostgresPropertyStorageTest](Database-Postgres/src/test/java/me/trae/foundation/database/postgres/PostgresPropertyStorageTest.java).

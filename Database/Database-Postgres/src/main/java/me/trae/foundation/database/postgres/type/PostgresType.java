@@ -5,16 +5,12 @@ import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
 import com.esotericsoftware.kryo.util.Pool;
 import lombok.experimental.UtilityClass;
+import me.trae.foundation.database.api.codec.JsonCodec;
 import me.trae.foundation.database.api.property.Property;
 import org.jooq.DataType;
 import org.jooq.JSONB;
 import org.jooq.impl.SQLDataType;
 import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JavaType;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.cfg.DateTimeFeature;
-import tools.jackson.databind.cfg.JsonNodeFeature;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Modifier;
@@ -26,7 +22,6 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -37,13 +32,6 @@ import java.util.UUID;
 
 @UtilityClass
 public final class PostgresType {
-
-    private static final JsonMapper JSON_MAPPER = JsonMapper.builder()
-            .disable(DateTimeFeature.ADJUST_DATES_TO_CONTEXT_TIME_ZONE)
-            .disable(DateTimeFeature.WRITE_DATES_WITH_CONTEXT_TIME_ZONE)
-            .disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES)
-            .enable(JsonNodeFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-            .build();
 
     private static final Map<Class<?>, DataType<?>> TYPES = Map.ofEntries(
             Map.entry(UUID.class, SQLDataType.UUID),
@@ -120,9 +108,7 @@ public final class PostgresType {
 
         if (dataType.getType() == JSONB.class) {
             try {
-                final Object jsonValue = property.getKeyType() == null ? value : encodeMap(Map.class.cast(value));
-
-                return encodeJson(jsonValue);
+                return JSONB.valueOf(JsonCodec.encode(property, value));
             } catch (final JacksonException exception) {
                 throw new IllegalArgumentException("Failed to encode JSONB property %s".formatted(property.getFieldName()), exception);
             }
@@ -154,7 +140,7 @@ public final class PostgresType {
     }
 
     public static JSONB encodeJson(final Object value) {
-        return JSONB.valueOf(JSON_MAPPER.writeValueAsString(value));
+        return JSONB.valueOf(JsonCodec.encode(value));
     }
 
     public static Object decodeTyped(final Property<?, ?> property, final Object value) {
@@ -164,7 +150,7 @@ public final class PostgresType {
 
         if (value instanceof final JSONB json) {
             try {
-                return decodeJson(property, json.data());
+                return JsonCodec.decode(property, json.data());
             } catch (final JacksonException exception) {
                 throw new IllegalArgumentException("Failed to decode JSONB property %s".formatted(property.getFieldName()), exception);
             }
@@ -304,48 +290,5 @@ public final class PostgresType {
         }
 
         return elementType.cast(value);
-    }
-
-    private static List<List<Object>> encodeMap(final Map<?, ?> map) {
-        final List<List<Object>> entries = new ArrayList<>(map.size());
-
-        map.forEach((key, value) -> entries.add(Arrays.asList(key, value)));
-
-        return entries;
-    }
-
-    private static Object decodeJson(final Property<?, ?> property, final String json) {
-        if (property.getKeyType() != null) {
-            final Map<Object, Object> map = new LinkedHashMap<>();
-            final JsonNode entries = JSON_MAPPER.readTree(json);
-
-            if (!entries.isArray()) {
-                throw new IllegalArgumentException("Expected a JSON array for map property %s".formatted(property.getFieldName()));
-            }
-
-            for (final JsonNode entry : entries) {
-                if (!entry.isArray() || entry.size() != 2) {
-                    throw new IllegalArgumentException("Expected a key and value for map property %s".formatted(property.getFieldName()));
-                }
-
-                final Object key = JSON_MAPPER.treeToValue(entry.get(0), property.getKeyType());
-                final Object value = JSON_MAPPER.treeToValue(entry.get(1), property.getMapValueType());
-
-                map.put(key, value);
-            }
-
-            return map;
-        }
-
-        if (property.getElementType() != null) {
-            final JavaType type = JSON_MAPPER.getTypeFactory().constructCollectionType(
-                    property.getStoredType() == Set.class ? LinkedHashSet.class : ArrayList.class,
-                    property.getElementType()
-            );
-
-            return JSON_MAPPER.readValue(json, type);
-        }
-
-        return JSON_MAPPER.readValue(json, property.getStoredType());
     }
 }

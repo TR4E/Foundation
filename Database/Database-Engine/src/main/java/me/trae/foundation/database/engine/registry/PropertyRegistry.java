@@ -1,6 +1,7 @@
 package me.trae.foundation.database.engine.registry;
 
 import lombok.Getter;
+import me.trae.foundation.database.api.codec.JsonCodec;
 import me.trae.foundation.database.api.converter.ValueConverter;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.property.Property;
@@ -239,11 +240,11 @@ public final class PropertyRegistry<E extends Entity> {
             return (Value) copy;
         }
 
-        if (value instanceof String || value instanceof UUID || value instanceof Enum<?> || value instanceof Boolean || value instanceof Character || value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long || value instanceof Float || value instanceof Double || value instanceof BigInteger || value instanceof BigDecimal || value instanceof java.time.Instant || value instanceof java.time.LocalDate || value instanceof java.time.LocalDateTime || value instanceof java.time.LocalTime || value instanceof java.time.OffsetDateTime) {
+        if (isImmutable(value)) {
             return value;
         }
 
-        throw new IllegalArgumentException("Unsupported property copy type %s".formatted(value.getClass().getName()));
+        return JsonCodec.copy(value, (Class<Value>) value.getClass());
     }
 
     @SuppressWarnings("unchecked")
@@ -307,7 +308,17 @@ public final class PropertyRegistry<E extends Entity> {
             default -> {}
         }
 
-        return Objects.deepEquals(first, second);
+        if (Objects.deepEquals(first, second)) {
+            return true;
+        }
+
+        final Class<?> type = first.getClass();
+
+        return type == second.getClass() && !type.isArray() && !isImmutable(first) && JsonCodec.tree(first).equals(JsonCodec.tree(second));
+    }
+
+    private static boolean isImmutable(final Object value) {
+        return value instanceof String || value instanceof UUID || value instanceof Enum<?> || value instanceof Boolean || value instanceof Character || value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long || value instanceof Float || value instanceof Double || value instanceof BigInteger || value instanceof BigDecimal || value instanceof java.time.Instant || value instanceof java.time.LocalDate || value instanceof java.time.LocalDateTime || value instanceof java.time.LocalTime || value instanceof java.time.OffsetDateTime;
     }
 
     private boolean deepEqualsUnordered(final Collection<?> first, final Collection<?> second) {

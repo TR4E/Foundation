@@ -75,7 +75,7 @@ Matching in-flight ID reads coalesce by entity ID and requested tier set, reduci
 
 Distributed cache notifications reach Holders subscribed to the affected entity. Interest tracks active reads, cached entries, pins, and live pinnable snapshots across cache policies. After a missed invalidation, a distributed ID read checks Redis before serving a LOCAL hit and discards a detected stale entry. A verified replacement can be pinned on an eligible Holder without backend I/O. [Targeted coherence verification](TEST.md#targeted-redis-coherence).
 
-`Query<E>` adds typed conditions, AND and OR groups, ordered sorts, and an optional limit. Queries use the authoritative tier. PostgreSQL evaluates scalar, array, and JSONB conditions in SQL. Authoritative LOCAL supports getter-based queries, and authoritative Redis supports eligible indexed equality. Existing exact-value overloads remain available. [Query examples and tier capabilities](INSTALLATION.md#queries).
+`Query.create(Entity.class)` starts an immutable query with typed conditions, AND and OR groups, ordered sorts, and an optional integer limit. PostgreSQL evaluates persisted conditions in SQL. Explicit LOCAL and Redis lookups search the entries currently available in those tiers. Redis uses indexed candidates where possible and scans the holder's hash in cursor pages for other queries. [Query examples and tier capabilities](INSTALLATION.md#queries).
 
 ### Writes and recovery
 

@@ -1,9 +1,13 @@
 package me.trae.foundation.database.api.query;
 
+import lombok.AccessLevel;
 import lombok.Getter;
+import me.trae.foundation.database.api.codec.JsonCodec;
 import me.trae.foundation.database.api.converter.ValueConverter;
 import me.trae.foundation.database.api.entity.Entity;
 import me.trae.foundation.database.api.property.Property;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.NullNode;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -35,54 +39,57 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-public final class Condition {
+@Getter
+public final class Condition<Value> {
 
     private static final Set<Class<?>> RANGE_TYPES = Set.of(Byte.class, byte.class, Short.class, short.class, Integer.class, int.class, Long.class, long.class, Float.class, float.class, Double.class, double.class, BigInteger.class, BigDecimal.class, Instant.class, LocalDate.class, LocalTime.class, LocalDateTime.class, OffsetDateTime.class, String.class);
+    private static final Pattern ARRAY_INDEX = Pattern.compile("\\s*([+-]?0*[0-9]{1,10})");
 
-    @Getter
     private final Operator operator;
 
-    private final List<Object> operands;
+    @Getter(AccessLevel.NONE)
+    private final List<Object> operands, jsonOperands;
 
-    @Getter
     private final Class<?> fieldType;
 
-    @Getter
     private final List<String> path;
 
     private Condition(final Operator operator, final List<Object> operands, final Class<?> fieldType, final List<String> path) {
         this.operator = operator;
         this.operands = operands;
+        this.jsonOperands = fieldType == null ? Collections.emptyList() : operands.stream().map(operand -> requireJsonScalar(operand, fieldType)).toList();
         this.fieldType = fieldType;
         this.path = path;
     }
 
-    public static <Value> Condition equalTo(final Value value) {
+    public static <Value> Condition<Value> equalTo(final Value value) {
         return of(Operator.EQUAL, requireValue(value));
     }
 
-    public static <Value> Condition notEqualTo(final Value value) {
+    public static <Value> Condition<Value> notEqualTo(final Value value) {
         return of(Operator.NOT_EQUAL, requireValue(value));
     }
 
-    public static <Value extends Comparable<? super Value>> Condition greaterThan(final Value value) {
+    public static <Value extends Comparable<? super Value>> Condition<Value> greaterThan(final Value value) {
         return of(Operator.GREATER, requireValue(value));
     }
 
-    public static <Value extends Comparable<? super Value>> Condition greaterThanOrEqualTo(final Value value) {
+    public static <Value extends Comparable<? super Value>> Condition<Value> greaterThanOrEqualTo(final Value value) {
         return of(Operator.GREATER_OR_EQUAL, requireValue(value));
     }
 
-    public static <Value extends Comparable<? super Value>> Condition lessThan(final Value value) {
+    public static <Value extends Comparable<? super Value>> Condition<Value> lessThan(final Value value) {
         return of(Operator.LESS, requireValue(value));
     }
 
-    public static <Value extends Comparable<? super Value>> Condition lessThanOrEqualTo(final Value value) {
+    public static <Value extends Comparable<? super Value>> Condition<Value> lessThanOrEqualTo(final Value value) {
         return of(Operator.LESS_OR_EQUAL, requireValue(value));
     }
 
-    public static <Value extends Comparable<? super Value>> Condition between(final Value minimum, final Value maximum) {
+    public static <Value extends Comparable<? super Value>> Condition<Value> between(final Value minimum, final Value maximum) {
         requireValue(minimum);
         requireValue(maximum);
 
@@ -93,67 +100,67 @@ public final class Condition {
         return of(Operator.BETWEEN, minimum, maximum);
     }
 
-    public static <Value> Condition in(final Collection<? extends Value> values) {
+    public static <Value> Condition<Value> in(final Collection<? extends Value> values) {
         return from(Operator.IN, requireValue(values));
     }
 
-    public static <Value> Condition notIn(final Collection<? extends Value> values) {
+    public static <Value> Condition<Value> notIn(final Collection<? extends Value> values) {
         return from(Operator.NOT_IN, requireValue(values));
     }
 
-    public static Condition isNull() {
+    public static <Value> Condition<Value> isNull() {
         return of(Operator.IS_NULL);
     }
 
-    public static Condition isNotNull() {
+    public static <Value> Condition<Value> isNotNull() {
         return of(Operator.IS_NOT_NULL);
     }
 
-    public static Condition contains(final String value) {
+    public static Condition<String> contains(final String value) {
         return of(Operator.CONTAINS, requireValue(value));
     }
 
-    public static Condition startsWith(final String value) {
+    public static Condition<String> startsWith(final String value) {
         return of(Operator.STARTS_WITH, requireValue(value));
     }
 
-    public static Condition endsWith(final String value) {
+    public static Condition<String> endsWith(final String value) {
         return of(Operator.ENDS_WITH, requireValue(value));
     }
 
-    public static <Element> Condition containsElement(final Element element) {
+    public static <Element, Values extends Collection<Element>> Condition<Values> containsElement(final Element element) {
         return of(Operator.CONTAINS_ELEMENT, element);
     }
 
-    public static <Element> Condition containsAll(final Collection<? extends Element> elements) {
+    public static <Element, Values extends Collection<Element>> Condition<Values> containsAll(final Collection<? extends Element> elements) {
         return from(Operator.CONTAINS_ALL, requireValue(elements));
     }
 
-    public static <Element> Condition containsAny(final Collection<? extends Element> elements) {
+    public static <Element, Values extends Collection<Element>> Condition<Values> containsAny(final Collection<? extends Element> elements) {
         return from(Operator.CONTAINS_ANY, requireValue(elements));
     }
 
-    public static Condition isEmpty() {
+    public static <Value> Condition<Value> isEmpty() {
         return of(Operator.IS_EMPTY);
     }
 
-    public static Condition isNotEmpty() {
+    public static <Value> Condition<Value> isNotEmpty() {
         return of(Operator.IS_NOT_EMPTY);
     }
 
-    public static <Key> Condition containsKey(final Key key) {
+    public static <Key, Values extends Map<Key, ?>> Condition<Values> containsKey(final Key key) {
         return of(Operator.CONTAINS_KEY, key);
     }
 
-    public static <Element> Condition containsValue(final Element value) {
+    public static <Element, Values extends Map<?, Element>> Condition<Values> containsValue(final Element value) {
         return of(Operator.CONTAINS_VALUE, value);
     }
 
-    public static <Key, Element> Condition containsEntry(final Key key, final Element value) {
+    public static <Key, Element, Values extends Map<Key, Element>> Condition<Values> containsEntry(final Key key, final Element value) {
         return of(Operator.CONTAINS_ENTRY, key, value);
     }
 
-    public static <FieldValue> Condition field(final Class<FieldValue> fieldType, final Condition condition, final String... path) {
+    public static <Value, FieldValue> Condition<Value> field(final Class<FieldValue> fieldType, final Condition<FieldValue> condition, final String... path) {
         if (fieldType == null || condition == null || condition.fieldType != null || path == null || path.length == 0 || Arrays.stream(path).anyMatch(part -> part == null || part.isEmpty() || part.indexOf('\0') >= 0)) {
             throw new IllegalArgumentException("A JSON field requires a scalar type, a condition and a nonempty path");
         }
@@ -176,7 +183,7 @@ public final class Condition {
             }
         }
 
-        return new Condition(condition.operator, condition.operands, boxed, List.of(path));
+        return new Condition<>(condition.operator, condition.operands, boxed, List.of(path));
     }
 
     public List<Object> getOperands() {
@@ -187,8 +194,8 @@ public final class Condition {
         final Class<?> type = property.getValueType();
 
         if (this.fieldType != null) {
-            if (property.getValueConverter() != null || Collection.class.isAssignableFrom(type) || Map.class.isAssignableFrom(type) || type.isArray() || supportsSort(type)) {
-                throw new IllegalArgumentException("A JSON path requires an object property without a converter");
+            if (supportsSort(property.getStoredType()) || property.getStoredType() == byte[].class) {
+                throw new IllegalArgumentException("A JSON path requires a structured stored property");
             }
 
             return;
@@ -207,6 +214,7 @@ public final class Condition {
                 requireMetadata(elementType, property);
                 this.operands.forEach(operand -> checkType(elementType, operand));
             }
+
             case CONTAINS_KEY, CONTAINS_VALUE, CONTAINS_ENTRY -> {
                 requireMetadata(keyType, property);
 
@@ -218,7 +226,9 @@ public final class Condition {
                     checkType(mapValueType, this.operands.getLast());
                 }
             }
+
             case IS_EMPTY, IS_NOT_EMPTY -> requireMetadata(elementType == null ? keyType : elementType, property);
+
             case EQUAL, NOT_EQUAL, IN, NOT_IN -> {
                 if (this.operator == Operator.IN || this.operator == Operator.NOT_IN) {
                     final Class<?> storedType = property.getStoredType();
@@ -247,6 +257,7 @@ public final class Condition {
                     }
                 }
             }
+
             default -> {
                 if (property.getValueConverter() != null) {
                     throw new IllegalArgumentException("Ordering and string matching require an unconverted property");
@@ -258,40 +269,7 @@ public final class Condition {
     }
 
     public <E extends Entity> boolean matches(final Property<E, ?> property, final E entity) {
-        if (this.fieldType != null) {
-            throw new IllegalArgumentException("JSON field conditions require PostgreSQL");
-        }
-
-        final Object value = property.get(entity);
-
-        if (this.operator == Operator.IS_NULL || this.operator == Operator.IS_NOT_NULL) {
-            return (value == null) == (this.operator == Operator.IS_NULL);
-        }
-
-        if (value == null) {
-            return false;
-        }
-
-        return switch (this.operator) {
-            case EQUAL, NOT_EQUAL, IN, NOT_IN -> this.matchesComparison(property, value);
-            case GREATER -> compare(value, this.operands.getFirst()) > 0;
-            case GREATER_OR_EQUAL -> compare(value, this.operands.getFirst()) >= 0;
-            case LESS -> compare(value, this.operands.getFirst()) < 0;
-            case LESS_OR_EQUAL -> compare(value, this.operands.getFirst()) <= 0;
-            case BETWEEN -> compare(value, this.operands.getFirst()) >= 0 && compare(value, this.operands.getLast()) <= 0;
-            case CONTAINS -> String.class.cast(value).contains(String.class.cast(this.operands.getFirst()));
-            case STARTS_WITH -> String.class.cast(value).startsWith(String.class.cast(this.operands.getFirst()));
-            case ENDS_WITH -> String.class.cast(value).endsWith(String.class.cast(this.operands.getFirst()));
-            case CONTAINS_ELEMENT -> contains(Collection.class.cast(value), this.operands.getFirst());
-            case CONTAINS_ALL -> this.operands.stream().allMatch(operand -> contains(Collection.class.cast(value), operand));
-            case CONTAINS_ANY -> this.operands.stream().anyMatch(operand -> contains(Collection.class.cast(value), operand));
-            case CONTAINS_KEY -> contains(Map.class.cast(value).keySet(), this.operands.getFirst());
-            case CONTAINS_VALUE -> contains(Map.class.cast(value).values(), this.operands.getFirst());
-            case CONTAINS_ENTRY -> this.matchesEntry(Map.class.cast(value));
-            case IS_EMPTY -> isEmpty(value);
-            case IS_NOT_EMPTY -> !isEmpty(value);
-            case IS_NULL, IS_NOT_NULL -> throw new IllegalStateException();
-        };
+        return this.fieldType == null ? this.matchesValue(property, property.get(entity), this.operands) : this.matchesPath(this.json(property, entity));
     }
 
     static void validateSort(final Property<?, ?> property) {
@@ -318,12 +296,103 @@ public final class Condition {
         };
     }
 
-    private static Condition of(final Operator operator, final Object... operands) {
+    <E extends Entity> JsonNode json(final Property<E, ?> property, final E entity) {
+        final Object stored = convert(property, property.get(entity));
+
+        return stored == null ? NullNode.getInstance() : JsonCodec.tree(property, stored);
+    }
+
+    boolean matchesPath(final JsonNode root) {
+        JsonNode node = root;
+
+        for (final String segment : this.path) {
+            node = node.isArray() ? arrayElement(node, segment) : node.get(segment);
+            if (node == null) {
+                return false;
+            }
+        }
+
+        if (this.operator == Operator.IS_NULL || this.operator == Operator.IS_NOT_NULL) {
+            return node.isNull() == (this.operator == Operator.IS_NULL);
+        }
+
+        final Object value = jsonScalar(node, this.fieldType);
+
+        return value != null && this.matchesValue(null, value, this.jsonOperands);
+    }
+
+    private boolean matchesValue(final Property<?, ?> property, final Object value, final List<Object> values) {
+        if (this.operator == Operator.IS_NULL || this.operator == Operator.IS_NOT_NULL) {
+            return (value == null) == (this.operator == Operator.IS_NULL);
+        }
+
+        if (value == null) {
+            return false;
+        }
+
+        return switch (this.operator) {
+            case EQUAL, NOT_EQUAL, IN, NOT_IN -> this.matchesComparison(property, value, values);
+            case GREATER -> compare(value, values.getFirst()) > 0;
+            case GREATER_OR_EQUAL -> compare(value, values.getFirst()) >= 0;
+            case LESS -> compare(value, values.getFirst()) < 0;
+            case LESS_OR_EQUAL -> compare(value, values.getFirst()) <= 0;
+            case BETWEEN -> compare(value, values.getFirst()) >= 0 && compare(value, values.getLast()) <= 0;
+            case CONTAINS -> String.class.cast(value).contains(String.class.cast(values.getFirst()));
+            case STARTS_WITH -> String.class.cast(value).startsWith(String.class.cast(values.getFirst()));
+            case ENDS_WITH -> String.class.cast(value).endsWith(String.class.cast(values.getFirst()));
+            case CONTAINS_ELEMENT -> contains(Collection.class.cast(value), values.getFirst());
+            case CONTAINS_ALL -> values.stream().allMatch(operand -> contains(Collection.class.cast(value), operand));
+            case CONTAINS_ANY -> values.stream().anyMatch(operand -> contains(Collection.class.cast(value), operand));
+            case CONTAINS_KEY -> contains(Map.class.cast(value).keySet(), values.getFirst());
+            case CONTAINS_VALUE -> contains(Map.class.cast(value).values(), values.getFirst());
+            case CONTAINS_ENTRY -> this.matchesEntry(Map.class.cast(value));
+            case IS_EMPTY -> isEmpty(value);
+            case IS_NOT_EMPTY -> !isEmpty(value);
+            case IS_NULL, IS_NOT_NULL -> throw new IllegalStateException();
+        };
+    }
+
+    private static JsonNode arrayElement(final JsonNode array, final String segment) {
+        final Matcher match = ARRAY_INDEX.matcher(segment);
+
+        if (!match.matches()) {
+            return null;
+        }
+
+        final long position = Long.parseLong(segment, match.start(1), match.end(1), 10);
+        final long index = position < 0L ? array.size() + position : position;
+
+        return index >= 0L && index < array.size() ? array.get((int) index) : null;
+    }
+
+    private static Object jsonScalar(final JsonNode node, final Class<?> type) {
+        if (Number.class.isAssignableFrom(type)) {
+            return node.isNumber() ? node.decimalValue() : null;
+        }
+
+        if (type == Boolean.class) {
+            return node.isBoolean() ? node.booleanValue() : null;
+        }
+
+        return node.isString() ? node.stringValue() : null;
+    }
+
+    private static Object requireJsonScalar(final Object operand, final Class<?> type) {
+        final Object scalar = jsonScalar(JsonCodec.tree(operand), type);
+        if (scalar == null) {
+            throw new IllegalArgumentException("JSON operand does not encode as the declared scalar type %s".formatted(type.getName()));
+        }
+
+        return scalar;
+    }
+
+
+    private static <Value> Condition<Value> of(final Operator operator, final Object... operands) {
         return from(operator, Arrays.asList(operands));
     }
 
-    private static Condition from(final Operator operator, final Collection<?> operands) {
-        return new Condition(operator, snapshotOperands(operands), null, Collections.emptyList());
+    private static <Value> Condition<Value> from(final Operator operator, final Collection<?> operands) {
+        return new Condition<>(operator, snapshotOperands(operands), null, Collections.emptyList());
     }
 
     private static <Value> Value requireValue(final Value value) {
@@ -385,14 +454,14 @@ public final class Condition {
         return MethodType.methodType(type).wrap().returnType();
     }
 
-    private boolean matchesComparison(final Property<?, ?> property, final Object value) {
+    private boolean matchesComparison(final Property<?, ?> property, final Object value, final List<Object> operands) {
         final Object stored = convert(property, value);
 
         if (stored == null) {
             return false;
         }
 
-        final boolean included = this.operands.stream().anyMatch(operand -> {
+        final boolean included = operands.stream().anyMatch(operand -> {
             final Object encoded = convert(property, operand);
             if (encoded == null) {
                 throw new IllegalArgumentException("A non-null query operand encoded as null for %s".formatted(property.getFieldName()));
@@ -409,9 +478,13 @@ public final class Condition {
     }
 
     private static <Value> Object convert(final Property<?, Value> property, final Object value) {
+        if (property == null) {
+            return value;
+        }
+
         final ValueConverter<Value, ?> converter = property.getValueConverter();
 
-        return converter == null ? value : converter.serialize(property.getValueType().cast(value));
+        return converter == null || value == null ? value : converter.serialize(property.getValueType().cast(value));
     }
 
     private static boolean isEmpty(final Object value) {

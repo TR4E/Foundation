@@ -12,7 +12,9 @@ import me.trae.foundation.database.engine.holder.EntityHolder;
 import me.trae.foundation.database.engine.integration.CacheFixture.Holder;
 import me.trae.foundation.database.engine.integration.EngineIntegrationEnvironment.Item;
 import me.trae.foundation.database.engine.integration.EngineIntegrationEnvironment.Node;
+import me.trae.foundation.database.engine.integration.EngineIntegrationEnvironment.Properties;
 import me.trae.foundation.database.redis.driver.RedisDriver;
+import org.jooq.impl.DSL;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -61,6 +63,40 @@ public final class CacheCoherenceTest {
                 assertFalse(local.contains(item.getId()));
                 assertEquals(0L, CacheFixture.rows(node, environment.namespace, item.getId()));
                 assertEquals(0L, node.redis.getCommands().zcard(CacheFixture.redis(holder).getNamespace() + ":cache:expiry"));
+            }
+        }
+    }
+
+    @Test
+    void independentJvmMemoryUpdateDoesNotWritePostgres() throws Exception {
+        try (final EngineIntegrationEnvironment environment = new EngineIntegrationEnvironment()) {
+            final Node node = environment.open("parent", CacheFixture.ALL);
+
+            try (final DatabaseEngine engine = node.engine) {
+                final Holder holder = new Holder(node, environment.namespace, TenantScope.SHARED, CoherenceScope.DISTRIBUTED, LocalCachePolicy.HYBRID, CacheFixture.LONG, CacheFixture.LONG, Properties.class);
+                final Item item = CacheFixture.item("memory-transfer");
+
+                engine.registerHolder(holder);
+                item.setMemory("initial");
+                EngineIntegrationEnvironment.save(holder, item);
+
+                final Item old = holder.findById(item.getId()).orElseThrow();
+                holder.pin(old);
+
+                final String initialVersion = rowVersion(node, environment.namespace, item.getId());
+                final Storage<UUID, Item> local = CacheFixture.store(holder, Tier.LOCAL);
+
+                assertEquals(0, node.postgres.getContext().fetchCount(DSL.table(DSL.name("information_schema", "columns")), DSL.field("table_name", String.class).eq(environment.namespace).and(DSL.field("column_name", String.class).eq("memory"))));
+
+                remote(environment.namespace, item.getId(), "memory");
+                CacheFixture.await(Duration.ofSeconds(5L), () -> !local.contains(item.getId()));
+
+                assertTrue(holder.isPinnedById(item.getId()));
+                assertEquals("initial", old.getMemory());
+                assertEquals("peer value", holder.findById(item.getId()).orElseThrow().getMemory());
+                assertEquals("peer value", local.get(item.getId()).orElseThrow().getMemory());
+                assertNull(holder.findById(item.getId(), Tier.POSTGRES).orElseThrow().getMemory());
+                assertEquals(initialVersion, rowVersion(node, environment.namespace, item.getId()));
             }
         }
     }
@@ -308,7 +344,7 @@ public final class CacheCoherenceTest {
         try (final EngineIntegrationEnvironment environment = new EngineIntegrationEnvironment()) {
             final Node node = environment.open("child", CacheFixture.ALL);
             try (final DatabaseEngine engine = node.engine) {
-                final Holder holder = new Holder(node, arguments[0], TenantScope.SHARED, CoherenceScope.DISTRIBUTED, LocalCachePolicy.MANUAL, CacheFixture.LONG, CacheFixture.LONG, CacheFixture.Fields.class);
+                final Holder holder = new Holder(node, arguments[0], TenantScope.SHARED, CoherenceScope.DISTRIBUTED, LocalCachePolicy.MANUAL, CacheFixture.LONG, CacheFixture.LONG, arguments[2].equals("memory") ? Properties.class : CacheFixture.Fields.class);
                 engine.registerHolder(holder);
                 if (arguments[2].equals("expire")) {
                     final Path ready = Path.of(arguments[3]);
@@ -321,11 +357,18 @@ public final class CacheCoherenceTest {
 
                 if (arguments[2].equals("delete")) {
                     EngineIntegrationEnvironment.delete(holder, current);
+                } else if (arguments[2].equals("memory")) {
+                    assertEquals("initial", current.getMemory());
+                    EngineIntegrationEnvironment.update(holder, current, item -> item.setMemory("peer value"));
                 } else {
                     EngineIntegrationEnvironment.update(holder, current, item -> item.setCount(42));
                 }
             }
         }
+    }
+
+    private static String rowVersion(final Node node, final String table, final UUID id) {
+        return node.postgres.getContext().fetchSingle("select xmin::text || ':' || revision::text from {0} where id = {1}", DSL.name("public", table), DSL.val(id)).get(0, String.class);
     }
 
     private static void remote(final String namespace, final UUID id, final String operation) throws Exception {

@@ -1,5 +1,6 @@
 package me.trae.foundation.database.engine.registry;
 
+import lombok.AccessLevel;
 import lombok.Getter;
 import me.trae.foundation.database.api.codec.JsonCodec;
 import me.trae.foundation.database.api.converter.ValueConverter;
@@ -31,8 +32,10 @@ public final class PropertyRegistry<E extends Entity> {
     private final Map<String, Property<E, ?>> propertyMap;
     private final Map<Property<E, ?>, String> nameMap;
 
-    private final Map<String, Property<E, ?>> indexedPropertyMap;
-    private final Map<String, Property<E, ?>> persistentPropertyMap;
+    private final Map<String, Property<E, ?>> indexedPropertyMap, persistentPropertyMap;
+
+    @Getter(AccessLevel.NONE)
+    private final List<Property<E, ?>> memoryPropertyList;
 
     private final Constructor<E> constructor;
 
@@ -45,6 +48,8 @@ public final class PropertyRegistry<E extends Entity> {
         final Map<String, Property<E, ?>> indexedProperties = new HashMap<>();
 
         final Map<String, Property<E, ?>> persistentProperties = new HashMap<>();
+
+        final List<Property<E, ?>> memoryProperties = new ArrayList<>();
 
         for (final Field field : propertyType.getDeclaredFields()) {
             if (!Modifier.isStatic(field.getModifiers()) || !Property.class.isAssignableFrom(field.getType())) {
@@ -78,7 +83,9 @@ public final class PropertyRegistry<E extends Entity> {
                     indexedProperties.put(name, property);
                 }
 
-                if (!property.hasTag(PropertyTag.MEMORY)) {
+                if (property.hasTag(PropertyTag.MEMORY)) {
+                    memoryProperties.add(property);
+                } else {
                     persistentProperties.put(name, property);
                 }
             } catch (final IllegalAccessException exception) {
@@ -90,6 +97,7 @@ public final class PropertyRegistry<E extends Entity> {
         this.nameMap = Map.copyOf(names);
         this.indexedPropertyMap = Map.copyOf(indexedProperties);
         this.persistentPropertyMap = Map.copyOf(persistentProperties);
+        this.memoryPropertyList = List.copyOf(memoryProperties);
 
         try {
             this.constructor = entityType.getDeclaredConstructor(UUID.class);
@@ -153,6 +161,10 @@ public final class PropertyRegistry<E extends Entity> {
 
     public void apply(final E entity, final Map<String, Object> values) {
         values.forEach((name, value) -> this.apply(entity, this.getProperty(name), value));
+    }
+
+    public void applyMemory(final E source, final E target) {
+        this.memoryPropertyList.forEach(property -> this.apply(target, property, property.get(source)));
     }
 
     public E copy(final E entity, final boolean copyPersistentValues) {

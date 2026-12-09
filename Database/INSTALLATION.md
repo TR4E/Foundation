@@ -366,10 +366,12 @@ public final class AccountProperties {
 | --- | --- |
 | `INDEX_UNIQUE` | One owner per non-null indexed value in LOCAL and REDIS. |
 | `INDEX_GROUP` | Multiple entity IDs per non-null indexed value in LOCAL and REDIS. |
-| `MEMORY` | Include the property in cache tiers and omit it from the PostgreSQL schema and deltas. |
+| `MEMORY` | Keep the property in LOCAL and Redis and omit it from PostgreSQL. Redis can carry the value between JVMs. The Holder's normal cache policies and TTLs apply. |
 | `IndexType` | Create the requested PostgreSQL index. Available values are `BTREE`, `HASH`, `GIN`, `GIST`, `BRIN`, and `UNIQUE`. PostgreSQL checks type and operator-class compatibility. |
 
 Use one cache index tag per property. Set `IndexType.UNIQUE` as well when PostgreSQL should enforce the same uniqueness. Give PostgreSQL properties names distinct from the reserved `id`, `revision`, and `tenant` columns. Keep SQL index metadata off `MEMORY` properties.
+
+For example, an account's temporary admin mode can follow a player between servers while its Redis copy is live. If no eligible cache still has the value, PostgreSQL reconstruction uses the entity's normal default. `MEMORY` applies to individual properties across AUTOMATIC, MANUAL, and HYBRID policies. [Cache reconstruction and ownership](Database-Engine/README.md#properties-and-indexes).
 
 ### Collection property factories
 

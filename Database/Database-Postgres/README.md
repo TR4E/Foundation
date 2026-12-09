@@ -76,7 +76,7 @@ Lists, sets, and maps decode as `ArrayList`, `LinkedHashSet`, and `LinkedHashMap
 
 Initialization checks each property column's PostgreSQL base type. Existing legacy declarations keep reading and writing `BYTEA`. Changing a `BYTEA` declaration to a typed factory requires a separate data migration. Initialization fails on a type mismatch and rolls back schema changes made in that transaction.
 
-The schema chooses the converter's stored type when a property has a `ValueConverter` and applies it in both directions. For example, the [Coordinate property](../INSTALLATION.md#property-declarations) uses `VARCHAR` via its converter, while `REFERENCE` uses native `UUID`. `MEMORY` fields stay outside the schema and persistent changes.
+The schema chooses the converter's stored type when a property has a `ValueConverter` and applies it in both directions. For example, the [Coordinate property](../INSTALLATION.md#property-declarations) uses `VARCHAR` via its converter, while `REFERENCE` uses native `UUID`. `MEMORY` fields stay outside the schema and persistent changes. A MEMORY-only update leaves the persisted row and revision unchanged.
 
 ## Queries
 

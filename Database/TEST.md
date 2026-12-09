@@ -108,6 +108,30 @@ Four Holder cases passed sequentially in **3.591 seconds**. The new LOCAL case r
 
 Six directly affected cases passed sequentially. Three PostgreSQL cases passed in **1.807 seconds**, covering JSON path parity for structured values, explicit JSON null versus missing and SQL null, and existing native array and JSONB equality. The existing Holder checks for detached PostgreSQL records and Redis paths with expiration both passed. The new cross-tier Holder case passed in a **3.064-second** JUnit run with disposable PostgreSQL and Redis. It checked annotated bean names, a custom serializer and deserializer, nested typed map entries, converter-backed JSON, null and missing paths, and isolation after mutating saved and returned beans. It also verified that ordinary predicates skipped JSON conversion and that repeated paths reused the bean's serialized tree. The previous backend operation counts remain historical evidence. [PostgreSQL cases](Database-Postgres/src/test/java/me/trae/foundation/database/postgres/PostgresQueryTest.java) · [Holder cases](Database-Engine/src/test/integration/EntityQueryIntegrationTest.java).
 
+### Focused MEMORY expiration correction
+
+Ten focused cases passed sequentially against disposable PostgreSQL 17 and Redis 7. Under the corrected contract, a `MEMORY` property uses the Holder's normal cache deadlines. The earlier indefinite-retention expectations remain historical evidence for the superseded contract.
+
+| Case | Verified result |
+| --- | --- |
+| LOCAL and Redis expiration | LOCAL expired first and a live Redis copy supplied MEMORY. Expired Redis payloads were ignored by cached predicates, bulk reconstruction, and mutation snapshots before physical cleanup. PostgreSQL reconstruction supplied the default. |
+| LOCAL policies | Equivalent Holders with and without MEMORY followed the same cache admission and expiry rules without Redis. AUTOMATIC, MANUAL, and HYBRID worked with their existing pinning and unpinning behavior. |
+| Authoritative caches | LOCAL and Redis kept MEMORY searchable under their existing authoritative lifetimes. |
+| Temporary ownership | LOCAL and Redis rejected duplicates with live owners and allowed expired owners to release their keys. Redis expiry cleaned group membership. When Redis released a unique value before LOCAL, LOCAL retained the pinned owner and Redis accepted the new owner. |
+| Persistent ownership | A Redis reservation for a persistent property remained in force after its cache payload expired when PostgreSQL had no corresponding unique index. |
+| Independent JVM | The peer read and updated MEMORY through Redis. The parent received invalidation, retained its pin, and read the new value. PostgreSQL had no MEMORY column and the row's `xmin` and revision were unchanged. |
+| Mixed-tier query | One PostgreSQL checkout, one Redis `HMGET`, and zero Redis `HGET` calls. The query retained authoritative results and returned a pinnable snapshot. |
+
+Maven used a 512 MiB heap cap. The parent test JVM used 1 GiB, the peer used 192 MiB, and each backend was capped at one CPU and 256 MiB. The disposable backends were stopped after the checks. [Cache policy and index cases](Database-Engine/src/test/cache/CacheConfigurationTest.java) · [Cross-JVM case](Database-Engine/src/test/cache/CacheCoherenceTest.java) · [Redis reservation cases](Database-Engine/src/test/integration/MemoryReservationRecoveryTest.java) · [Mixed-tier query](Database-Engine/src/test/integration/EntityQueryIntegrationTest.java).
+
+### Focused MEMORY reservation partial-commit correction
+
+Before the correction, a STANDALONE Holder reconstructed a pinned entity's unique `MEMORY` value from LOCAL after Redis expiration. Another entity had already acquired the same value in Redis. The update invoked its failure callback after PostgreSQL changed the row and advanced its revision from **1 to 2**. The attempted update also evicted the LOCAL copy and added the new Redis group membership.
+
+Seven cases passed sequentially after the correction. Both persistent and MEMORY-only updates rejected a competing live reservation with one failure callback and zero success callbacks. The tests compared the full PostgreSQL row, including `xmin` and revision, and confirmed the competing owner, pinned LOCAL value, and index memberships were preserved. An uncontested expired reservation was reacquired, and a live reservation kept its existing fast path. Changed values recovered an expired competing reservation with one invocation of the update consumer, with and without a persistent change. A PostgreSQL constraint failure rolled back the newly acquired MEMORY and persistent reservations and preserved the original persistent owner.
+
+The two successful unchanged-value updates each used **one PostgreSQL checkout** and **one Redis `HMGET`**. The live snapshot used seven Redis `HGET` calls. The expired snapshot used ten, including the existing expired-payload lookup and the two `HGET` calls in the pre-commit reservation path. The checks used a 512 MiB Maven heap, a 1 GiB test JVM heap, and disposable PostgreSQL 17 and Redis 7 backends capped at one CPU and 256 MiB each. [Focused cases](Database-Engine/src/test/cache/CacheConfigurationTest.java).
+
 ### Focused PostgreSQL property storage
 
 All **4/4** focused tests passed sequentially on Java 25 against a disposable PostgreSQL 17 instance. [PostgresPropertyStorageTest](Database-Postgres/src/test/java/me/trae/foundation/database/postgres/PostgresPropertyStorageTest.java).
@@ -351,7 +375,7 @@ Each category scores the verified check groups it contains. The overall score is
 | Converter-backed lookup and uniqueness | [`ConvertedLookupTest`](Database-Engine/src/test/integration/ConvertedLookupTest.java) verifies lookup by stored equality on PostgreSQL and Redis. [`localUniqueIndexUsesTheSameConverterEqualityAsLookups`](Database-Engine/src/test/integration/ConvertedReservationRecoveryTest.java#L60) verifies LOCAL uniqueness. [`unchangedConvertedSnapshotAllowsRecoveryWithoutReplayingUpdate`](Database-Engine/src/test/integration/ConvertedReservationRecoveryTest.java#L25) checks recovery with equivalent reconstructed values. |
 | Binary converter equality and null fields | [`BinaryConverterRegressionTest`](Database-Engine/src/test/integration/BinaryConverterRegressionTest.java) verifies fresh byte arrays with matching content, null transitions, index release, and a single committed change after recovery. |
 | Recursive comparison and copying | [`PropertyRegistryTest`](Database-Engine/src/test/java/me/trae/foundation/database/engine/registry/PropertyRegistryTest.java) verifies nested array copying and change detection. |
-| `MEMORY` preservation | [`PersistentCacheTest.duplicateSaveKeepsExistingMemoryProperty`](Database-Engine/src/test/integration/PersistentCacheTest.java#L23) covers a rejected duplicate save. [`MemoryReservationRecoveryTest`](Database-Engine/src/test/integration/MemoryReservationRecoveryTest.java) checks that an active owner keeps its reservation even when its Redis payload is missing. |
+| `MEMORY` preservation | [`PersistentCacheTest.duplicateSaveKeepsExistingMemoryProperty`](Database-Engine/src/test/integration/PersistentCacheTest.java#L23) covers a rejected duplicate save. The historical `MemoryReservationRecoveryTest` checked that an active owner kept its reservation even when its Redis payload was missing. The [MEMORY expiration correction](#focused-memory-expiration-correction) supersedes that expectation. |
 
 These cases exercise Holder-level guarantees. The recovery tests verify behavior after interrupted writes and expired leases, including an authoritative PostgreSQL commit followed by an interrupted Redis update. The two backends commit independently. See [entity operations](INSTALLATION.md#entity-operations) for the application's callback and mutation responsibilities.
 

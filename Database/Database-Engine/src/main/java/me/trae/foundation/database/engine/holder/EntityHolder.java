@@ -40,9 +40,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.ConcurrentModificationException;
 import java.util.EnumMap;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -105,7 +103,9 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
     private final Tier authoritativeTier;
 
-    private final boolean localOwnership, localExpiration, memory;
+    private final boolean localOwnership, localExpiration, hasMemoryProperties, hasIndexedMemoryProperties;
+
+    private final List<Property<E, ?>> localMemoryUniqueProperties;
 
     private final long localCacheNanos, redisCacheMillis;
 
@@ -176,18 +176,21 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
             this.pinSnapshotRegistry = this.assignedTiers.contains(Tier.LOCAL) && this.authoritativeTier != Tier.LOCAL && this.localCachePolicy != LocalCachePolicy.AUTOMATIC ? new PinSnapshotRegistry() : null;
 
             this.propertyRegistry = new PropertyRegistry<>(entityType, propertyType);
-            this.memory = this.propertyRegistry.getPropertyMap().values().stream().anyMatch(property -> property.hasTag(PropertyTag.MEMORY));
+            this.hasMemoryProperties = this.propertyRegistry.getPropertyMap().size() != this.propertyRegistry.getPersistentPropertyMap().size();
 
-            final boolean localUniqueOwnership = !this.assignedTiers.contains(Tier.REDIS) && this.propertyRegistry.getIndexedPropertyMap().values().stream().anyMatch(property -> property.hasTag(PropertyTag.INDEX_UNIQUE) && property.getIndexType() != IndexType.UNIQUE);
+            final List<Property<E, ?>> indexedMemoryProperties = this.propertyRegistry.getIndexedPropertyMap().values().stream().filter(property -> property.hasTag(PropertyTag.MEMORY)).toList();
+
+            this.hasIndexedMemoryProperties = !indexedMemoryProperties.isEmpty();
+            this.localMemoryUniqueProperties = this.assignedTiers.contains(Tier.LOCAL) && this.authoritativeTier != Tier.LOCAL ? indexedMemoryProperties.stream().filter(property -> property.hasTag(PropertyTag.INDEX_UNIQUE)).toList() : Collections.emptyList();
+
+            final boolean localUniqueOwnership = !this.assignedTiers.contains(Tier.REDIS) && this.propertyRegistry.getIndexedPropertyMap().values().stream().anyMatch(property -> property.hasTag(PropertyTag.INDEX_UNIQUE) && !property.hasTag(PropertyTag.MEMORY) && property.getIndexType() != IndexType.UNIQUE);
 
             this.localOwnership = this.authoritativeTier == Tier.LOCAL || localUniqueOwnership;
 
-            final boolean localMemory = this.memory && !this.assignedTiers.contains(Tier.REDIS);
+            this.localExpiration = this.assignedTiers.contains(Tier.LOCAL) && this.authoritativeTier != Tier.LOCAL && !localUniqueOwnership && this.localCachePolicy != LocalCachePolicy.MANUAL;
 
-            this.localExpiration = this.assignedTiers.contains(Tier.LOCAL) && this.authoritativeTier != Tier.LOCAL && !localMemory && !localUniqueOwnership && this.localCachePolicy != LocalCachePolicy.MANUAL;
-
-            if (this.assignedTiers.contains(Tier.LOCAL) && this.authoritativeTier != Tier.LOCAL && (localMemory || localUniqueOwnership) && this.localCachePolicy != LocalCachePolicy.AUTOMATIC) {
-                throw new IllegalArgumentException("LOCAL is required to retain MEMORY properties or unique ownership");
+            if (this.assignedTiers.contains(Tier.LOCAL) && this.authoritativeTier != Tier.LOCAL && localUniqueOwnership && this.localCachePolicy != LocalCachePolicy.AUTOMATIC) {
+                throw new IllegalArgumentException("LOCAL is required to retain persistent unique ownership");
             }
 
             this.localCacheNanos = localCacheTTL.toNanos();
@@ -207,7 +210,7 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
             final Storage<UUID, E> redis = this.storages.get(Tier.REDIS);
 
-            this.expiringRedis = this.authoritativeTier == Tier.POSTGRES && redis != null && !this.memory ? this.resolveExpiringRedis(redis) : null;
+            this.expiringRedis = this.authoritativeTier == Tier.POSTGRES && redis != null ? this.resolveExpiringRedis(redis) : null;
 
             this.indexRegistry = new IndexRegistry<>(database, this.propertyRegistry, namespace, this.assignedTiers, this.tenantScope);
 
@@ -248,8 +251,8 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
                 final boolean added = this.pinnedEntitySet.add(id);
 
                 try {
-                    if (!exists) {
-                        this.write(Tier.LOCAL, storage, entity);
+                    if (!exists && !this.write(Tier.LOCAL, storage, entity)) {
+                        throw new IllegalStateException("A LOCAL MEMORY index value already has an owner");
                     }
 
                     this.localAccessMap.remove(id);
@@ -313,7 +316,8 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
             final E copy = this.propertyRegistry.copy(entity);
 
             this.verifyLease();
-            final Runnable rollback = this.indexRegistry.reserveUnique(null, copy, this.localOwnership);
+
+            final Runnable rollback = this.reserveUnique(null, copy, false);
 
             if (this.authoritativeTier == Tier.POSTGRES) {
                 try {
@@ -429,7 +433,7 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
             this.verifyLease();
 
-            final Runnable rollback = this.indexRegistry.reserveUnique(previous, updated, this.localOwnership);
+            final Runnable rollback = this.reserveUnique(previous, updated, snapshot.recheckRedisMemory());
 
             if (this.persistentStorage != null) {
                 final Map<String, Object> persistentChanges = this.propertyRegistry.changes(previous, updated, true);
@@ -693,9 +697,9 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         }
     }
 
-    private Optional<MutationSnapshot<E>> getMutationSnapshot(final UUID id) {
+    private Optional<MutationSnapshot<E>> getMutationSnapshot(final UUID id, final Set<Tier> tiers, final boolean mutation) {
         if (this.persistentStorage == null) {
-            return this.storages.get(this.authoritativeTier).get(id).map(entity -> new MutationSnapshot<>(this.propertyRegistry.copy(entity), 0L));
+            return this.storages.get(this.authoritativeTier).get(id).map(entity -> new MutationSnapshot<>(this.propertyRegistry.copy(entity), 0L, false));
         }
 
         final Optional<PersistentStorage.Snapshot<E>> result = this.persistentStorage.getSnapshot(id);
@@ -707,40 +711,29 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         final PersistentStorage.Snapshot<E> snapshot = result.get();
 
         final E entity = snapshot.entity();
+        final E remote = this.hasMemoryProperties && tiers.contains(Tier.REDIS) ? this.expiringRedis.getAllUnexpired(List.of(id)).get(id) : null;
+        final boolean recheckRedisMemory = mutation && this.hasIndexedMemoryProperties && tiers.contains(Tier.REDIS) && remote == null;
 
-        final Tier[] memoryOrder = {Tier.REDIS, Tier.LOCAL};
-
-        for (final Tier tier : memoryOrder) {
-            if (tier == Tier.LOCAL && this.coherenceScope == CoherenceScope.DISTRIBUTED) {
-                continue;
-            }
-
-            final Storage<UUID, E> storage = this.storages.get(tier);
-
-            if (storage == null) {
-                continue;
-            }
-
-            final Optional<E> cached = storage.get(id);
-
-            if (cached.isEmpty()) {
-                continue;
-            }
-
-            final Map<String, Object> memoryValues = new HashMap<>();
-
-            this.propertyRegistry.getPropertyMap().forEach((name, property) -> {
-                if (property.hasTag(PropertyTag.MEMORY)) {
-                    memoryValues.put(name, property.get(cached.get()));
-                }
+        if (recheckRedisMemory) {
+            this.expiringRedis.get(id).ifPresent(expired -> {
+                this.indexRegistry.evictRedis(expired);
+                this.expiringRedis.deleteWithExpiry(id);
             });
-
-            this.propertyRegistry.apply(entity, memoryValues);
-
-            break;
         }
 
-        return Optional.of(new MutationSnapshot<>(this.propertyRegistry.copy(entity), snapshot.revision()));
+        if (this.hasMemoryProperties) {
+            final E cached = remote == null && tiers.contains(Tier.LOCAL) && this.coherenceScope == CoherenceScope.STANDALONE ? this.readLocal(id, false).orElse(null) : remote;
+
+            if (cached != null) {
+                this.propertyRegistry.applyMemory(cached, entity);
+            }
+        }
+
+        return Optional.of(new MutationSnapshot<>(this.propertyRegistry.copy(entity), snapshot.revision(), recheckRedisMemory));
+    }
+
+    private Optional<MutationSnapshot<E>> getMutationSnapshot(final UUID id) {
+        return this.getMutationSnapshot(id, this.assignedTiers, true);
     }
 
     private Optional<E> fetch(final UUID id, final Set<Tier> tiers) {
@@ -750,7 +743,7 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
                     continue;
                 }
 
-                final Optional<E> result = tier == Tier.POSTGRES && this.memory && tiers.size() > 1 ? this.getMutationSnapshot(id).map(MutationSnapshot::entity) : this.read(tier, id);
+                final Optional<E> result = tier == Tier.POSTGRES && this.hasMemoryProperties && tiers.size() > 1 ? this.getMutationSnapshot(id, tiers, false).map(MutationSnapshot::entity) : this.read(tier, id);
 
                 if (result.isEmpty()) {
                     continue;
@@ -777,7 +770,7 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         final PinSnapshotRegistry.Read read = this.beginPinRead(id);
 
         try {
-            final Optional<E> result = this.memory && tiers.size() > 1 ? this.getMutationSnapshot(id).map(MutationSnapshot::entity) : this.storages.get(Tier.POSTGRES).get(id);
+            final Optional<E> result = this.hasMemoryProperties && tiers.size() > 1 ? this.getMutationSnapshot(id, tiers, false).map(MutationSnapshot::entity) : this.storages.get(Tier.POSTGRES).get(id);
 
             final Optional<E> matched = result.filter(entity -> this.matchesValue(property, property.get(entity), value));
 
@@ -847,6 +840,42 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         }
     }
 
+    private Runnable reserveUnique(final E previous, final E updated, final boolean recheckRedisMemory) {
+        if (this.assignedTiers.contains(Tier.REDIS) || this.localMemoryUniqueProperties.isEmpty() || !this.canCacheLocal(updated.getId())) {
+            return this.indexRegistry.reserveUnique(previous, updated, this.localOwnership, recheckRedisMemory);
+        }
+
+        final Storage<UUID, E> storage = this.storages.get(Tier.LOCAL);
+
+        synchronized (storage) {
+            if (!this.prepareLocalMemoryIndexes(storage, updated)) {
+                throw new IllegalStateException("A LOCAL MEMORY index value already has an owner");
+            }
+
+            return this.indexRegistry.reserveUnique(previous, updated, true);
+        }
+    }
+
+    private boolean prepareLocalMemoryIndexes(final Storage<UUID, E> storage, final E entity) {
+        final UUID id = entity.getId();
+
+        for (final Property<E, ?> property : this.localMemoryUniqueProperties) {
+            for (final UUID owner : this.indexRegistry.find(Tier.LOCAL, property, property.get(entity))) {
+                if (owner.equals(id)) {
+                    continue;
+                }
+
+                if (!this.isLocalExpired(owner)) {
+                    return false;
+                }
+
+                this.remove(Tier.LOCAL, storage, owner);
+            }
+        }
+
+        return true;
+    }
+
     private void write(final Tier tier, final E entity) {
         this.verifyLease();
 
@@ -863,11 +892,18 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         this.write(tier, storage, entity);
     }
 
-    private void write(final Tier tier, final Storage<UUID, E> storage, final E entity) {
+    private boolean write(final Tier tier, final Storage<UUID, E> storage, final E entity) {
         final UUID id = entity.getId();
 
-        if (tier == Tier.LOCAL && !this.canCacheLocal(id)) {
-            return;
+        if (tier == Tier.LOCAL) {
+            if (!this.canCacheLocal(id)) {
+                return false;
+            }
+
+            if (!this.prepareLocalMemoryIndexes(storage, entity)) {
+                this.remove(Tier.LOCAL, storage, id);
+                return false;
+            }
         }
 
         final Optional<E> previous = storage.get(id);
@@ -889,6 +925,8 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         if (tier == Tier.LOCAL) {
             this.touchLocal(id);
         }
+
+        return true;
     }
 
     private void remove(final Tier tier, final Storage<UUID, E> storage, final UUID id) {
@@ -1132,16 +1170,10 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
 
             final Optional<E> current;
 
-            if (this.persistentStorage != null && property.hasTag(PropertyTag.MEMORY)) {
-                if (!this.persistentStorage.contains(exception.getOwner())) {
-                    current = Optional.empty();
-                } else {
-                    current = this.storages.get(Tier.REDIS).get(exception.getOwner());
+            if (this.expiringRedis != null && property.hasTag(PropertyTag.MEMORY)) {
+                final UUID owner = exception.getOwner();
 
-                    if (current.isEmpty()) {
-                        return false;
-                    }
-                }
+                current = Optional.ofNullable(this.expiringRedis.getAllUnexpired(List.of(owner)).get(owner)).filter(_ -> this.persistentStorage.contains(owner));
             } else {
                 current = this.storages.get(this.authoritativeTier).get(exception.getOwner());
             }
@@ -1221,7 +1253,7 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         }
     }
 
-    private Optional<E> readLocal(final UUID id) {
+    private Optional<E> readLocal(final UUID id, final boolean refresh) {
         final Storage<UUID, E> storage = this.storages.get(Tier.LOCAL);
 
         if (this.authoritativeTier == Tier.LOCAL) {
@@ -1233,22 +1265,32 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
                 return Optional.empty();
             }
 
-            final Long lastAccess = this.localAccessMap.get(id);
-
-            if (!this.isPinnedById(id) && lastAccess != null && System.nanoTime() - lastAccess >= this.localCacheNanos) {
-                this.remove(Tier.LOCAL, storage, id);
+            if (this.isLocalExpired(id)) {
+                if (refresh) {
+                    this.remove(Tier.LOCAL, storage, id);
+                }
 
                 return Optional.empty();
             }
 
             final Optional<E> result = storage.get(id);
 
-            if (result.isPresent()) {
+            if (refresh && result.isPresent()) {
                 this.touchLocal(id);
             }
 
             return result;
         }
+    }
+
+    private Optional<E> readLocal(final UUID id) {
+        return this.readLocal(id, true);
+    }
+
+    private boolean isLocalExpired(final UUID id) {
+        final Long lastAccess = this.localAccessMap.get(id);
+
+        return lastAccess != null && !this.isPinnedById(id) && System.nanoTime() - lastAccess >= this.localCacheNanos;
     }
 
     private boolean canCacheLocal(final UUID id) {
@@ -1317,52 +1359,21 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         }
     }
 
-    private void mergeBulkMemory(final List<E> entities) {
+    private void mergeBulkMemory(final List<E> entities, final Set<Tier> tiers) {
         if (entities.isEmpty()) {
             return;
         }
 
-        final Map<UUID, E> entityMap = new HashMap<>();
+        final Map<UUID, E> remote = tiers.contains(Tier.REDIS) ? this.expiringRedis.getAllUnexpired(entities.stream().map(Entity::getId).toList()) : Collections.emptyMap();
+        final boolean useLocal = tiers.contains(Tier.LOCAL) && this.coherenceScope == CoherenceScope.STANDALONE;
 
         for (final E entity : entities) {
-            entityMap.put(entity.getId(), entity);
-        }
+            final E cached = remote.get(entity.getId());
 
-        final Set<UUID> remaining = new LinkedHashSet<>(entityMap.keySet());
-
-        final Tier[] memoryOrder = {Tier.REDIS, Tier.LOCAL};
-
-        for (final Tier tier : memoryOrder) {
-            if (remaining.isEmpty()) {
-                return;
-            }
-
-            if (tier == Tier.LOCAL && this.coherenceScope == CoherenceScope.DISTRIBUTED) {
-                continue;
-            }
-
-            final Storage<UUID, E> storage = this.storages.get(tier);
-
-            if (storage == null) {
-                continue;
-            }
-
-            final Map<UUID, E> cached = storage.getAll(remaining);
-
-            for (final Map.Entry<UUID, E> entry : cached.entrySet()) {
-                final E entity = entityMap.get(entry.getKey());
-
-                final Map<String, Object> memoryValues = new HashMap<>();
-
-                this.propertyRegistry.getPropertyMap().forEach((name, property) -> {
-                    if (property.hasTag(PropertyTag.MEMORY)) {
-                        memoryValues.put(name, property.get(entry.getValue()));
-                    }
-                });
-
-                this.propertyRegistry.apply(entity, memoryValues);
-
-                remaining.remove(entry.getKey());
+            if (cached != null) {
+                this.propertyRegistry.applyMemory(cached, entity);
+            } else if (useLocal) {
+                this.readLocal(entity.getId(), false).ifPresent(local -> this.propertyRegistry.applyMemory(local, entity));
             }
         }
     }
@@ -1584,9 +1595,7 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
             synchronized (storage) {
                 final UUID id = entity.getId();
 
-                final Long lastAccess = this.localAccessMap.get(id);
-
-                return this.canCacheLocal(id) && (lastAccess == null || this.isPinnedById(id) || System.nanoTime() - lastAccess < this.localCacheNanos) && storage.get(id).orElse(null) == entity;
+                return this.canCacheLocal(id) && !this.isLocalExpired(id) && storage.get(id).orElse(null) == entity;
             }
         });
     }
@@ -1628,8 +1637,8 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
         try {
             final List<E> results = load.get();
 
-            if (source == Tier.POSTGRES && this.memory && tiers.size() > 1) {
-                this.mergeBulkMemory(results);
+            if (source == Tier.POSTGRES && this.hasMemoryProperties && tiers.size() > 1) {
+                this.mergeBulkMemory(results, tiers);
             }
 
             if (bulk) {
@@ -1674,7 +1683,7 @@ public abstract class EntityHolder<E extends Entity> implements Holder<E> {
     private record LookupResult<E extends Entity>(Optional<E> entity, PinSnapshotRegistry.Read read) {
     }
 
-    private record MutationSnapshot<E extends Entity>(E entity, long revision) {
+    private record MutationSnapshot<E extends Entity>(E entity, long revision, boolean recheckRedisMemory) {
     }
 
     private record PreparedUpdate<E extends Entity>(MutationSnapshot<E> snapshot, E updated) {

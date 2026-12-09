@@ -101,14 +101,15 @@ public final class RedisStorage<Key, Value> implements ExpiringStorage<Key, Valu
             """);
 
     private static final RedisScript GET_ALL_UNEXPIRED = new RedisScript(SERVER_TIME + """
-            local values = redis.call('HMGET', KEYS[1], unpack(ARGV))
-            for i = 1, #ARGV do
-                local deadline = redis.call('ZSCORE', KEYS[2], ARGV[i])
-                if deadline and tonumber(deadline) <= now then
-                    values[i] = false
+            local result = {}
+            for start = 1, #ARGV, 4096 do
+                local values = redis.call('HMGET', KEYS[1], unpack(ARGV, start, math.min(start + 4095, #ARGV)))
+                for i = 1, #values do
+                    local deadline = values[i] and redis.call('ZSCORE', KEYS[2], ARGV[start + i - 1])
+                    result[#result + 1] = values[i] and (not deadline or tonumber(deadline) > now) and values[i] or false
                 end
             end
-            return values
+            return result
             """);
 
     private static final RedisScript SAVE = new RedisScript("return redis.call('HSET', KEYS[1], unpack(ARGV))");

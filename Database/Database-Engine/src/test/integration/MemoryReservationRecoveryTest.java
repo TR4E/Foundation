@@ -3,6 +3,7 @@ package me.trae.foundation.database.engine.integration;
 import me.trae.foundation.database.api.coherence.CoherenceScope;
 import me.trae.foundation.database.api.property.Property;
 import me.trae.foundation.database.api.property.PropertyTag;
+import me.trae.foundation.database.api.storage.ExpiringStorage;
 import me.trae.foundation.database.api.storage.Storage;
 import me.trae.foundation.database.api.tenant.TenantScope;
 import me.trae.foundation.database.api.tier.Tier;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -27,7 +29,7 @@ public final class MemoryReservationRecoveryTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void liveOwnerKeepsMemoryReservationEvenWhenItsRedisPayloadIsMissing(final boolean evictPayload) {
+    void memoryReservationFollowsItsRedisPayload(final boolean expirePayload) throws InterruptedException {
         try (final EngineIntegrationEnvironment environment = new EngineIntegrationEnvironment()) {
             final Node first = environment.open("first", TIERS);
             final Node second = environment.open("second", TIERS);
@@ -43,13 +45,15 @@ public final class MemoryReservationRecoveryTest {
 
             assertEquals(owner.getId(), index.get("in-use").orElseThrow());
 
-            if (evictPayload) {
-                final Storage<UUID, Item> storage = first.engine.getStorageProvider(Tier.REDIS).createEntityStorage(Item.class, environment.namespace,
-                        Map.of("memory", Properties.UNIQUE_MEMORY, "count", Properties.COUNT), TenantScope.SHARED);
+            final ExpiringStorage<UUID, Item> storage = (ExpiringStorage<UUID, Item>) first.engine.getStorageProvider(Tier.REDIS).createEntityStorage(Item.class, environment.namespace, Map.of("memory", Properties.UNIQUE_MEMORY, "count", Properties.COUNT), TenantScope.SHARED);
 
-                storage.delete(owner.getId());
+            if (expirePayload) {
+                storage.saveWithExpiry(owner.getId(), owner, 1L);
+                CacheFixture.await(Duration.ofSeconds(3L), () -> storage.isExpired(owner.getId()));
 
-                assertTrue(storage.get(owner.getId()).isEmpty());
+                assertTrue(storage.isExpired(owner.getId()));
+                assertTrue(storage.contains(owner.getId()));
+                assertTrue(contender.findByProperty(Properties.UNIQUE_MEMORY, "in-use", Tier.REDIS).isEmpty());
             }
 
             final Item duplicate = new Item(UUID.randomUUID());
@@ -58,16 +62,28 @@ public final class MemoryReservationRecoveryTest {
             duplicate.setMemory("in-use");
             duplicate.setCount(99);
 
-            contender.save(duplicate, () -> fail("A live MEMORY reservation was taken"), failure::set);
+            if (expirePayload) {
+                EngineIntegrationEnvironment.save(contender, duplicate);
+                writer.expireRedis(() -> false);
+                assertEquals(duplicate.getId(), index.get("in-use").orElseThrow());
+                assertEquals(99, contender.findById(duplicate.getId(), Tier.POSTGRES).orElseThrow().getCount());
+                assertNull(contender.findById(owner.getId()).orElseThrow().getMemory());
 
-            assertInstanceOf(IllegalStateException.class, failure.get());
-            assertEquals(owner.getId(), index.get("in-use").orElseThrow());
-            assertTrue(contender.findById(duplicate.getId(), Tier.POSTGRES).isEmpty());
-            assertEquals(20, contender.findById(owner.getId(), Tier.POSTGRES).orElseThrow().getCount());
+                storage.saveWithExpiry(duplicate.getId(), duplicate, 1L);
+                CacheFixture.await(Duration.ofSeconds(3L), () -> storage.isExpired(duplicate.getId()));
+                contender.expireRedis(() -> false);
 
-            if (!evictPayload) {
+                assertTrue(index.get("in-use").isEmpty());
+                assertFalse(storage.contains(duplicate.getId()));
+            } else {
+                contender.save(duplicate, () -> fail("A live MEMORY reservation was taken"), failure::set);
+                assertInstanceOf(IllegalStateException.class, failure.get());
+                assertEquals(owner.getId(), index.get("in-use").orElseThrow());
+                assertTrue(contender.findById(duplicate.getId(), Tier.POSTGRES).isEmpty());
                 assertEquals("in-use", contender.findByProperty(Properties.UNIQUE_MEMORY, "in-use", Tier.REDIS).orElseThrow().getMemory());
             }
+
+            assertEquals(20, contender.findById(owner.getId(), Tier.POSTGRES).orElseThrow().getCount());
         }
     }
 

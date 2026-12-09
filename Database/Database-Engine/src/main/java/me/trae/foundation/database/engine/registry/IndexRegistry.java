@@ -106,73 +106,20 @@ public final class IndexRegistry<E extends Entity> {
         return storage.get(exception.getValue()).filter(exception.getOwner()::equals).isEmpty();
     }
 
+    public Runnable reserveUnique(final E previous, final E updated, final boolean reserveLocal, final boolean recheckRedisMemory) {
+        return this.reserveUnique(reserveLocal ? new Tier[]{Tier.REDIS, Tier.LOCAL} : new Tier[]{Tier.REDIS}, previous, updated, true, recheckRedisMemory);
+    }
+
     public Runnable reserveUnique(final E previous, final E updated, final boolean reserveLocal) {
-        return this.reserveUnique(reserveLocal ? new Tier[]{Tier.REDIS, Tier.LOCAL} : new Tier[]{Tier.REDIS}, previous, updated, true);
+        return this.reserveUnique(previous, updated, reserveLocal, false);
     }
 
     public Runnable reserveUnique(final Tier tier, final E previous, final E updated) {
-        return this.reserveUnique(new Tier[]{tier}, previous, updated, false);
+        return this.reserveUnique(new Tier[]{tier}, previous, updated, false, false);
     }
 
     public Runnable reserveUnique(final E previous, final E updated) {
-        return this.reserveUnique(new Tier[]{Tier.REDIS, Tier.LOCAL}, previous, updated, true);
-    }
-
-    private Runnable reserveUnique(final Tier[] tiers, final E previous, final E updated, final boolean recoverable) {
-        final List<Runnable> rollback = new ArrayList<>();
-        try {
-            for (final Tier tier : tiers) {
-                this.uniqueIndexMap.getOrDefault(tier, Collections.emptyMap()).forEach((property, storage) -> {
-                    final Object value = this.encodeIndexValue(tier, property, property.get(updated));
-
-                    if (value == null || (previous != null && Objects.equals(this.encodeIndexValue(tier, property, property.get(previous)), value))) {
-                        return;
-                    }
-
-                    final boolean existed = storage.get(value).filter(updated.getId()::equals).isPresent();
-
-                    if (!storage.saveIfAbsentOrEqual(value, updated.getId())) {
-                        if (recoverable && tier == Tier.REDIS) {
-                            final Optional<UUID> owner = storage.get(value);
-
-                            if (owner.isPresent() && !owner.get().equals(updated.getId())) {
-                                throw new UniqueReservationException(property.getFieldName(), value, owner.get(), storage.getNamespace());
-                            }
-                        }
-
-                        throw new IllegalStateException("Duplicate unique index value in %s".formatted(storage.getNamespace()));
-                    }
-
-                    if (!existed) {
-                        rollback.add(() -> storage.deleteIfEqual(value, updated.getId()));
-                    }
-                });
-            }
-        } catch (final RuntimeException exception) {
-            this.rollback(rollback, exception);
-
-            throw exception;
-        }
-
-        return () -> {
-            final IllegalStateException exception = new IllegalStateException("Failed to roll back unique index reservations");
-
-            this.rollback(rollback, exception);
-
-            if (exception.getSuppressed().length != 0) {
-                throw exception;
-            }
-        };
-    }
-
-    private void rollback(final List<Runnable> rollback, final RuntimeException exception) {
-        for (final Runnable operation : rollback.reversed()) {
-            try {
-                operation.run();
-            } catch (final RuntimeException suppressed) {
-                exception.addSuppressed(suppressed);
-            }
-        }
+        return this.reserveUnique(previous, updated, true);
     }
 
     public void save(final Tier tier, final E entity) {
@@ -253,7 +200,7 @@ public final class IndexRegistry<E extends Entity> {
 
     public void evictRedis(final E entity) {
         this.uniqueIndexMap.getOrDefault(Tier.REDIS, Collections.emptyMap()).forEach((property, storage) -> {
-            if (property.getIndexType() != IndexType.UNIQUE) {
+            if (property.getIndexType() != IndexType.UNIQUE && !property.hasTag(PropertyTag.MEMORY)) {
                 return;
             }
 
@@ -272,6 +219,67 @@ public final class IndexRegistry<E extends Entity> {
                 storage.remove(value, entity.getId());
             }
         });
+    }
+
+    private Runnable reserveUnique(final Tier[] tiers, final E previous, final E updated, final boolean recoverable, final boolean recheckRedisMemory) {
+        final List<Runnable> rollback = new ArrayList<>();
+
+        try {
+            for (final Tier tier : tiers) {
+                this.uniqueIndexMap.getOrDefault(tier, Collections.emptyMap()).forEach((property, storage) -> {
+                    final Object value = this.encodeIndexValue(tier, property, property.get(updated));
+                    if (value == null) {
+                        return;
+                    }
+
+                    if (previous != null && !(recheckRedisMemory && tier == Tier.REDIS && property.hasTag(PropertyTag.MEMORY)) && Objects.equals(this.encodeIndexValue(tier, property, property.get(previous)), value)) {
+                        return;
+                    }
+
+                    final boolean existed = storage.get(value).filter(updated.getId()::equals).isPresent();
+
+                    if (!storage.saveIfAbsentOrEqual(value, updated.getId())) {
+                        if (recoverable && tier == Tier.REDIS) {
+                            final Optional<UUID> owner = storage.get(value);
+
+                            if (owner.isPresent() && !owner.get().equals(updated.getId())) {
+                                throw new UniqueReservationException(property.getFieldName(), value, owner.get(), storage.getNamespace());
+                            }
+                        }
+
+                        throw new IllegalStateException("Duplicate unique index value in %s".formatted(storage.getNamespace()));
+                    }
+
+                    if (!existed) {
+                        rollback.add(() -> storage.deleteIfEqual(value, updated.getId()));
+                    }
+                });
+            }
+        } catch (final RuntimeException exception) {
+            this.rollback(rollback, exception);
+
+            throw exception;
+        }
+
+        return () -> {
+            final IllegalStateException exception = new IllegalStateException("Failed to roll back unique index reservations");
+
+            this.rollback(rollback, exception);
+
+            if (exception.getSuppressed().length != 0) {
+                throw exception;
+            }
+        };
+    }
+
+    private void rollback(final List<Runnable> rollback, final RuntimeException exception) {
+        for (final Runnable operation : rollback.reversed()) {
+            try {
+                operation.run();
+            } catch (final RuntimeException suppressed) {
+                exception.addSuppressed(suppressed);
+            }
+        }
     }
 
     private <Value> Object encodeIndexValue(final Tier tier, final Property<E, Value> property, final Object value) {

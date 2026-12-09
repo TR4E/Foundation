@@ -51,7 +51,7 @@ Pass the component classes explicitly, using boxed classes for primitive values.
 | --- | --- |
 | `INDEX_UNIQUE` | Reserve a single owner for a non-null cache index key. |
 | `INDEX_GROUP` | Associate a cache index key with multiple entity IDs. |
-| `MEMORY` | Keep the property in cache tiers and omit it from PostgreSQL fields and persistent deltas. |
+| `MEMORY` | Exclude the property from PostgreSQL and allow LOCAL and Redis to carry it under their normal cache policies. |
 | `IndexType` | Request a PostgreSQL `BTREE`, `HASH`, `GIN`, `GIST`, `BRIN`, or `UNIQUE` index. |
 
 Use one cache index tag per property. Properties expose typed accessors for the framework. Application code uses entity getters and setters, and passes the registered property to lookup methods. The [Coordinate example](../INSTALLATION.md#valueconverter) attaches a converter for a custom type. The framework converts values internally for storage, copying, change detection, and indexed comparisons. A native `UUID` property needs only its regular accessors.

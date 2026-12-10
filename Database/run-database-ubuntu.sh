@@ -208,10 +208,22 @@ FOUNDATION_TEST_REDIS_PASSWORD=$(tr -d '-' </proc/sys/kernel/random/uuid)
 printf 'phase,exit_code,elapsed_seconds\n' >"$results/phases.csv"
 printf 'timestamp,phase,host_free_mib,host_cpu_pct,process_rss_kib,container,cpu_pct,memory\n' >"$results/resource-usage.csv"
 
-stop_phase() {
+stop_scope() {
+    local scope_status=0
     if [[ -n $active_scope ]]; then
-        timeout 12s systemctl stop "$active_scope" >/dev/null 2>&1 || true
+        if ! timeout 12s systemctl stop "$active_scope" >/dev/null 2>&1; then
+            timeout 5s systemctl is-active --quiet "$active_scope" || scope_status=$?
+            if ((scope_status != 3 && scope_status != 4)); then
+                return 1
+            fi
+        fi
+        active_scope=
     fi
+}
+
+stop_phase() {
+    local status=0
+    stop_scope || status=1
     if [[ -n $active_pid ]]; then
         kill -TERM "$active_pid" 2>/dev/null || true
         wait "$active_pid" 2>/dev/null || true
@@ -220,6 +232,7 @@ stop_phase() {
         kill "$monitor_pid" 2>/dev/null || true
         wait "$monitor_pid" 2>/dev/null || true
     fi
+    return "$status"
 }
 
 cleanup() {
@@ -227,7 +240,10 @@ cleanup() {
     trap - EXIT
     trap '' INT TERM HUP
     set +e
-    stop_phase
+    if ! stop_phase; then
+        printf 'Could not confirm transient scope cleanup: %s\n' "$active_scope" >>"$results/safeguards.txt"
+        cleanup_failed=1
+    fi
     # Never remove any existing Docker resource without this run's exact label.
     if ((docker_resources_possible)); then
         if ! timeout 10s docker info >/dev/null 2>&1; then
@@ -268,7 +284,9 @@ cleanup() {
         report_args=(--root "$src" --results "$results" --profile "$mode" --reports-only)
         ((verify_execution == 0)) || report_args+=(--verify-execution)
         ((soak_seconds == 0)) || report_args+=(--soak-seconds "$soak_seconds")
-        timeout -k 5s 260s python3 -B "$shared/campaign.py" "${report_args[@]}" || status=1
+        if ! timeout -k 5s 260s python3 -B "$shared/campaign.py" "${report_args[@]}" && ((status == 0)); then
+            status=1
+        fi
     fi
     printf 'exit_code=%s\nwall_seconds=%s\nmode=%s\ncommit=%s\ncontainer_cleanup_failed=%s\n' "$status" "$SECONDS" "$mode" "$commit" "$cleanup_failed" >"$results/run-status.txt"
     if [[ -f $results/chatgpt-evidence.txt ]]; then
@@ -277,13 +295,15 @@ cleanup() {
     fi
     if [[ -n ${shared:-} && -f $shared/campaign.py ]]; then
         timeout -k 5s 60s python3 -B "$shared/campaign.py" --root "$src" --results "$results" --redact-only || {
+            printf 'exit_code=1\nwall_seconds=%s\nmode=%s\ncommit=%s\ncontainer_cleanup_failed=%s\nredaction_failed=1\n' "$SECONDS" "$mode" "$commit" "$cleanup_failed" >"$results/run-status.txt"
             echo 'Evidence redaction failed. Do not upload the results.' >&2
             exit 1
         }
     fi
     rm -rf -- "$work"
     archive=$results.tar.gz
-    if ! timeout -k 10s 180s nice -n 10 ionice -c 3 tar -czf "$archive" -C "$output" "$suffix"; then
+    if ! timeout -k 10s 180s nice -n 10 ionice -c 3 tar -czf "$archive.partial" -C "$output" "$suffix" || ! mv -- "$archive.partial" "$archive"; then
+        rm -f -- "$archive.partial"
         printf 'exit_code=1\nwall_seconds=%s\nmode=%s\ncommit=%s\ncontainer_cleanup_failed=%s\narchive_failed=1\n' "$SECONDS" "$mode" "$commit" "$cleanup_failed" >"$results/run-status.txt"
         printf 'Evidence archive failed. Use the evidence directory: %s\n' "$results" >&2
         exit 1
@@ -402,19 +422,11 @@ run() {
     wait "$monitor_pid" 2>/dev/null || true
     monitor_pid=
     # Stop only the transient scope created for this phase, including stray children.
-    if ! timeout 12s systemctl stop "$active_scope" >/dev/null 2>&1; then
-        local scope_status=0
-        timeout 5s systemctl is-active --quiet "$active_scope" || scope_status=$?
-        if (( scope_status != 3 && scope_status != 4 )); then
-            printf '%s could not confirm transient scope cleanup: %s\n' "$phase" "$active_scope" >>"$results/safeguards.txt"
-            status=125
-        else
-            active_scope=
-        fi
-    else
-        active_scope=
+    if ! stop_scope; then
+        printf '%s could not confirm transient scope cleanup: %s\n' "$phase" "$active_scope" >>"$results/safeguards.txt"
+        status=125
     fi
-    if [[ -s $results/safeguards.txt ]] && ((status == 0)); then status=125; fi
+    if [[ -s $results/safeguards.txt ]]; then status=125; fi
     printf '%s,%s,%s\n' "$phase" "$status" "$((SECONDS-started))" >>"$results/phases.csv"
     if ((status)); then printf 'Phase %s exited %s. See its log.\n' "$phase" "$status" >&2; fi
     return "$status"

@@ -33,6 +33,7 @@ def passed(test, expected=1):
 
 
 root = Path(sys.argv[1])
+soak_target = int(sys.argv[2]) if len(sys.argv) > 2 else None
 integration = log("numerical-integrity.log")
 totals = test_totals(integration)
 cases = {}
@@ -128,7 +129,11 @@ if log("numerical-admission-lock.csv") and log("numerical-admission-lock-summary
 missing_results = not scheduled or not scheduled <= measured
 soak = [row for row in reconciliation if row[1] == "soak_reconciled"]
 soak_failed = any(int(row[4]) != 0 or int(row[5]) != int(row[6]) for row in soak)
-soak_verified = bool(soak) and not soak_failed
+soak_verified = (len(soak) == 1 and not soak_failed and phases.get("numerical-soak") == "0"
+                 and (soak_target is None or float(soak[0][2]) >= soak_target)
+                 and int(soak[0][3]) > 0
+                 and [row[3] for row in retention if row[0] == "initial-gc"] == ["0"]
+                 and [row[3] for row in retention if row[0] == "final-gc"] == [soak[0][3]])
 volume = next((row[-1] for row in persistence if row[0] == "numerical-volume-100000000"), "unverified")
 failed = any(not ok and attempted for _, ok, attempted in checks) or (persistence and reported != verified) or failed_phase or soak_failed or not phases_passed(phases)
 gate = "FAILED" if failed else (

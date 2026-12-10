@@ -1,9 +1,13 @@
 package me.trae.foundation.database.engine.integration;
 
 import com.zaxxer.hikari.HikariPoolMXBean;
+import io.lettuce.core.MapScanCursor;
+import io.lettuce.core.ScanArgs;
+import io.lettuce.core.ScanCursor;
 import jdk.jfr.Configuration;
 import jdk.jfr.Recording;
 import me.trae.foundation.database.api.coherence.CoherenceScope;
+import me.trae.foundation.database.api.storage.ExpiringStorage;
 import me.trae.foundation.database.api.storage.Storage;
 import me.trae.foundation.database.api.tenant.TenantScope;
 import me.trae.foundation.database.api.tier.Tier;
@@ -11,6 +15,7 @@ import me.trae.foundation.database.engine.integration.EngineIntegrationEnvironme
 import me.trae.foundation.database.engine.integration.EngineIntegrationEnvironment.ItemHolder;
 import me.trae.foundation.database.engine.integration.EngineIntegrationEnvironment.Node;
 import me.trae.foundation.database.engine.integration.EngineIntegrationEnvironment.Properties;
+import me.trae.foundation.database.redis.codec.RedisCodec;
 import me.trae.foundation.database.redis.storage.RedisStorageProvider;
 import org.jooq.impl.DSL;
 
@@ -21,8 +26,11 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.SplittableRandom;
@@ -33,6 +41,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
@@ -87,6 +96,7 @@ public final class RoundSixBenchmark {
 
             final long warmStarted = System.nanoTime();
             final long warmup = workload.equals("cold") ? 0L : warm(reader, size);
+            final boolean expireSentinel = "1".equals(System.getenv("FOUNDATION_R6_EXPIRE_SENTINEL"));
 
             System.err.printf(Locale.ROOT, "setup=%s dataset=%d workers=%d jvm=%d/%d warmup_calls=%d warmup_seconds=%.6f pool_per_engine=%d engines=%d%n", setup, size, workers, jvmIndex + 1, jvms, warmup, (System.nanoTime() - warmStarted) / 1_000_000_000.0, node.postgres == null ? 0 : 4, node == readNode ? 1 : 2);
 
@@ -95,6 +105,7 @@ public final class RoundSixBenchmark {
             final long callBudget = workload.equals("cold") ? Math.min(size, budget) : budget;
             final RoundSixMetrics metrics = new RoundSixMetrics();
             final LongAdder updates = new LongAdder();
+            final AtomicIntegerArray expectedCounts = new AtomicIntegerArray(size);
             final AtomicReference<Throwable> failure = new AtomicReference<>();
             final String prefix = "%s,%s,%d,%d,%d,%d,".formatted(workload, setup, size, workers, jvmIndex + 1, jvms);
 
@@ -111,9 +122,16 @@ public final class RoundSixBenchmark {
                     recording.start();
                 }
 
+                if (expireSentinel) {
+                    assertEquals("mixed", workload);
+                    assertEquals("distributed", setup);
+                    final ExpiringStorage<UUID, Item> redis = (ExpiringStorage<UUID, Item>) RoundSixData.store(writer, Tier.REDIS);
+                    assertEquals(0, redis.getAndRefresh(new UUID(0L, 0L), 1_500L).orElseThrow().getCount());
+                }
+
                 System.out.println(RoundSixMetrics.HEADER);
 
-                final double elapsed = measure(workload, size, workers, seconds, callBudget, rate, writer, reader, metrics, updates, failure, resources, node, readNode, environment.namespace);
+                final double elapsed = measure(workload, size, workers, seconds, callBudget, rate, writer, reader, metrics, updates, expectedCounts, failure, resources, node, readNode, environment.namespace);
                 final String stop = metrics.errors() > 0L || failure.get() != null ? "error" : metrics.completed() >= callBudget ? "budget" : "duration";
                 final String row = metrics.finish(elapsed, stop);
 
@@ -134,7 +152,24 @@ public final class RoundSixBenchmark {
             assertEquals(0, RoundSixData.entries(writer, "keyLock", "lockMap"));
             assertEquals(0, RoundSixData.entries(reader, "inFlight", "operationMap"));
             assertEquals(0, RoundSixData.entries(reader, "keyLock", "lockMap"));
-            verifyCounts(environment.namespace, node, writer, size, updates.sum());
+            final Tier authority = node.postgres != null ? Tier.POSTGRES : node.redis != null ? Tier.REDIS : Tier.LOCAL;
+            final boolean indexed = workload.equals("mixed") || workload.equals("indexed");
+
+            verifyCounts(RoundSixData.store(writer, authority), expectedCounts, updates.sum(), indexed);
+            verifySentinel(environment.namespace, node, writer);
+            System.out.printf("authority_reconciled,%s,%d,%d,%d%n", authority, size, updates.sum(), metrics.completed());
+
+            if (authority == Tier.POSTGRES && node.redis != null) {
+                final ExpiringStorage<UUID, Item> redis = (ExpiringStorage<UUID, Item>) RoundSixData.store(writer, Tier.REDIS);
+                final int live = verifyCache(node, redis, expectedCounts, indexed, workers);
+
+                if (expireSentinel) {
+                    assertTrue(redis.getAllUnexpired(List.of(new UUID(0L, 0L))).isEmpty(), "Isolated soak did not expire the Redis sentinel");
+                    System.out.println("redis_sentinel_expired,true");
+                }
+
+                System.out.printf("redis_cache_reconciled,%d,%d%n", live, size);
+            }
 
             if (checkpoints) {
                 System.gc();
@@ -146,7 +181,7 @@ public final class RoundSixBenchmark {
         }
     }
 
-    private static double measure(final String workload, final int size, final int workers, final int seconds, final long budget, final int rate, final ItemHolder writer, final ItemHolder reader, final RoundSixMetrics metrics, final LongAdder updates, final AtomicReference<Throwable> failure, final PrintWriter resources, final Node node, final Node peer, final String table) throws Exception {
+    private static double measure(final String workload, final int size, final int workers, final int seconds, final long budget, final int rate, final ItemHolder writer, final ItemHolder reader, final RoundSixMetrics metrics, final LongAdder updates, final AtomicIntegerArray expectedCounts, final AtomicReference<Throwable> failure, final PrintWriter resources, final Node node, final Node peer, final String table) throws Exception {
         final AtomicLong issued = new AtomicLong();
         final CountDownLatch ready = new CountDownLatch(workers);
         final CountDownLatch start = new CountDownLatch(1);
@@ -162,7 +197,7 @@ public final class RoundSixBenchmark {
                         ready.countDown();
                         start.await();
 
-                        operate(workload, size, budget, rate, seconds, slot, began[0], issued, writer, reader, metrics, updates, failure);
+                        operate(workload, size, budget, rate, seconds, slot, began[0], issued, writer, reader, metrics, updates, expectedCounts, failure);
 
                         return null;
                     }));
@@ -223,7 +258,7 @@ public final class RoundSixBenchmark {
         }
     }
 
-    private static void operate(final String workload, final int size, final long budget, final int rate, final int seconds, final int slot, final long started, final AtomicLong issued, final ItemHolder writer, final ItemHolder reader, final RoundSixMetrics metrics, final LongAdder updates, final AtomicReference<Throwable> failure) {
+    private static void operate(final String workload, final int size, final long budget, final int rate, final int seconds, final int slot, final long started, final AtomicLong issued, final ItemHolder writer, final ItemHolder reader, final RoundSixMetrics metrics, final LongAdder updates, final AtomicIntegerArray expectedCounts, final AtomicReference<Throwable> failure) {
         final SplittableRandom random = new SplittableRandom(0x61daba5eL + slot);
         final long deadline = started + TimeUnit.SECONDS.toNanos(seconds);
         final Item transientItem = new Item(new UUID(1L, slot));
@@ -263,7 +298,7 @@ public final class RoundSixBenchmark {
 
                         present = !present;
                     } else {
-                        perform(workload, ticket, id, writer, reader, updates);
+                        perform(workload, ticket, id, writer, reader, updates, expectedCounts);
                     }
 
                     metrics.record(System.nanoTime() - began, true);
@@ -281,15 +316,15 @@ public final class RoundSixBenchmark {
         }
     }
 
-    private static void perform(final String workload, final long ticket, final UUID id, final ItemHolder writer, final ItemHolder reader, final LongAdder updates) {
+    private static void perform(final String workload, final long ticket, final UUID id, final ItemHolder writer, final ItemHolder reader, final LongAdder updates, final AtomicIntegerArray expectedCounts) {
         switch (workload) {
             case "missing" -> assertTrue(reader.findById(new UUID(-1L, ticket)).isEmpty());
             case "unique" -> assertEquals(id, reader.findByProperty(Properties.CODE, "code-" + id.getLeastSignificantBits()).orElseThrow().getId());
             case "group" -> assertFalse(reader.findAllByProperty(Properties.GROUP, "before").isEmpty());
-            case "indexed", "count" -> increment(writer, id, workload.equals("indexed"), updates);
+            case "indexed", "count" -> increment(writer, id, workload.equals("indexed"), updates, expectedCounts);
             case "hot", "mixed" -> {
                 if (ticket % 4L == 0L) {
-                    increment(writer, id, workload.equals("mixed"), updates);
+                    increment(writer, id, workload.equals("mixed"), updates, expectedCounts);
                 } else {
                     assertEquals(id, reader.findById(id).orElseThrow().getId());
                 }
@@ -298,7 +333,7 @@ public final class RoundSixBenchmark {
         }
     }
 
-    private static void increment(final ItemHolder writer, final UUID id, final boolean indexed, final LongAdder updates) {
+    private static void increment(final ItemHolder writer, final UUID id, final boolean indexed, final LongAdder updates, final AtomicIntegerArray expectedCounts) {
         EngineIntegrationEnvironment.update(writer, new Item(id), entry -> {
             entry.setCount(entry.getCount() + 1);
 
@@ -307,6 +342,7 @@ public final class RoundSixBenchmark {
             }
         });
 
+        expectedCounts.incrementAndGet(Math.toIntExact(id.getLeastSignificantBits()));
         updates.increment();
     }
 
@@ -367,35 +403,86 @@ public final class RoundSixBenchmark {
         }
     }
 
-    private static void verifyCounts(final String table, final Node node, final ItemHolder writer, final int size, final long updates) throws ReflectiveOperationException {
-        for (final Tier tier : node.tiers) {
-            if (tier == Tier.POSTGRES) {
-                final long count = node.postgres.getContext().fetchSingle("select count(*) from {0}", DSL.name(table)).get(0, Long.class);
-                final long sum = node.postgres.getContext().fetchSingle("select coalesce(sum(count), 0) from {0}", DSL.name(table)).get(0, Long.class);
+    private static void verifyCounts(final Storage<UUID, Item> storage, final AtomicIntegerArray expectedCounts, final long updates, final boolean indexed) {
+        final int size = expectedCounts.length();
 
-                assertEquals(size, count);
-                assertEquals(updates, sum);
-            } else if (node.tiers.size() == 1 || updates > 0L) {
-                final Storage<UUID, Item> storage = RoundSixData.store(writer, tier);
+        assertEquals(size, storage.size(), "Authoritative entity count");
 
-                if (node.tiers.size() == 1 || tier == Tier.REDIS) {
-                    assertEquals(size, storage.size());
-                    long sum = 0L;
+        long sum = 0L;
 
-                    for (int offset = 0; offset < size; offset += 256) {
-                        final List<UUID> keys = new ArrayList<>(256);
+        for (int offset = 0; offset < size; offset += 256) {
+            final List<UUID> keys = new ArrayList<>(256);
 
-                        for (int index = offset; index < Math.min(size, offset + 256); index++) {
-                            keys.add(new UUID(0L, index));
-                        }
+            for (int index = offset; index < Math.min(size, offset + 256); index++) {
+                keys.add(new UUID(0L, index));
+            }
 
-                        sum += storage.getAll(keys).values().stream().mapToLong(Item::getCount).sum();
-                    }
+            final Map<UUID, Item> entityMap = storage.getAll(keys);
 
-                    assertEquals(updates, sum);
-                }
+            for (final UUID id : keys) {
+                final Item item = entityMap.get(id);
+                assertNotNull(item, () -> "Missing authoritative entity %s".formatted(id));
+                assertEquals(id, item.getId());
+
+                verifyItem(item, expectedCounts, indexed);
+
+                sum += item.getCount();
             }
         }
+
+        assertEquals(updates, sum, "Authoritative committed increments");
+    }
+
+    private static int verifyCache(final Node node, final ExpiringStorage<UUID, Item> storage, final AtomicIntegerArray expectedCounts, final boolean indexed, final int workers) {
+        for (int slot = 0; slot < workers; slot++) {
+            assertFalse(storage.contains(new UUID(1L, slot)), "Transient entity remains in Redis");
+        }
+
+        final BitSet live = new BitSet(expectedCounts.length());
+        final ScanArgs scan = ScanArgs.Builder.limit(256L);
+
+        ScanCursor cursor = ScanCursor.INITIAL;
+
+        do {
+            final MapScanCursor<String, byte[]> page = node.redis.getCommands().hscan(storage.getNamespace(), cursor, scan);
+            final List<UUID> keys = new ArrayList<>(256);
+
+            for (final String field : page.getMap().keySet()) {
+                keys.add(RedisCodec.decode(Base64.getUrlDecoder().decode(field)));
+
+                if (keys.size() == 256) {
+                    verifyLiveCache(storage, expectedCounts, indexed, live, keys);
+                    keys.clear();
+                }
+            }
+
+            verifyLiveCache(storage, expectedCounts, indexed, live, keys);
+            cursor = page;
+        } while (!cursor.isFinished());
+
+        return live.cardinality();
+    }
+
+    private static void verifyLiveCache(final ExpiringStorage<UUID, Item> storage, final AtomicIntegerArray expectedCounts, final boolean indexed, final BitSet live, final List<UUID> keys) {
+        storage.getAllUnexpired(keys).forEach((id, item) -> {
+            assertEquals(id, item.getId(), "Redis hash field does not match its entity");
+            verifyItem(item, expectedCounts, indexed);
+
+            live.set(Math.toIntExact(id.getLeastSignificantBits()));
+        });
+    }
+
+    private static void verifyItem(final Item item, final AtomicIntegerArray expectedCounts, final boolean indexed) {
+        final UUID id = item.getId();
+        final long key = id.getLeastSignificantBits();
+
+        assertTrue(id.getMostSignificantBits() == 0L && key >= 0L && key < expectedCounts.length(), () -> "Unexpected entity %s".formatted(id));
+
+        final int expected = expectedCounts.get((int) key);
+
+        assertEquals(expected, item.getCount(), () -> "Incorrect count for %s".formatted(id));
+        assertEquals("code-%d".formatted(key), item.getCode());
+        assertEquals(indexed && expected % 2 != 0 ? "after" : "before", item.getGroup());
     }
 
     private static void sample(final PrintWriter output, final String checkpoint, final RoundSixMetrics metrics, final Node node, final Node peer, final ItemHolder writer, final ItemHolder reader) throws ReflectiveOperationException {

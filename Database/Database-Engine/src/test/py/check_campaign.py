@@ -1,5 +1,8 @@
 import argparse
+import csv
 import json
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -8,8 +11,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from campaign import PROFILES, add_options, cache_verification, reconstruction_phases, set_options, summarize_jfr
-from campaign_runtime import Campaign, baseline_passed, benchmark_passed, case_roster, redact, test_cases_passed, write_csv
+from campaign import PROFILES, add_options, cache_verification, reconstruction_phases, reports, set_options, summarize_jfr
+from campaign_runtime import Campaign, baseline_passed, benchmark_passed, case_roster, read, redact, test_cases_passed, write_csv
 from docker_backend import verify_owned
 from jdk_metadata import package
 
@@ -171,5 +174,75 @@ class JdkMetadataTest(unittest.TestCase):
                         package(fixture)
 
 
+def check_execution_evidence(source, profile):
+    test = Path(__file__).resolve().parents[1]
+
+    def gate(path, name):
+        with (path / name).open(encoding="utf-8", newline="") as stream:
+            return next(csv.DictReader(stream))["status"]
+
+    def replace(path, pattern, replacement):
+        original = path.read_text(encoding="utf-8")
+        changed, count = re.subn(pattern, replacement, original, count=1, flags=re.MULTILINE)
+        assert count == 1, path
+        path.write_text(changed, encoding="utf-8")
+
+    controls = (
+        ("genuine", None, "PASS", "INCOMPLETE"),
+        ("reconciliation", ("samples/soak/jvm-0.log", r"^authority_reconciled,.*\n", ""), "INCOMPLETE", "INCOMPLETE"),
+        ("workload-failure", ("phases.csv", r"^r6-soak,0,", "r6-soak,1,"), "FAIL", "FAIL"),
+        ("final-gc", ("samples/soak/jvm-0-memory.csv", r"^[^,]+,final-gc,.*\n", ""), "INCOMPLETE", "INCOMPLETE"),
+        ("missing-jfr", ("profiling/soak-jvm-0.jfr", None, None), "INCOMPLETE", "INCOMPLETE"),
+        ("missing-phase", ("phases.csv", r"^round6-network,.*\n", ""), "PASS", "INCOMPLETE"),
+        ("substituted-phase", ("phases.csv", r"^round6-network,", "other-network,"), "PASS", "INCOMPLETE"),
+        ("operation-total", ("samples/soak/jvm-0.log", r"^(authority_reconciled,[A-Z]+,\d+,\d+,)\d+$", r"\g<1>999999"), "INCOMPLETE", "INCOMPLETE"),
+        ("invalid-duration", ("samples/soak/jvm-0.log", r"^(mixed,distributed,(?:\d+,){4})[\d.]+,", r"\g<1>nan,"), "INCOMPLETE", "INCOMPLETE"),
+        ("missing-case", ("engine-tests.log", r"^campaign_case,.*\n", ""), "PASS", "INCOMPLETE"),
+        ("skipped-case", ("engine-tests.log", r"\b0 tests skipped", "1 tests skipped"), "PASS", "INCOMPLETE"),
+        ("aborted-case", ("engine-tests.log", r"\b0 tests aborted", "1 tests aborted"), "PASS", "INCOMPLETE"),
+        ("cleanup", ("audit.txt", r"container_cleanup_failed=0", "container_cleanup_failed=1"), "PASS", "FAIL"),
+        ("timeout", ("phases.csv", r"^r6-soak,0,", "r6-soak,124,"), "INCOMPLETE", "INCOMPLETE"),
+        ("safeguard", ("phases.csv", r"^r6-soak,0,", "r6-soak,125,"), "INCOMPLETE", "INCOMPLETE"),
+    )
+    for name, edit, soak_status, full_status in controls:
+        with tempfile.TemporaryDirectory(prefix="foundation-evidence-") as directory:
+            root = Path(directory) / "results"
+            shutil.copytree(source, root)
+            if edit:
+                filename, pattern, replacement = edit
+                if pattern is None:
+                    (root / filename).unlink()
+                else:
+                    replace(root / filename, pattern, replacement)
+            assert reports(test, root, profile, 28_800, verify_execution=True) == int(edit is not None), name
+            assert gate(root, "round6-bounded-soak-status.csv") == soak_status, name
+            assert reports(test, root, profile, 28_800) == 1, name
+            assert gate(root, "round6-verification-gate.csv") == full_status, name
+            for log in root.glob("report-*.log"):
+                assert "Traceback (most recent call last)" not in read(log), (name, log.name)
+            print(f"{profile},{name},{soak_status},{full_status}", flush=True)
+    with tempfile.TemporaryDirectory(prefix="foundation-historical-evidence-") as directory:
+        root = Path(directory) / "results"
+        shutil.copytree(source, root)
+        replace(root / "phases.csv", r"^r6-soak,.*\n", "")
+        shutil.rmtree(root / "samples" / "soak")
+        assert reports(test, root, "round6", 28_800) == 0
+        assert gate(root, "round6-verification-gate.csv") == "UNVERIFIED"
+        assert gate(root, "round6-soak-status.csv") == "UNVERIFIED"
+        print(f"{profile},historical-without-soak,UNVERIFIED,UNVERIFIED", flush=True)
+    with tempfile.TemporaryDirectory(prefix="foundation-scope-timeout-") as directory:
+        root = Path(directory) / "results"
+        shutil.copytree(source, root)
+        replace(root / "phases.csv", r"^r6-soak,.*\n", "campaign,124,5.0\n")
+        replace(root / "round6-plan.csv", r"^soak,.*?,exit-0\n", "")
+        assert reports(test, root, profile, 28_800) == 1
+        assert gate(root, "round6-soak-status.csv") == "INCOMPLETE"
+        assert "timed out" in (root / "round6-soak-status.csv").read_text(encoding="utf-8")
+        print(f"{profile},parent-scope-timeout,INCOMPLETE,INCOMPLETE", flush=True)
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) == 4 and sys.argv[1] == "--execution-evidence" and sys.argv[2] in ("ultimate", "unified"):
+        check_execution_evidence(Path(sys.argv[3]), sys.argv[2])
+    else:
+        unittest.main()

@@ -1,6 +1,7 @@
 import csv
 import ctypes
 import hashlib
+import math
 import os
 import re
 import shutil
@@ -83,6 +84,60 @@ def benchmark_passed(log, expected, attempts=None):
             and (attempts is None or sum(int(row["attempts"]) for row in rows) == attempts))
 
 
+def round_six_sample(results, plan, checkpoints=False):
+    name, workload, tier, entities, workers, jvms, _, budget, _ = plan
+    entities, workers, jvms, budget = map(int, (entities, workers, jvms, budget))
+    authority = "POSTGRES" if tier in ("distributed", "postgres") else tier.upper()
+    directory = results / "samples" / name
+    logs = sorted(directory.glob("jvm-*.log"))
+    if len(logs) != jvms:
+        return False, 0
+    total = 0
+    for index in range(jvms):
+        stem = f"jvm-{index}"
+        log = read(directory / f"{stem}.log")
+        lines = [line for line in log.splitlines() if line.startswith(("workload,tiers,", f"{workload},{tier},"))]
+        rows = list(csv.DictReader(lines))
+        shard = tuple(value // jvms + int(index < value % jvms) for value in (entities, workers, budget))
+        if len(rows) != 1 or not (results / "profiling" / f"{name}-{stem}.jfr").is_file():
+            return False, 0
+        row = rows[0]
+        try:
+            attempted = int(row["attempted"])
+            elapsed = float(row["seconds"])
+            if tuple(int(row[key]) for key in ("dataset", "workers", "budget")) != shard or (
+                    int(row["jvm_index"]), int(row["jvms"])) != (index + 1, jvms):
+                return False, 0
+            if not 0 < attempted <= shard[2] or int(row["successful"]) != attempted or int(row["failed"]) != 0 or (
+                    row["stop_reason"] not in ("duration", "budget")):
+                return False, 0
+            if not math.isfinite(elapsed) or elapsed <= 0 or (row["stop_reason"] == "budget" and attempted != shard[2]):
+                return False, 0
+        except (KeyError, TypeError, ValueError):
+            return False, 0
+        reconciled = re.findall(r"(?m)^authority_reconciled,([A-Z]+),(\d+),(\d+),(\d+)$", log)
+        if len(reconciled) != 1:
+            return False, 0
+        actual_authority, count, increments, completed = reconciled[0]
+        if (actual_authority, int(count), int(completed)) != (authority, shard[0], attempted) or not 0 <= int(increments) <= attempted:
+            return False, 0
+        if f"Authority reconciliation passed: {count} durable entities and {increments} committed increments" not in log:
+            return False, 0
+        if tier == "distributed":
+            cache = re.findall(r"(?m)^redis_cache_reconciled,(\d+),(\d+)$", log)
+            if len(cache) != 1 or int(cache[0][1]) != shard[0] or int(cache[0][0]) > shard[0]:
+                return False, 0
+        memory = list(csv.DictReader(read(directory / f"{stem}-memory.csv").splitlines()))
+        expected = {"drained": attempted}
+        if checkpoints:
+            expected.update({"initial-gc": 0, "final-gc": attempted})
+        for checkpoint, completed in expected.items():
+            if [sample.get("completed") for sample in memory if sample.get("checkpoint") == checkpoint] != [str(completed)]:
+                return False, 0
+        total += attempted
+    return True, total
+
+
 def fingerprint(root, output):
     files = sorted((root / "Database").glob("Database-*/src/main/**/*"))
     write_csv(output, ("path", "normalized_sha256"), (
@@ -117,7 +172,13 @@ def stop(process):
     if os.name == "nt":
         if process.poll() is not None:
             return
-        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, timeout=12)
+        try:
+            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, timeout=12)
+        except (OSError, subprocess.TimeoutExpired):
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+            raise
     else:
         try:
             os.killpg(process.pid, signal.SIGTERM)
@@ -228,9 +289,10 @@ class Campaign:
                                 code = child.returncode
                         finally:
                             stop(child)
-                except OSError as error:
+                except (OSError, subprocess.SubprocessError) as error:
                     print(error, file=output)
-                    code = 126
+                    if code not in (124, 125):
+                        code = 126
         elif cap <= start:
             code = 124
         append_csv(self.results / "phases.csv", (name, code, f"{time.monotonic()-start:.3f}"))

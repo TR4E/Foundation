@@ -10,8 +10,8 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from campaign_runtime import CASE_ROSTER, Campaign, append_csv, benchmark_passed, case_phase_passed, case_roster, fingerprint, junit_passed, read, redact, test_cases_passed, write_csv
-from campaign_workloads import round_seven, round_six
+from campaign_runtime import CASE_ROSTER, Campaign, append_csv, benchmark_passed, case_phase_passed, case_roster, fingerprint, junit_passed, read, redact, round_six_sample, test_cases_passed, write_csv
+from campaign_workloads import ROUND_SIX_ADVANCED, ROUND_SIX_HISTORICAL, numerical_workload_probe, round_seven, round_six
 
 
 R3 = "6547e6d9323e53d276b83ee8a07c8fb12eac2603"
@@ -294,19 +294,19 @@ def run_campaign(run):
             run.failure |= not (run.stage("numerical-compatibility", "RunNumericalIntegration", numerical, flags=("-Xms128m", "-Xmx512m", "-XX:ActiveProcessorCount=4"), limit=230)
                                 and test_cases_passed(results / "numerical-compatibility.log", case_roster("numerical")))
             run.stage("cache-redis-restart", "CacheExpirationExtended", cache, ("redis-restart",), limit=75, extra=run.mutation_environment())
-            if not verify:
-                if a.max_entities < 1025 or a.max_operations - reserved < 2050:
-                    (results / "cache-extended-cap.txt").write_text("The backlog workload requires 1025 entities and a remaining budget of 2050 operations.\n", encoding="utf-8")
-                    run.failure = True
-                else:
-                    reserved += 2050
-                    run.stage("cache-backlog", "CacheExpirationExtended", cache, ("backlog",), limit=210)
+            if a.max_entities < 1025 or a.max_operations - reserved < 2050:
+                (results / "cache-extended-cap.txt").write_text("The backlog workload requires 1025 entities and a remaining budget of 2050 operations.\n", encoding="utf-8")
+                run.failure = True
+            else:
+                reserved += 2050
+                run.stage("cache-backlog", "CacheExpirationExtended", cache, ("backlog",), limit=210)
             size, workers = min(a.max_entities, 2 if verify else 2000), min(a.max_workers, 1 if verify else 10)
             if a.max_operations - reserved >= size + workers * 5:
                 reserved += size + workers * 5
                 run.stage("cache-snapshot-retention", "PinSnapshotRetention", cache, (size, workers), limit=165)
-            if not verify:
-                run.stage("cache-defaults", "CacheExpirationExtended", cache, ("defaults",), limit=660)
+            run.stage("cache-defaults", "CacheExpirationExtended", cache, ("defaults", "short") if verify else ("defaults",), limit=60 if verify else 660)
+            if verify:
+                run.failure |= not numerical_workload_probe(run, numerical)
         if a.profile in ("unified", "ultimate"):
             write_csv(results / "cache-operation-budget.csv", ("configured", "reserved", "remaining"),
                       ((a.max_operations, reserved, a.max_operations - reserved),))
@@ -353,7 +353,8 @@ def run_campaign(run):
             run.stage("numerical-previous-tests", "RunRoundSixIntegration", six, limit=150)
         else:
             run.run("round6-guard-denial", 40, (sys.executable, test / "py/docker_backend.py", "guard-self-check"))
-            run.failure |= not round_six(run, six, historical=a.profile in ("unified", "round6"))
+            allowance = 302 if verify else preceding_workload_budget(results) - 2_000_000 if a.profile == "unified" else 580_000
+            run.failure |= not round_six(run, six, historical=a.profile in ("unified", "round6"), allowance=allowance)
             summarize_jfr(run, base, name="round6-jfr-summary")
             if a.profile == "unified":
                 (results / "numerical-previous-tests.log").write_text(read(results / "round6-integrity.log"), encoding="utf-8")
@@ -373,13 +374,12 @@ def cache_verification(results, profile, verify_execution=False):
         evidence.update({"cache-benchmark": bool(re.search(r"(?m)^CACHE_DISTRIBUTED,\d+,\d+,\d+$", read(cache_log))) and benchmark_passed(cache_log, 12),
                          "postgres-retry-boundaries": "Retry boundaries passed:" in read(results / "postgres-retry-boundaries.log")})
     if profile == "ultimate":
+        defaults_marker = "SHORT_DEFAULTS" if verify_execution else "DEFAULTS"
         patterns = {"cache-redis-restart": r"^redis_restart_deadline,\d+,PASS$", "cache-backlog": r"^BACKLOG,1025,\d+$",
-                    "cache-defaults": r"^DEFAULTS,\d+,\d+,\d+$"}
+                    "cache-defaults": rf"^{defaults_marker},\d+,\d+,\d+$"}
         evidence.update({phase: bool(re.search(pattern, read(results / f"{phase}.log"), re.MULTILINE)) for phase, pattern in patterns.items()})
         evidence["cache-snapshot-retention"] = len(re.findall(r"(?m)^\d+,\d+,\d+,\d+,0,\d+$", read(results / "cache-snapshot-retention.log"))) == 5
         evidence["numerical-compatibility"] = test_cases_passed(results / "numerical-compatibility.log", case_roster("numerical"))
-        if verify_execution:
-            del evidence["cache-backlog"], evidence["cache-defaults"]
     rows = [(phase, phases.get(phase, ""), "PASS" if phases.get(phase) == "0" and found else "FAIL" if phases.get(phase) == "1" else "INCOMPLETE")
             for phase, found in evidence.items()]
     write_csv(results / "cache-verification.csv", ("phase", "exit_code", "status"), rows)
@@ -387,7 +387,8 @@ def cache_verification(results, profile, verify_execution=False):
 
 
 def execution_verification(results, profile):
-    phases = {row["phase"]: row["exit_code"] for row in csv.DictReader(read(results / "phases.csv").splitlines())}
+    phase_rows = list(csv.DictReader(read(results / "phases.csv").splitlines()))
+    phases = {row["phase"]: row["exit_code"] for row in phase_rows}
     required = dict.fromkeys(("integration-compile", "integration-preflight", "cache-compile"), True)
     if profile in ("unified", "ultimate"):
         recovered = re.findall(r"(?m)^.+,1,(redis|postgres),kill-start,true,\d+,\d+,\d+,passed$", read(results / "round6-faults.log"))
@@ -395,10 +396,32 @@ def execution_verification(results, profile):
                          "benchmark-mutations": benchmark_passed(results / "benchmark-mutations.log", 6, 24),
                          "round6-compile": True, "round6-guard-denial": True,
                          "round6-integrity": test_cases_passed(results / "round6-integrity.log", case_roster("round6")),
-                         "r6-read": bool(re.search(r"(?m)^read,distributed,", read(results / "r6-read.log"))),
                          "round6-faults": Counter(recovered) == {"redis": 1, "postgres": 1},
                          "round6-network": bool(re.search(r"(?m)^.+,redis,15,\d+,\d+,passed$", read(results / "round6-network.log"))),
-                         "round6-lifecycle": "final-gc" in read(results / "round6-lifecycle.log")})
+                         "round6-lifecycle": "final-gc" in read(results / "round6-lifecycle.log"),
+                         "round6-jfr-summary": "recording,event,stack_filter," in read(results / "round6-jfr-summary.log"),
+                         "numerical-increment-1": bool(re.search(r"(?m)^persistence,8,\d+,0,8,.*,verified$", read(results / "numerical-increment-1.log"))),
+                         "numerical-soak": bool(re.search(r"(?m)^soak_reconciled,[\d.]+,[1-9]\d*,0,(\d+),\1$", read(results / "numerical-soak.log")))
+                         and bool(re.search(r"(?m)^final-gc,", read(results / "numerical-soak.log")))})
+        plans = {row["phase"]: row for row in csv.DictReader(read(results / "round6-plan.csv").splitlines()) if row["status"] == "exit-0"}
+        workloads = list(ROUND_SIX_HISTORICAL if profile == "unified" else ROUND_SIX_ADVANCED)
+        if profile == "unified":
+            workloads.append(("jvms-2", "read", "distributed"))
+        else:
+            workloads.extend((phase, "read", "distributed") for phase in ("payload-4096", "workers-1-1", "workers-2-1", "entities-4", "jvms-2"))
+            workloads.extend((phase, workload, "distributed") for phase, workload in (("zmixed", "mixed"), ("distributed-group-1", "group"), ("distributed-group-2", "group")))
+            caps = {row["phase"] for row in csv.DictReader(read(results / "round6-plan.csv").splitlines()) if row["status"] == "capped"}
+            required["r6-workers-1-1"] = {"workers-10", "entities-2000", "jvms-5"} <= caps
+        workloads.extend((("budget-boundary", "read", "distributed"), ("soak", "mixed", "distributed")))
+        for phase, workload, tier in workloads:
+            row = plans.get(phase)
+            name = "r6-" + phase
+            required[name] = bool(required.get(name, True) and row and (row["workload"], row["tier"]) == (workload, tier)
+                                  and round_six_sample(results, tuple(row.values())[:-1], phase in ("soak", "soak-smoke"))[0])
+        boundary = read(results / "r6-budget-boundary.log")
+        required["r6-budget-boundary"] &= bool(re.search(r"(?m)^read,distributed,.*,budget$", boundary))
+        soak = read(results / "r6-soak.log")
+        required["r6-soak"] &= bool(re.search(r"(?m)^mixed,distributed,.*,duration$", soak)) and "redis_sentinel_expired,true" in soak
     if profile == "ultimate":
         required["numerical-recheck-compile"] = True
     if profile == "unified":
@@ -408,7 +431,8 @@ def execution_verification(results, profile):
                          "archived-R4-converter": converter_control_passed(results / "archived-R4-converter.log", "R4"),
                          "added": test_cases_passed(results / "added.log", case_roster("added")),
                          "round7-compile": True, "numerical-integrity": test_cases_passed(results / "numerical-integrity.log", case_roster("numerical")),
-                         "numerical-increment-1": bool(re.search(r"(?m)^persistence,8,\d+,0,8,.*,verified$", read(results / "numerical-increment-1.log")))})
+                         "numerical-lifecycle": len(re.findall(r"(?m)^churn,\d+,0,0,0,false,0$", read(results / "numerical-lifecycle.log"))) == 20,
+                         "numerical-outages": set(re.findall(r"(?m)^(redis|postgres),true,3,\d+,\d+,\d+,passed$", read(results / "numerical-outages.log"))) == {"redis", "postgres"}})
         for scope in ("1", "2", "3", "4"):
             phase = f"historical-{scope}"
             log = results / f"{phase}.log"
@@ -422,27 +446,34 @@ def execution_verification(results, profile):
     rows = [(phase, phases.get(phase, ""), "PASS" if evidence and phases.get(phase) == ("1" if phase == "archived-R3-converter" else "0") else "INCOMPLETE")
             for phase, evidence in required.items()]
     write_csv(results / "execution-verification.csv", ("phase", "exit_code", "status"), rows)
-    return all(status == "PASS" for _, _, status in rows)
+    return len(phase_rows) == len(phases) and all(status == "PASS" for _, _, status in rows)
 
 
 def reports(test, results, profile, soak_seconds, verify_execution=False):
     cache_rows = cache_verification(results, profile, verify_execution)
     mode = "tests-only" if verify_execution else "full" if profile in ("benchmarks", "round5") else profile
     commands = [("baseline", (test / "py/report.py", results, mode))]
-    if not verify_execution and profile in ("round6", "comprehensive", "extreme", "ultimate", "unified"):
-        commands.append(("round6", (test / "round6/py/report.py", results, profile, soak_seconds)))
-    if not verify_execution and profile in ("round7", "numerical", "unified"):
-        commands.append(("round7", (test / "round7/py/report.py", results)))
-    if not verify_execution and profile == "unified":
+    if profile in ("round6", "comprehensive", "extreme", "ultimate", "unified"):
+        commands.append(("round6", (test / "round6/py/report.py", results, profile, 5 if verify_execution else soak_seconds,
+                                    *(("--verify-execution",) if verify_execution else ()))))
+    if profile in ("round7", "numerical", "unified"):
+        commands.append(("round7", (test / "round7/py/report.py", results, 5 if verify_execution else soak_seconds)))
+    if profile == "unified":
         commands.append(("unified", (test / "unified/py/report.py", results)))
+    artifacts = {"round6": "round6-verification-gate.csv", "round7": "numerical-verification-gate.csv", "unified": "unified-round-scores.csv"}
     failed = False
     for section, command in commands:
+        log = results / f"report-{section}.log"
         try:
-            code = subprocess.run([sys.executable, "-B", *map(str, command)], timeout=100).returncode
+            with log.open("w", encoding="utf-8") as output:
+                code = subprocess.run([sys.executable, "-B", *map(str, command)], timeout=100, stdout=output, stderr=subprocess.STDOUT,
+                                      env=os.environ | {"PYTHONIOENCODING": "utf-8"}).returncode
         except (OSError, subprocess.TimeoutExpired) as error:
             with (results / "report-errors.txt").open("a", encoding="utf-8") as out:
                 print(f"{command[0]}: {error}", file=out)
-            code = 1
+            code = 2
+        if section in artifacts:
+            failed |= not (results / artifacts[section]).is_file() or "Traceback (most recent call last)" in read(log)
         if section == "baseline" and len(commands) > 1:
             for name in ("summary.txt", "chatgpt-evidence.txt"):
                 (results / ("baseline-" + name)).write_text(read(results / name), encoding="utf-8")
@@ -454,7 +485,13 @@ def reports(test, results, profile, soak_seconds, verify_execution=False):
                 path.write_text(read(results / ("baseline-" + name)) + "\n" + section_text, encoding="utf-8")
         if profile == "round6" and section == "round6":
             continue  # Standalone historical replay has no full-soak gate.
-        failed |= code != 0
+        if verify_execution and section == "round6":
+            soak_rows = list(csv.DictReader(read(results / "round6-bounded-soak-status.csv").splitlines()))
+            failed |= code != 1 or len(soak_rows) != 1 or soak_rows[0].get("status") != "PASS"
+        elif verify_execution and section != "baseline":
+            failed |= code != 1
+        else:
+            failed |= code != 0
     if cache_rows:
         junit_log = read(results / "cache-correctness.log")
         checkout_rows = re.findall(r"^group_pool_borrows,(\d+),(\d+),(\d+)$", junit_log, re.MULTILINE)
@@ -474,6 +511,8 @@ def reports(test, results, profile, soak_seconds, verify_execution=False):
         failed |= any(status != "PASS" for _, _, status in cache_rows)
     if verify_execution:
         failed |= not execution_verification(results, profile)
+        cleanup = [line for line in read(results / "audit.txt").splitlines() if line.startswith("container_cleanup_failed=")]
+        failed |= cleanup != ["container_cleanup_failed=0"]
         with (results / "summary.txt").open("a", encoding="utf-8") as out:
             print(f"{profile}: execution verification only. Full campaign workloads and scoring were omitted.", file=out)
     return int(failed)

@@ -8,11 +8,13 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "py"))
-from campaign_runtime import baseline_passed, phases_passed
+from campaign_runtime import baseline_passed, benchmark_passed, case_roster, phases_passed, round_six_sample, test_cases_passed
+from campaign_workloads import ROUND_SIX_ADVANCED, ROUND_SIX_HISTORICAL
 
 root = Path(sys.argv[1])
 mode = sys.argv[2]
 soak_target = int(sys.argv[3])
+bounded = "--verify-execution" in sys.argv[4:]
 
 
 def read(path):
@@ -49,8 +51,13 @@ def status(ok, ran):
     return "PASS" if ok else "FAIL" if ran else "UNVERIFIED"
 
 
-phases = {r["phase"]: int(r["exit_code"]) for r in rows(root / "phases.csv")}
+phase_rows = rows(root / "phases.csv")
+phases = {r["phase"]: int(r["exit_code"]) for r in phase_rows}
 plan = rows(root / "round6-plan.csv")
+plan_fields = ("phase", "workload", "tier", "entities", "workers", "jvms", "gc", "budget", "target_seconds")
+completed_plan = {row["phase"]: row for row in plan if row["status"] == "exit-0"}
+valid_samples = {name for name, row in completed_plan.items() if phases.get("r6-" + name) == 0
+                 and round_six_sample(root, tuple(row[field] for field in plan_fields), name in ("soak", "soak-smoke"))[0]}
 results = []
 measure_fields = ()
 memory = []
@@ -123,35 +130,41 @@ write("historical-matrix-comparison.csv", ("phase", "workers", "attempts", "wind
 original_ok = baseline_passed(root, phases)
 new_found = junit("round6-integrity.log", "found")
 new_passed = junit("round6-integrity.log", "successful")
-integrity_ok = phases.get("round6-integrity") == 0 and new_found == new_passed == 5
+integrity_ok = phases.get("round6-integrity") == 0 and test_cases_passed(root / "round6-integrity.log", case_roster("round6"))
 fault_ok = phases.get("round6-faults") == phases.get("round6-network") == 0 and len(faults) >= 2 and all(r["outcome"] == "passed" and r["unavailable_verified"] == "true" for r in faults) and len(network) == 1 and network[0]["outcome"] == "passed"
 life_ok = phases.get("round6-lifecycle") == 0 and bool(lifecycle) and lifecycle[-1]["checkpoint"] == "final-gc" and all(r["renewal_queue"] == "0" for r in lifecycle)
 soaks = [r for r in results if r["phase"] == "soak"]
 soak_phase = phases.get("r6-soak")
 soak_plan = next((row["status"] for row in reversed(plan) if row["phase"] == "soak"), "not scheduled")
+if soak_phase is None and soak_plan == "scheduled" and phases.get("campaign") in (124, 125):
+    soak_phase = phases["campaign"]
 checkpoints = {row["checkpoint"]: row for row in memory if row["phase"] == "soak" and row.get("checkpoint") in {"initial-gc", "final-gc"}}
-reconciled = bool(re.search(r"(?m)^Authority reconciliation passed: \d+ durable entities and \d+ committed increments$", read(root / "r6-soak.log")))
+soak_spec = completed_plan.get("soak", {})
 if any(int(row["failed"]) for row in soaks) or soak_phase not in (None, 0, 124, 125):
     soak_status, soak_reason = "FAIL", "workload or reconciliation failed"
 elif soak_phase in (124, 125):
     soak_status, soak_reason = "INCOMPLETE", "timed out" if soak_phase == 124 else "resource safeguard stopped the phase"
 elif soak_phase is None:
     soak_status, soak_reason = ("UNVERIFIED" if mode == "round6" else "INCOMPLETE"), soak_plan
-elif len(soaks) != 1 or not reconciled or len(checkpoints) != 2:
+elif len(soaks) != 1 or "soak" not in valid_samples or len(checkpoints) != 2:
     soak_status, soak_reason = "INCOMPLETE", "missing measurement, reconciliation, or GC checkpoints"
-elif soaks[0]["stop_reason"] != "duration" or float(soaks[0]["seconds"]) < soak_target or int(soaks[0]["successful"]) == 0:
+elif (soak_spec.get("workload"), soak_spec.get("tier"), soak_spec.get("jvms")) != ("mixed", "distributed", "1"):
+    soak_status, soak_reason = "FAIL", "unexpected soak workload, tier or shard count"
+elif (soaks[0]["stop_reason"] != "duration" or float(soaks[0]["seconds"]) < soak_target
+      or int(soak_spec["target_seconds"]) != soak_target):
     soak_status, soak_reason = "INCOMPLETE", "required duration and successful workload were not demonstrated"
 else:
     soak_status, soak_reason = "PASS", "duration, authoritative reconciliation, and GC checkpoints verified"
 soak_ok = soak_status == "PASS"
-write("round6-soak-status.csv", ("status", "reason", "target_seconds", "measured_seconds", "successful", "failed"), [
+write("round6-bounded-soak-status.csv" if bounded else "round6-soak-status.csv", ("status", "reason", "target_seconds", "measured_seconds", "successful", "failed"), [
     {"status": soak_status, "reason": soak_reason, "target_seconds": soak_target,
      **{key: soaks[0][field] for key, field in (("measured_seconds", "seconds"), ("successful", "successful"), ("failed", "failed")) if len(soaks) == 1}},
 ])
 completed_levels = sum(len(v) == 3 for v in grouped.values())
 scale_ok = completed_levels >= 2 and any(r["phase"].startswith("entities-") for r in results) and any(r["phase"].startswith("jvms-") for r in results)
 perf_ok = phases.get("round6-jfr-summary") == 0 and bool(profiling) and completed_levels >= 2
-cleanup_ok = "container_cleanup_failed=0" in read(root / "audit.txt")
+audit = read(root / "audit.txt").splitlines()
+cleanup_ok = [line for line in audit if line.startswith("container_cleanup_failed=")] == ["container_cleanup_failed=0"]
 audit_ok = phases.get("round6-guard-denial") == 0 and cleanup_ok
 overload_ok = any(r["status"] in {"capped", "operation-budget"} for r in plan) or bool(read(root / "round6-escalation.log"))
 
@@ -200,28 +213,43 @@ test_rows.append(dict(module="Database-Engine", suite="Original cross-module", t
 test_rows.append(dict(module="Database-Engine", suite="RoundSixIntegrityTest", tests=new_found, failures=junit("round6-integrity.log", "failed"), errors=0, skipped=junit("round6-integrity.log", "skipped")))
 write("test-results.csv", ("module", "suite", "tests", "failures", "errors", "skipped"), test_rows)
 
-if mode == "unified":
-    expected = {name: 1 for name in ("read", "hot", "mixed", "cold", "missing", "unique", "group", "indexed", "count", "local", "redis", "postgres", "payload", "soak-smoke")}
-    expected["jvms-2"] = 2
-    workload_ok = all(phases.get("r6-" + phase) == 0 and len(per_phase[phase]) == count
-                      and all(int(row["failed"]) == 0 and int(row["successful"]) > 0 for row in per_phase[phase])
-                      for phase, count in expected.items())
-    workload_ok = workload_ok and phases.get("round6-jfr-summary") == 0 and bool(profiling)
+if mode in ("unified", "round6"):
+    mandatory = (*ROUND_SIX_HISTORICAL, ("jvms-2", "read", "distributed"))
+    workload_ok = phases.get("round6-jfr-summary") == 0 and bool(profiling)
 else:
+    mandatory = (*ROUND_SIX_ADVANCED, ("payload-4096", "read", "distributed"), ("zmixed", "mixed", "distributed"))
+    if mode == "ultimate":
+        mandatory += (("distributed-group-1", "group", "distributed"), ("distributed-group-100", "group", "distributed"))
     workload_ok = perf_ok and scale_ok
-gate = original_ok and integrity_ok and fault_ok and life_ok and soak_ok and audit_ok and workload_ok and phases_passed(phases) and all(r["status"] != "scheduled" or phases.get("r6-" + r["phase"]) == 0 for r in plan)
+workload_ok &= all(name in valid_samples and (completed_plan[name]["workload"], completed_plan[name]["tier"]) == (workload, tier)
+                   and completed_plan[name]["jvms"] == ("2" if name == "jvms-2" else "1")
+                   for name, workload, tier in mandatory)
+scheduled = {row["phase"] for row in plan if row["status"] == "scheduled"}
+plan_ok = (len(phase_rows) == len(phases) and len(scheduled) == sum(row["status"] == "scheduled" for row in plan)
+           and len(completed_plan) == sum(row["status"] == "exit-0" for row in plan)
+           and scheduled == valid_samples == set(completed_plan) == {row["phase"] for row in results} and not read(root / "safeguards.txt"))
+gate = (not bounded and original_ok and integrity_ok and fault_ok and life_ok and soak_ok and audit_ok and workload_ok and phases_passed(phases) and plan_ok)
 if mode in ("ultimate", "unified"):
     cache = rows(root / "cache-verification.csv")
     required = {"query-correctness", "cache-correctness", "cache-benchmark", "postgres-retry-boundaries"}
     if mode == "ultimate":
         required.update(("cache-redis-restart", "cache-backlog", "cache-snapshot-retention", "cache-defaults", "numerical-compatibility"))
     gate &= len(cache) == len(required) and {row["phase"] for row in cache if row["status"] == "PASS"} == required
-if not gate and passed == 11:
+    if mode == "ultimate":
+        gate &= phases.get("numerical-compatibility") == 0 and test_cases_passed(root / "numerical-compatibility.log", case_roster("numerical"))
+        gate &= all(phases.get(f"benchmark-{name}") == 0 and benchmark_passed(root / f"benchmark-{name}.log", 24, calls)
+                    for name, calls in (("reads", 556_000), ("mutations", 24_000)))
+failed = (soak_status == "FAIL" or "container_cleanup_failed=1" in audit or
+          any(code != (1 if phase == "archived-R3-converter" else 0) and code not in (124, 125) for phase, code in phases.items()))
+gate_status = "PASS" if gate else "FAIL" if failed else "UNVERIFIED" if mode == "round6" and soak_status == "UNVERIFIED" else "INCOMPLETE"
+if bounded:
+    score = "NOT SCORED"
+elif not gate and passed == 11:
     score = "INCOMPLETE"
-write("round6-verification-gate.csv", ("status",), [{"status": "PASS" if gate else "INCOMPLETE"}])
+write("round6-verification-gate.csv", ("status",), [{"status": gate_status}])
 summary = [
     f"Round six profile: {mode}",
-    f"Campaign gate: {'PASS' if gate else 'FAILED OR INCOMPLETE'}",
+    f"Campaign gate: {gate_status}",
     f"Technical rubric: {score}; {passed}/11 verified categories passed",
     f"Baseline suite: {'passed' if original_ok else 'failed or incomplete'}",
     f"Added suite: {new_passed if new_passed is not None else 'unrecorded'}/{new_found if new_found is not None else 5} passed",

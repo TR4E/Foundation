@@ -7,10 +7,20 @@ import sys
 import time
 from pathlib import Path
 
-from campaign_runtime import FLAGS, append_csv, case_roster, fingerprint, read, stop, write_csv
+from campaign_runtime import FLAGS, append_csv, case_roster, fingerprint, read, round_six_sample, stop, write_csv
 
 
-def round_six(run, cp, historical=False):
+ROUND_SIX_HISTORICAL = (("read", "read", "distributed"), ("hot", "hot", "distributed"), ("mixed", "mixed", "distributed"),
+                        ("cold", "cold", "distributed"), ("missing", "missing", "distributed"), ("unique", "unique", "distributed"),
+                        ("group", "group", "distributed"), ("indexed", "indexed", "distributed"), ("count", "count", "distributed"),
+                        ("local", "mixed", "local"), ("redis", "mixed", "redis"), ("postgres", "mixed", "postgres"),
+                        ("payload", "read", "distributed"), ("soak-smoke", "mixed", "distributed"))
+ROUND_SIX_ADVANCED = tuple((f"{tier}-{kind}", kind, tier) for tier in ("local", "redis", "postgres", "distributed")
+                           for kind in ("read", "mixed") if (tier, kind) != ("distributed", "read")) + tuple(
+                           ("distributed-" + kind, kind, "distributed") for kind in ("hot", "cold", "missing", "unique", "group", "indexed", "count"))
+
+
+def round_six(run, cp, historical=False, allowance=0):
     a = run.args
     results = run.results
     plan = results / "round6-plan.csv"
@@ -21,10 +31,17 @@ def round_six(run, cp, historical=False):
         ("recovery", "owned abrupt stops and indexed recovery"), ("renewal", "immediate cancellation and empty queues"),
         ("soak", "target duration and authoritative reconciliation"), ("scalability", "measured progression and explicit caps"),
         ("performance", "latency and bounded JFR"), ("operational_safety", "ownership guard and cleanup")))
-    budget = a.max_operations
+    budget = max(0, a.max_operations - allowance)
     if historical:
         budget = min(budget, 2_000_000)
-    size, workers = min(a.max_entities, 2000), min(a.max_workers, 10)
+    verify = a.verify_execution
+    size, workers = min(a.max_entities, 4 if verify else 2000), min(a.max_workers, 2 if verify else 10)
+    seconds, rate = (1, min(a.rate, 12)) if verify else (a.sample_seconds, a.rate)
+    soak_seconds = 5 if verify else a.soak_seconds
+    max_workers = min(a.max_workers, 2) if verify else a.max_workers
+    max_entities = min(a.max_entities, 8) if verify else a.max_entities
+    accounting = results / "round6-operation-budget.csv"
+    write_csv(accounting, ("phase", "available", "reserved", "charged", "remaining"))
 
     def sample(name, workload, tier, size, workers, seconds, rate, amount=None, forks=1, gc=("G1GC",), payload=0, checkpoints=False):
         nonlocal budget
@@ -32,7 +49,7 @@ def round_six(run, cp, historical=False):
         if workload == "cold":
             amount = min(amount, size)
         line = (name, workload, tier, size, workers, forks, "/".join(gc), amount, seconds)
-        if amount < forks or size > a.max_entities or workers > a.max_workers:
+        if amount < forks or size < forks * 2 or workers < forks or rate < forks or size > max_entities or workers > max_workers:
             append_csv(plan, (*line, "capped"))
             return True
         append_csv(plan, (*line, "scheduled"))
@@ -40,7 +57,8 @@ def round_six(run, cp, historical=False):
         directory.mkdir(parents=True, exist_ok=True)
         barrier = run.work / f"barrier-{name}"
         barrier.mkdir()
-        env = {"FOUNDATION_R6_BARRIER": str(barrier), "FOUNDATION_R6_PAYLOAD_BYTES": str(payload), "FOUNDATION_R6_CHECKPOINTS": str(int(checkpoints))}
+        env = {"FOUNDATION_R6_BARRIER": str(barrier), "FOUNDATION_R6_PAYLOAD_BYTES": str(payload), "FOUNDATION_R6_CHECKPOINTS": str(int(checkpoints)),
+               "FOUNDATION_R6_EXPIRE_SENTINEL": str(int(verify and name == "soak"))}
         deadline = min(time.monotonic() + seconds + min(1800, size / 20 + 100), run.deadline)
         started = time.monotonic()
         children = []
@@ -55,7 +73,7 @@ def round_six(run, cp, historical=False):
 
                 path = directory / f"jvm-{index}"
                 arguments = (workload, tier, shard(size), shard(workers), seconds, shard(amount), shard(rate), path, "true", index, forks)
-                flags = ("-Xms64m", "-Xmx512m", "-XX:+Use" + gc[index % len(gc)])
+                flags = ("-Xms64m", "-Xmx192m" if verify and forks > 1 else "-Xmx512m", "-XX:+Use" + gc[index % len(gc)])
                 log = path.with_suffix(".log").open("w", encoding="utf-8")
                 try:
                     child = subprocess.Popen([str(x) for x in run.java_command("RoundSixBenchmark", cp, arguments, flags)],
@@ -68,9 +86,12 @@ def round_six(run, cp, historical=False):
                 if not run.safe("r6-" + name):
                     code = 125
                     break
-                if any(child.poll() not in (None, 0) for child, _ in children):
+                codes = [child.poll() for child, _ in children]
+                failed = next((status for status in codes if status not in (None, 0)), None)
+                if failed is not None:
+                    code = 128 - failed if failed < 0 else failed
                     break
-                if all(child.poll() is not None for child, _ in children):
+                if all(status == 0 for status in codes):
                     code = 0
                     break
                 if time.monotonic() > deadline:
@@ -83,85 +104,95 @@ def round_six(run, cp, historical=False):
             for child, log in children:
                 try:
                     stop(child)
+                except (OSError, subprocess.SubprocessError) as error:
+                    print(f"Could not confirm JVM cleanup: {error}", file=log)
+                    code = 1
                 finally:
                     log.close()
             root_log = results / ("r6-" + name + ".log")
             root_log.write_text("\n".join(read(path) for path in sorted(directory.glob("*.log"))), encoding="utf-8")
             for recording in directory.glob("*.jfr"):
                 shutil.move(recording, run.profiling / (name + "-" + recording.name))
-            data = [row for row in csv.reader(read(root_log).splitlines()) if len(row) > 17 and row[0] == workload and row[9].isdigit()]
-            budget -= sum(int(row[9]) for row in data) if not code else amount
+            if code == 0:
+                valid, attempted = round_six_sample(results, line, checkpoints)
+                code = 0 if valid else 1
+                if not valid:
+                    with root_log.open("a", encoding="utf-8") as stream:
+                        print("Required shard measurements, reconciliation, checkpoints or JFR evidence are invalid.", file=stream)
+            charged = attempted if code == 0 else amount
+            append_csv(accounting, (name, budget, amount, charged, budget - charged))
+            budget -= charged
             append_csv(results / "phases.csv", ("r6-" + name, code, f"{time.monotonic()-started:.3f}"))
             append_csv(plan, (*line, f"exit-{code}"))
             run.failure |= code != 0
         return code == 0
 
     ok = run.stage("round6-integrity", "RunRoundSixIntegration", cp, limit=150)
-    if getattr(a, "verify_execution", False):
-        ok = sample("read", "read", "distributed", 4, 1, 1, 8) and ok
-        ok = run.stage("round6-faults", "RoundSixFaults", cp, (1,), limit=105, extra=run.mutation_environment()) and ok
-        ok = run.stage("round6-network", "RoundSixRedisNetwork", cp, (15,), limit=100) and ok
-        return run.stage("round6-lifecycle", "RoundSixLifecycle", cp, (1,), limit=48) and ok
     if historical:
-        cases = [("read", "read", "distributed"), ("hot", "hot", "distributed"), ("mixed", "mixed", "distributed"),
-                 ("cold", "cold", "distributed"), ("missing", "missing", "distributed"), ("unique", "unique", "distributed"),
-                 ("group", "group", "distributed"), ("indexed", "indexed", "distributed"), ("count", "count", "distributed"),
-                 ("local", "mixed", "local"), ("redis", "mixed", "redis"), ("postgres", "mixed", "postgres"),
-                 ("payload", "read", "distributed"), ("soak-smoke", "mixed", "distributed")]
-        for name, workload, tier in cases:
-            seconds = 4 if name == "soak-smoke" else 2
-            ok = sample(name, workload, tier, 24, 4, seconds, 120, amount=24 if name == "cold" else None,
+        for name, workload, tier in ROUND_SIX_HISTORICAL:
+            duration = seconds if verify else 4 if name == "soak-smoke" else 2
+            dataset, lanes, calls_per_second = (size, workers, rate) if verify else (24, 4, 120)
+            ok = sample(name, workload, tier, dataset, lanes, duration, calls_per_second, amount=dataset if name == "cold" else None,
                         payload=4096 if name == "payload" else 0, checkpoints=name == "soak-smoke") and ok
-        ok = sample("jvms-2", "read", "distributed", 32, 4, 2, 120, forks=2, gc=("G1GC", "ZGC")) and ok
+        dataset, lanes, duration, calls_per_second = (size, workers, seconds, rate) if verify else (32, 4, 2, 120)
+        ok = sample("jvms-2", "read", "distributed", dataset, lanes, duration, calls_per_second, forks=2, gc=("G1GC", "ZGC")) and ok
     else:
-        cases = [(f"{tier}-{kind}", kind, tier) for tier in ("local", "redis", "postgres", "distributed")
-                 for kind in ("read", "mixed") if (tier, kind) != ("distributed", "read")]
-        cases.extend(("distributed-" + kind, kind, "distributed") for kind in ("hot", "cold", "missing", "unique", "group", "indexed", "count"))
-        for name, workload, tier in cases:
-            if not sample(name, workload, tier, size, workers, a.sample_seconds, a.rate, amount=size if workload == "cold" else None):
-                return False
+        for name, workload, tier in ROUND_SIX_ADVANCED:
+            ok = sample(name, workload, tier, size, workers, seconds, rate, amount=size if workload == "cold" else None) and ok
         if a.profile == "ultimate":
-            for group_workers in (1, 100):
-                ok = sample(f"distributed-group-{group_workers}", "group", "distributed", size, group_workers, a.sample_seconds, a.rate) and ok
-        if not sample("payload-4096", "read", "distributed", size, workers, a.sample_seconds, a.rate, payload=4096):
-            return False
-        if not sample("zmixed", "mixed", "distributed", size, workers, a.sample_seconds, a.rate, gc=("ZGC",)):
-            return False
-        for levels, axis in (((1, 10, 100, 500, 1_000, 2_500, 5_000, 10_000, 25_000, 50_000, 100_000), "workers"),
+            for group_workers in (1, 2) if verify else (1, 100):
+                ok = sample(f"distributed-group-{group_workers}", "group", "distributed", size, group_workers, seconds, rate) and ok
+        ok = sample("payload-4096", "read", "distributed", size, workers, seconds, rate, payload=4096) and ok
+        ok = sample("zmixed", "mixed", "distributed", size, workers, seconds, rate, gc=("ZGC",)) and ok
+        levels_by_axis = (((1, 2, 10), "workers"), ((4, 2000), "entities"), ((2, 5), "jvms")) if verify else (
+                            ((1, 10, 100, 500, 1_000, 2_500, 5_000, 10_000, 25_000, 50_000, 100_000), "workers"),
                              ((2_000, 10_000, 100_000, 1_000_000, 10_000_000), "entities"),
-                             ((1, 2, 5, 10, 25, 50, 100), "jvms")):
+                             ((1, 2, 5, 10, 25, 50, 100), "jvms"))
+        for levels, axis in levels_by_axis:
             for level in levels:
                 lanes = level if axis == "workers" else max(workers, level if axis == "jvms" else workers)
                 count = level if axis == "entities" else size
                 forks = level if axis == "jvms" else 1
-                capped = lanes > min(a.max_workers, a.scope_memory_mib * 8) or count > min(a.max_entities, a.scope_memory_mib * 10) or forks > min(a.max_jvms, 10, max(1, a.scope_memory_mib // 768), a.rate, count // 2)
+                capped = lanes > min(max_workers, a.scope_memory_mib * 8) or count > min(max_entities, a.scope_memory_mib * 10) or forks > min(a.max_jvms, 10, max(1, a.scope_memory_mib // 768), rate, count // 2)
                 if capped:
-                    append_csv(plan, (f"{axis}-{level}", "read", "distributed", count, lanes, forks, "G1GC", 0, a.sample_seconds, "capped"))
+                    append_csv(plan, (f"{axis}-{level}", "read", "distributed", count, lanes, forks, "G1GC", 0, seconds, "capped"))
                     continue
-                names = [f"{axis}-{level}-{n}" for n in (1, 2, 3)] if axis == "workers" else [f"{axis}-{level}"]
+                names = [f"{axis}-{level}-{n}" for n in ((1,) if verify else (1, 2, 3))] if axis == "workers" else [f"{axis}-{level}"]
                 for name in names:
-                    if not sample(name, "read", "distributed", count, lanes, a.sample_seconds, a.rate, forks=forks):
-                        return False
+                    gc = ("G1GC", "ZGC") if verify and forks == 2 else ("G1GC",)
+                    ok = sample(name, "read", "distributed", count, lanes, seconds, rate, forks=forks, gc=gc) and ok
                 log = read(results / ("r6-" + names[-1] + ".log"))
                 if any(float(row[17]) >= 750 for row in csv.reader(log.splitlines()) if len(row) > 17 and row[0] == "read" and row[9].isdigit()):
                     with (results / "round6-escalation.log").open("a", encoding="utf-8") as out:
                         print(f"{names[-1]} P99 reached 750 ms; remaining {axis} levels stopped", file=out)
                     break
-    ok = run.stage("round6-faults", "RoundSixFaults", cp, (1 if historical else a.fault_cycles,), limit=75 * a.fault_cycles + 30,
+    if verify:
+        ok = sample("budget-boundary", "read", "distributed", size, 1, 2, rate, amount=2) and ok
+    ok = run.stage("round6-faults", "RoundSixFaults", cp, (1 if historical or verify else a.fault_cycles,), limit=105 if verify else 75 * a.fault_cycles + 30,
                    extra=run.mutation_environment()) and ok
     ok = run.stage("round6-network", "RoundSixRedisNetwork", cp, (15,), limit=100) and ok
-    ok = run.stage("round6-lifecycle", "RoundSixLifecycle", cp, (3 if historical else a.lifecycle_cycles,), limit=a.lifecycle_cycles * 8 + 40) and ok
+    ok = run.stage("round6-lifecycle", "RoundSixLifecycle", cp, (1 if verify else 3 if historical else a.lifecycle_cycles,), limit=48 if verify else a.lifecycle_cycles * 8 + 40) and ok
     if not historical or a.profile == "unified":
-        if a.profile == "ultimate" and time.monotonic() < run.deadline:
-            run.deadline = time.monotonic() + a.soak_seconds + 240
-        if budget <= a.soak_seconds * a.rate:
-            append_csv(plan, ("soak", "mixed", "distributed", size, workers, 1, "G1GC", budget, a.soak_seconds, "operation-budget"))
+        if not verify and (not ok or run.failure):
+            append_csv(plan, ("soak", "mixed", "distributed", size, workers, 1, "G1GC", 0, soak_seconds, "preparation-failed"))
             return False
-        if run.deadline - time.monotonic() < a.soak_seconds + 100:
-            append_csv(plan, ("soak", "mixed", "distributed", size, workers, 1, "G1GC", budget, a.soak_seconds, "campaign-deadline"))
+        if a.profile == "ultimate" and not verify and time.monotonic() < run.deadline:
+            run.deadline = time.monotonic() + soak_seconds + 240
+        soak_budget = soak_seconds * rate + 1
+        if budget < soak_budget:
+            append_csv(plan, ("soak", "mixed", "distributed", size, workers, 1, "G1GC", budget, soak_seconds, "operation-budget"))
             return False
-        ok = sample("soak", "mixed", "distributed", size, workers, a.soak_seconds, a.rate, amount=budget, checkpoints=True) and ok
+        if run.deadline - time.monotonic() < soak_seconds + 100:
+            append_csv(plan, ("soak", "mixed", "distributed", size, workers, 1, "G1GC", budget, soak_seconds, "campaign-deadline"))
+            return False
+        ok = sample("soak", "mixed", "distributed", size, workers, soak_seconds, rate, amount=soak_budget, checkpoints=True) and ok
     return ok
+
+
+def numerical_workload_probe(run, cp):
+    flags = (*FLAGS, "-XX:ActiveProcessorCount=4")
+    ok = run.stage("numerical-increment-1", "NumericalBenchmark", cp, ("increment", "uniform", 4, 1, 8, 10, "distributed"), flags=flags, limit=45)
+    return run.stage("numerical-soak", "NumericalSoak", cp, (5, 8), flags=flags, limit=45) and ok
 
 
 def round_seven(run, cp, allowance=0):
@@ -174,7 +205,9 @@ def round_seven(run, cp, allowance=0):
     flags = (*FLAGS, "-XX:ActiveProcessorCount=4")
     ok = run.stage("numerical-integrity", "RunNumericalIntegration", cp, flags=flags, limit=230)
     if getattr(a, "verify_execution", False):
-        return run.stage("numerical-increment-1", "NumericalBenchmark", cp, ("increment", "uniform", 4, 1, 8, 10, "distributed"), flags=flags, limit=45) and ok
+        ok = run.stage("numerical-lifecycle", "NumericalLifecycle", cp, (1, 1), flags=flags, limit=65) and ok
+        ok = run.stage("numerical-outages", "NumericalOutages", cp, flags=flags, limit=95) and ok
+        return numerical_workload_probe(run, cp) and ok
     ok = run.stage("numerical-lifecycle", "NumericalLifecycle", cp, (a.lifecycle_cycles, 10), flags=flags, limit=250) and ok
     ok = run.stage("numerical-outages", "NumericalOutages", cp, flags=flags, limit=130) and ok
     size = min(a.max_entities, 128)

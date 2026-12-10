@@ -31,7 +31,7 @@ public final class CacheExpirationExtended {
             final Node node = environment.open("extended", CacheFixture.ALL);
             try (final DatabaseEngine engine = node.engine) {
                 if (arguments[0].equals("defaults")) {
-                    defaults(environment, node);
+                    defaults(environment, node, arguments.length == 2 && arguments[1].equals("short"));
                 } else if (arguments[0].equals("backlog")) {
                     backlog(environment, node);
                 } else if (arguments[0].equals("redis-restart")) {
@@ -79,34 +79,43 @@ public final class CacheExpirationExtended {
         System.out.printf("redis_restart_deadline,%.0f,PASS%n", deadline);
     }
 
-    private static void defaults(final EngineIntegrationEnvironment environment, final Node node) throws Exception {
-        final Holder holder = new Holder(node, environment.namespace);
+    private static void defaults(final EngineIntegrationEnvironment environment, final Node node, final boolean shortened) throws Exception {
+        final Holder defaults = new Holder(node, environment.namespace);
+        assertEquals(Duration.ofMinutes(5L), defaults.getLocalCacheTTL());
+        assertEquals(Duration.ofMinutes(10L), defaults.getRedisCacheTTL());
+
+        if (shortened) {
+            defaults.closeCoherence();
+        }
+
+        final Holder holder = shortened ? CacheFixture.open(environment, node, LocalCachePolicy.AUTOMATIC, Duration.ofSeconds(2L), Duration.ofSeconds(12L)) : defaults;
         final Storage<UUID, Item> local = CacheFixture.store(holder, Tier.LOCAL);
         final ExpiringStorage<UUID, Item> redis = CacheFixture.redis(holder);
         final Item item = CacheFixture.item("default");
 
-        node.engine.registerHolder(holder);
-        assertEquals(Duration.ofMinutes(5L), holder.getLocalCacheTTL());
-        assertEquals(Duration.ofMinutes(10L), holder.getRedisCacheTTL());
+        if (!shortened) {
+            node.engine.registerHolder(holder);
+        }
+
         final long starting = System.nanoTime();
 
         EngineIntegrationEnvironment.save(holder, item);
         final long saved = System.nanoTime();
         assertTrue(local.contains(item.getId()));
         assertTrue(redis.contains(item.getId()));
-        Thread.sleep(Math.max(0L, TimeUnit.NANOSECONDS.toMillis(starting + Duration.ofMinutes(5L).minusSeconds(1L).toNanos() - System.nanoTime())));
+        Thread.sleep(Math.max(0L, TimeUnit.NANOSECONDS.toMillis(starting + holder.getLocalCacheTTL().minusSeconds(1L).toNanos() - System.nanoTime())));
         assertTrue(local.contains(item.getId()));
         EngineIntegrationEnvironment.await(Duration.ofSeconds(35L), () -> !local.contains(item.getId()));
         final long localElapsed = System.nanoTime() - starting;
         assertTrue(localElapsed >= holder.getLocalCacheTTL().toNanos());
         assertTrue(redis.contains(item.getId()));
-        Thread.sleep(Math.max(0L, TimeUnit.NANOSECONDS.toMillis(starting + Duration.ofMinutes(10L).minusSeconds(1L).toNanos() - System.nanoTime())));
+        Thread.sleep(Math.max(0L, TimeUnit.NANOSECONDS.toMillis(starting + holder.getRedisCacheTTL().minusSeconds(1L).toNanos() - System.nanoTime())));
         assertTrue(redis.contains(item.getId()));
         EngineIntegrationEnvironment.await(Duration.ofSeconds(35L), () -> !redis.contains(item.getId()));
         final long redisElapsed = System.nanoTime() - starting;
         assertTrue(redisElapsed >= holder.getRedisCacheTTL().toNanos());
         assertEquals(1L, CacheFixture.rows(node, environment.namespace, item.getId()));
-        System.out.printf("default_expiry,setup_ms,local_ms,redis_ms%nDEFAULTS,%d,%d,%d%n", TimeUnit.NANOSECONDS.toMillis(saved - starting), TimeUnit.NANOSECONDS.toMillis(localElapsed), TimeUnit.NANOSECONDS.toMillis(redisElapsed));
+        System.out.printf("default_expiry,setup_ms,local_ms,redis_ms%n%s,%d,%d,%d%n", shortened ? "SHORT_DEFAULTS" : "DEFAULTS", TimeUnit.NANOSECONDS.toMillis(saved - starting), TimeUnit.NANOSECONDS.toMillis(localElapsed), TimeUnit.NANOSECONDS.toMillis(redisElapsed));
     }
 
     private static void backlog(final EngineIntegrationEnvironment environment, final Node node) throws Exception {

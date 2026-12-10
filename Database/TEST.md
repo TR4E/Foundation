@@ -1044,24 +1044,28 @@ The readiness audit compiled the current test sources, ran JUnit discovery, chec
 
 ### Short campaign execution check
 
-Run `--verify-execution` before starting a long campaign. It provisions disposable backends and runs the actual Maven reactor, standalone compiler stages, JUnit launchers and correctness suites for the selected profile. Unified also runs the historical selectors, reconstructed cases and archived converter controls. Ultimate runs the numerical suite, Redis restart and snapshot retention checks. The shared workload launchers use small datasets and one fault and lifecycle cycle. The short run omits scalability sweeps, sustained calibration, the extended cache backlog and default-TTL observations, and soaks. It writes `execution-verification.csv` and `cache-verification.csv` alongside phase logs, JUnit evidence, and `run-status.txt`. A passing short run verifies execution and evidence collection for the phases it ran. Full campaign scoring still requires the full workloads.
+Run `--verify-execution` before starting a long campaign. It provisions disposable backends and uses the campaign's normal compilation, JUnit and workload launchers. Both profiles run a five-second mixed Round Six soak, a five-second numerical soak, and bounded workloads across the four storage configurations. The mixed soak gives only the Redis sentinel an isolated short deadline and verifies its expiration while PostgreSQL retains all durable rows. The runner checks each shard's operations, reconciled data, final checkpoints and JFR file. Ultimate also runs the real 1,025-entry expiration backlog, snapshot retention, temporary short-TTL observation, and reduced scalability scheduling. Unified includes historical selectors, reconstructed cases, archived converter controls and bounded numerical lifecycle and outage checks.
+
+PostgreSQL reconciliation checks each expected durable entity against the workload's per-entity increment counts before Redis validation. Redis checks apply to live cache entries and do not refresh their deadlines. The sentinel is never selected for mixed mutations. Its Redis expiry therefore leaves PostgreSQL's sentinel intact. The bounded reports write `round6-bounded-soak-status.csv`, `execution-verification.csv`, `cache-verification.csv` and the phase and workload evidence. They exercise the full report generators without awarding full-duration credit. Full calibration, full scalability sweeps and the five- and ten-minute default cache observations remain part of the existing full scope.
 
 The standalone compiler exposed a fixture dependency that the Maven reactor and source discovery audit missed. The MEMORY reservation test now uses the polling method in the shared Engine fixture, which is compiled before both Engine and cache launchers. The launchers validate actual class, method and invocation evidence against their rosters. The archived Round Five replay uses its own compiler and classpath.
 
-The Windows JDK 25 execution checks passed in **404.9 seconds for Unified** and **354.3 seconds for Ultimate**. Both exercised 51 Maven, 48 Engine, 13 query, 45 cache, five Round Six, and 41 numerical invocations without skips or unexpected failures. Unified also passed the four historical selections, 16 reconstructed cases, and both shutdown replays. The archived converter comparison reproduced two expected R3 failures and passed all six R4 cases. The archived Round Five Final wrapper separately passed 42 Maven and 48 Engine invocations. Both short campaigns checked the bulk reconstruction budget of one PostgreSQL checkout, one Redis `HMGET`, and zero Redis `HGET` calls. The full reporters consumed the captured evidence and rejected the missing full-duration workloads. Native Ubuntu provisioning and systemd execution remain unverified by these Windows runs.
+The earlier Windows JDK 25 execution checks passed in **404.9 seconds for Unified** and **354.3 seconds for Ultimate**. Both exercised 51 Maven, 48 Engine, 13 query, 45 cache, five Round Six, and 41 numerical invocations without skips or unexpected failures. Unified also passed the four historical selections, 16 reconstructed cases, and both shutdown replays. The archived converter comparison reproduced two expected R3 failures and passed all six R4 cases. The archived Round Five Final wrapper separately passed 42 Maven and 48 Engine invocations. Both short campaigns checked the bulk reconstruction budget of one PostgreSQL checkout, one Redis `HMGET`, and zero Redis `HGET` calls. The full reporters consumed the captured evidence and rejected the missing full-duration workloads.
+
+The expanded Windows Ultimate and Unified runs passed in **617.4 and 606.3 seconds**, respectively. Each actual mixed soak completed **60 operations with zero failures**, reconciled **four PostgreSQL entities and 12 committed increments**, and validated all **three live Redis entries** after the sentinel expired. The earlier focused 13-second reproduction failed at the old Redis size assertion despite 52 successful calls. With reconciliation repaired, its repeat passed with the same 52 successful calls, four durable entities, ten committed increments, and three live Redis entries. Both expanded runs generated readable archives and removed their disposable backends. Native Ubuntu provisioning and systemd execution remain unverified by these Windows runs.
 
 On Windows, run from the repository root with JDK 25 in `JAVA_HOME`.
 
 ```powershell
-.\Database\run-database-docker.ps1 -Profile unified -CampaignOptions @('--verify-execution', '--limit', '720')
-.\Database\run-database-docker.ps1 -Profile ultimate -CampaignOptions @('--verify-execution', '--limit', '720')
+.\Database\run-database-docker.ps1 -Profile unified -CampaignOptions @('--verify-execution', '--limit', '900')
+.\Database\run-database-docker.ps1 -Profile ultimate -CampaignOptions @('--verify-execution', '--limit', '900')
 ```
 
 On Ubuntu, run from `Database` and use a published revision containing the repair.
 
 ```bash
-bash ./run-database-ubuntu.sh --unified --verify-execution --ref YOUR_PUBLISHED_REF --scope-cpu-percent 800 --scope-memory-mib 16384 --backend-cpus 4 --backend-memory-mib 4096
-bash ./run-database-ubuntu.sh --ultimate --verify-execution --ref YOUR_PUBLISHED_REF --scope-cpu-percent 800 --scope-memory-mib 16384 --backend-cpus 4 --backend-memory-mib 4096
+bash ./run-database-ubuntu.sh --unified --verify-execution --ref YOUR_PUBLISHED_REF --scope-cpu-percent 800 --scope-memory-mib 16384 --backend-cpus 1 --backend-memory-mib 256
+bash ./run-database-ubuntu.sh --ultimate --verify-execution --ref YOUR_PUBLISHED_REF --scope-cpu-percent 800 --scope-memory-mib 16384 --backend-cpus 1 --backend-memory-mib 256
 ```
 
 ### Dedicated Ubuntu server

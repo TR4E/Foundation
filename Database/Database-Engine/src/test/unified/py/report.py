@@ -322,7 +322,10 @@ def main(root):
 
     combined = round(sum(row[1] for row in score_rows), 2)
     current_count = sum(case_roster(scope).total() for scope in ("reactor", "engine", "query", "cache", "added", "round6", "numerical", "shutdown"))
-    ready = clean(unique, current_count) and baseline and clean_resource and combined == 700 and round7_gate and phases_passed(phases)
+    cleanup = read(root / "audit.txt").splitlines()
+    ready = (clean(unique, current_count) and baseline and clean_resource and combined == 700 and round5_gate and round6_gate and round7_gate
+             and phases_passed(phases) and [line for line in cleanup if line.startswith("container_cleanup_failed=")] == ["container_cleanup_failed=0"]
+             and not read(root / "safeguards.txt"))
     assessment = "INCOMPLETE" if combined == 700 and not ready else f"{combined:.2f}/700"
     tested = "BLOCKED" if confirmed or unique[2] else "PASS WITHIN TESTED SCOPE" if ready else "INCOMPLETE"
     write(root, "unified-round-scores.csv",

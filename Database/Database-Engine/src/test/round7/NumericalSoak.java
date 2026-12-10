@@ -30,7 +30,7 @@ public final class NumericalSoak {
         final int seconds = Integer.parseInt(arguments[0]);
         final int dataset = Integer.parseInt(arguments[1]);
 
-        if (seconds < 5 || seconds > 3600 || dataset < 8 || dataset > 2000) {
+        if (seconds < 5 || seconds > 86_400 || dataset < 8 || dataset > 2000) {
             throw new IllegalArgumentException("Invalid soak bounds");
         }
 

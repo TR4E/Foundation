@@ -50,10 +50,13 @@ public final class RoundFiveWarmReads {
     private static final List<GarbageCollectorMXBean> GC = ManagementFactory.getGarbageCollectorMXBeans();
 
     public static void main(final String[] arguments) throws Exception {
-        final int workers = Integer.parseInt(arguments[0]);
+        final int requestedWorkers = Integer.parseInt(arguments[0]);
+        final boolean shortened = arguments.length == 3 && arguments[2].equals("short");
+        final int workers = shortened ? Math.min(requestedWorkers, 2) : requestedWorkers;
+        final int size = shortened ? 8 : DATASET_SIZE;
         final Path profile = Path.of(arguments[1]);
 
-        assertTrue(workers == 1 || workers == 1_000);
+        assertTrue(requestedWorkers == 1 || requestedWorkers == 1_000);
 
         try (final EngineIntegrationEnvironment environment = new EngineIntegrationEnvironment();
              final Recording recording = new Recording(Configuration.getConfiguration("profile"))) {
@@ -61,9 +64,9 @@ public final class RoundFiveWarmReads {
             final Node second = environment.open("benchmark", TIERS);
             final List<ItemHolder> holders = List.of(first.holder(TenantScope.SHARED, CoherenceScope.DISTRIBUTED), second.holder(TenantScope.SHARED, CoherenceScope.DISTRIBUTED));
 
-            seed(first, environment.namespace, DATASET_SIZE);
+            seed(first, environment.namespace, size);
 
-            for (int index = 0; index < DATASET_SIZE; index++) {
+            for (int index = 0; index < size; index++) {
                 check(holders, index);
             }
 
@@ -78,13 +81,13 @@ public final class RoundFiveWarmReads {
 
             System.out.println("classification,start_utc,end_utc,seconds,completed,successful,failed,ops_sec,mean_ms,p50_ms,p95_ms,p99_ms,max_ms,jvm_bytes_op,jvm_cpu_ns_op,gc_ms,gc_count,peak_heap_mib,peak_nonheap_mib,pg_peak_active,pg_peak_waiting,pg_total,redis_hget_delta,redis_connected_clients,system_cpu_percent,cap_reached");
 
-            final int warmupErrors = measure("warm-up", workers, WARMUP_LIMIT, 2L, first, second, holders);
+            final int warmupErrors = measure("warm-up", workers, shortened ? 32 : WARMUP_LIMIT, shortened ? 1L : 2L, first, second, holders, size);
 
             assertEquals(0, warmupErrors);
 
             recording.start();
 
-            final int measuredErrors = measure("measured", workers, CALL_LIMIT, 5L, first, second, holders);
+            final int measuredErrors = measure("measured", workers, shortened ? 64 : CALL_LIMIT, shortened ? 1L : 5L, first, second, holders, size);
 
             recording.stop();
             recording.dump(profile);
@@ -107,7 +110,7 @@ public final class RoundFiveWarmReads {
         storage.saveAll(items);
     }
 
-    private static int measure(final String phase, final int workers, final int limit, final long seconds, final Node first, final Node second, final List<ItemHolder> holders) throws InterruptedException {
+    private static int measure(final String phase, final int workers, final int limit, final long seconds, final Node first, final Node second, final List<ItemHolder> holders, final int size) throws InterruptedException {
         final CountDownLatch ready = new CountDownLatch(workers);
         final CountDownLatch start = new CountDownLatch(1);
         final CountDownLatch done = new CountDownLatch(workers);
@@ -135,7 +138,7 @@ public final class RoundFiveWarmReads {
                             }
 
                             try {
-                                check(holders, index % DATASET_SIZE);
+                                check(holders, index % size);
                             } catch (final RuntimeException | AssertionError failure) {
                                 errors.incrementAndGet();
                                 firstError.compareAndSet(null, failure);

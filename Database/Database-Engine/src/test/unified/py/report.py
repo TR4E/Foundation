@@ -124,7 +124,7 @@ def passed_gate(root, filename):
     return len(evidence) == 1 and evidence[0]["status"] == "PASS"
 
 
-def main(root):
+def main(root, profile="unified"):
     modules = {}
     for row in csv_rows(root / "surefire.csv"):
         found, failed, errors, skipped = (int(row.get(key, 0)) for key in ("tests", "failures", "errors", "skipped"))
@@ -174,6 +174,9 @@ def main(root):
     shared_checks = merge(resource_test, ordering)
 
     feature_rows = csv_rows(root / "cache-verification.csv")
+    if profile == "everything":
+        common = {"query-correctness", "cache-correctness", "cache-benchmark", "postgres-retry-boundaries"}
+        feature_rows = [row for row in feature_rows if row["phase"] in common]
     current_gate = len(feature_rows) == 4 and {row["phase"] for row in feature_rows if row["status"] == "PASS"} == {
         "query-correctness", "cache-correctness", "cache-benchmark", "postgres-retry-boundaries"}
     baseline = baseline_passed(root, phases) and executed["reactor"] and current_gate
@@ -333,7 +336,7 @@ def main(root):
           [*score_rows, ["Combined", "INCOMPLETE" if assessment == "INCOMPLETE" else combined, unique[1], unique[2], int(confirmed), tested]])
     write(root, "unified-score-gates.csv", ("round", "category", "verified_fraction", "basis"), gate_rows)
     message = [
-        f"Current unified Rounds 1–7 technical assessment: {assessment}",
+        f"Current unified Rounds 1â€“7 technical assessment: {assessment}",
         f"Production readiness: {tested}",
         f"Unique tests: {unique[1]} passed, {unique[2]} failed, {unique[3]} skipped, {unique[4]} aborted",
         f"Confirmed defects: {int(confirmed)}",
@@ -363,4 +366,4 @@ def main(root):
 
 
 if __name__ == "__main__":
-    sys.exit(main(Path(sys.argv[1])))
+    sys.exit(main(Path(sys.argv[1]), *sys.argv[2:]))

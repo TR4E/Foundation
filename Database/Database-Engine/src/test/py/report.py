@@ -115,14 +115,14 @@ legacy_errors = sum(int(row["errors"]) for row in legacy)
 warm_calls = sum(int(row["completed"]) for row in measured)
 warm_errors = sum(int(row["failed"]) for row in measured)
 archived_runs = sum(row["revision"] in ("R3", "R4") for row in measured)
-expected_warm = 4 if mode in ("round1", "round2") else 30 if mode in ("full", "unified", "round3", "round4") else 0
+expected_warm = 4 if mode in ("round1", "round2") else 30 if mode in ("full", "unified", "everything", "round3", "round4") else 0
 full_clean = (
     len(legacy) == 48 and legacy_calls == 580000 and legacy_errors == 0
     and len(measured) == expected_warm and warm_errors == 0
     and all(stages.get(row["phase"]) == 0 and (root / row["jfr"]).is_file() for row in ordered)
     and all(stages.get(name) == 0 for name in ("benchmark-reads", "benchmark-mutations", "retention", "jfr-summary"))
 )
-if mode in ("tests-only", "unified", "ultimate"):
+if mode in ("tests-only", "unified", "ultimate", "everything"):
     test_clean &= current_features_passed(root, stages)
 elif mode in ("integration", "integration-benchmarks"):
     test_clean &= stages.get("query-correctness") == 0 and case_phase_passed(root, "query-correctness")

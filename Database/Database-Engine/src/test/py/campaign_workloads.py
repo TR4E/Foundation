@@ -31,8 +31,10 @@ def round_six(run, cp, historical=False, allowance=0):
         ("recovery", "owned abrupt stops and indexed recovery"), ("renewal", "immediate cancellation and empty queues"),
         ("soak", "target duration and authoritative reconciliation"), ("scalability", "measured progression and explicit caps"),
         ("performance", "latency and bounded JFR"), ("operational_safety", "ownership guard and cleanup")))
-    budget = max(0, a.max_operations - allowance)
-    if historical:
+    everything = a.profile == "everything"
+    numerical_reserve = a.soak_seconds * 200 if everything and not a.verify_execution else 0
+    budget = max(0, a.max_operations - allowance - numerical_reserve)
+    if historical and not everything:
         budget = min(budget, 2_000_000)
     verify = a.verify_execution
     size, workers = min(a.max_entities, 4 if verify else 2000), min(a.max_workers, 2 if verify else 10)
@@ -49,7 +51,10 @@ def round_six(run, cp, historical=False, allowance=0):
         if workload == "cold":
             amount = min(amount, size)
         line = (name, workload, tier, size, workers, forks, "/".join(gc), amount, seconds)
-        if amount < forks or size < forks * 2 or workers < forks or rate < forks or size > max_entities or workers > max_workers:
+        if amount < forks:
+            append_csv(plan, (*line, "operation-budget" if everything else "capped"))
+            return not everything
+        if size < forks * 2 or workers < forks or rate < forks or size > max_entities or workers > max_workers:
             append_csv(plan, (*line, "capped"))
             return True
         append_csv(plan, (*line, "scheduled"))
@@ -131,15 +136,15 @@ def round_six(run, cp, historical=False, allowance=0):
     if historical:
         for name, workload, tier in ROUND_SIX_HISTORICAL:
             duration = seconds if verify else 4 if name == "soak-smoke" else 2
-            dataset, lanes, calls_per_second = (size, workers, rate) if verify else (24, 4, 120)
+            dataset, lanes, calls_per_second = (min(max_entities, 6), workers, min(rate, 8)) if verify and everything else (size, workers, rate) if verify else (24, 4, 120)
             ok = sample(name, workload, tier, dataset, lanes, duration, calls_per_second, amount=dataset if name == "cold" else None,
                         payload=4096 if name == "payload" else 0, checkpoints=name == "soak-smoke") and ok
-        dataset, lanes, duration, calls_per_second = (size, workers, seconds, rate) if verify else (32, 4, 2, 120)
+        dataset, lanes, duration, calls_per_second = (min(max_entities, 6), workers, seconds, min(rate, 8)) if verify and everything else (size, workers, seconds, rate) if verify else (32, 4, 2, 120)
         ok = sample("jvms-2", "read", "distributed", dataset, lanes, duration, calls_per_second, forks=2, gc=("G1GC", "ZGC")) and ok
-    else:
+    if not historical or everything:
         for name, workload, tier in ROUND_SIX_ADVANCED:
             ok = sample(name, workload, tier, size, workers, seconds, rate, amount=size if workload == "cold" else None) and ok
-        if a.profile == "ultimate":
+        if a.profile in ("ultimate", "everything"):
             for group_workers in (1, 2) if verify else (1, 100):
                 ok = sample(f"distributed-group-{group_workers}", "group", "distributed", size, group_workers, seconds, rate) and ok
         ok = sample("payload-4096", "read", "distributed", size, workers, seconds, rate, payload=4096) and ok
@@ -159,24 +164,31 @@ def round_six(run, cp, historical=False, allowance=0):
                     continue
                 names = [f"{axis}-{level}-{n}" for n in ((1,) if verify else (1, 2, 3))] if axis == "workers" else [f"{axis}-{level}"]
                 for name in names:
-                    gc = ("G1GC", "ZGC") if verify and forks == 2 else ("G1GC",)
-                    ok = sample(name, "read", "distributed", count, lanes, seconds, rate, forks=forks, gc=gc) and ok
-                log = read(results / ("r6-" + names[-1] + ".log"))
+                    gc = ("G1GC", "ZGC") if verify and forks == 2 and not everything else ("G1GC",)
+                    phase = f"scale-{name}" if everything and axis == "jvms" else name
+                    ok = sample(phase, "read", "distributed", count, lanes, seconds, rate, forks=forks, gc=gc) and ok
+                log = read(results / f"r6-{phase}.log")
                 if any(float(row[17]) >= 750 for row in csv.reader(log.splitlines()) if len(row) > 17 and row[0] == "read" and row[9].isdigit()):
                     with (results / "round6-escalation.log").open("a", encoding="utf-8") as out:
                         print(f"{names[-1]} P99 reached 750 ms; remaining {axis} levels stopped", file=out)
                     break
     if verify:
         ok = sample("budget-boundary", "read", "distributed", size, 1, 2, rate, amount=2) and ok
-    ok = run.stage("round6-faults", "RoundSixFaults", cp, (1 if historical or verify else a.fault_cycles,), limit=105 if verify else 75 * a.fault_cycles + 30,
+    faults = 1 if verify or (historical and not everything) else max(a.fault_cycles, 3) if everything else a.fault_cycles
+    lifecycle = 1 if verify else 3 if historical and not everything else max(a.lifecycle_cycles, 3) if everything else a.lifecycle_cycles
+    if everything:
+        write_csv(results / "round6-control-plan.csv", ("phase", "cycles"), (("round6-faults", faults), ("round6-lifecycle", lifecycle)))
+    ok = run.stage("round6-faults", "RoundSixFaults", cp, (faults,), limit=75 * faults + 30,
                    extra=run.mutation_environment()) and ok
     ok = run.stage("round6-network", "RoundSixRedisNetwork", cp, (15,), limit=100) and ok
-    ok = run.stage("round6-lifecycle", "RoundSixLifecycle", cp, (1 if verify else 3 if historical else a.lifecycle_cycles,), limit=48 if verify else a.lifecycle_cycles * 8 + 40) and ok
-    if not historical or a.profile == "unified":
+    ok = run.stage("round6-lifecycle", "RoundSixLifecycle", cp, (lifecycle,), limit=lifecycle * 8 + 40) and ok
+    if not historical or a.profile in ("unified", "everything"):
         if not verify and (not ok or run.failure):
             append_csv(plan, ("soak", "mixed", "distributed", size, workers, 1, "G1GC", 0, soak_seconds, "preparation-failed"))
             return False
-        if a.profile == "ultimate" and not verify and time.monotonic() < run.deadline:
+        if everything and not verify and time.monotonic() < run.deadline:
+            run.deadline += soak_seconds + 240
+        elif a.profile == "ultimate" and not verify and time.monotonic() < run.deadline:
             run.deadline = time.monotonic() + soak_seconds + 240
         soak_budget = soak_seconds * rate + 1
         if budget < soak_budget:
@@ -204,18 +216,28 @@ def round_seven(run, cp, allowance=0):
     fingerprint(run.root, results / "numerical-source-fingerprints.csv")
     flags = (*FLAGS, "-XX:ActiveProcessorCount=4")
     ok = run.stage("numerical-integrity", "RunNumericalIntegration", cp, flags=flags, limit=230)
-    if getattr(a, "verify_execution", False):
+    everything = a.profile == "everything"
+    bounded = everything and a.verify_execution
+    if a.verify_execution and not everything:
         ok = run.stage("numerical-lifecycle", "NumericalLifecycle", cp, (1, 1), flags=flags, limit=65) and ok
         ok = run.stage("numerical-outages", "NumericalOutages", cp, flags=flags, limit=95) and ok
         return numerical_workload_probe(run, cp) and ok
-    ok = run.stage("numerical-lifecycle", "NumericalLifecycle", cp, (a.lifecycle_cycles, 10), flags=flags, limit=250) and ok
+    ok = run.stage("numerical-lifecycle", "NumericalLifecycle", cp, (1, 1) if bounded else (a.lifecycle_cycles, 10), flags=flags, limit=65 if bounded else 250) and ok
     ok = run.stage("numerical-outages", "NumericalOutages", cp, flags=flags, limit=130) and ok
-    size = min(a.max_entities, 128)
-    if a.soak_seconds >= 5 and size >= 8 and a.soak_seconds * 200 <= budget:
-        budget -= a.soak_seconds * 200
-        ok = run.stage("numerical-soak", "NumericalSoak", cp, (a.soak_seconds, size), flags=flags, limit=a.soak_seconds + 90) and ok
+    size = min(a.max_entities, 8 if bounded else 128)
+    soak_seconds = 5 if bounded else a.soak_seconds
+    soak_budget = soak_seconds * 200
+    if soak_seconds >= 5 and size >= 8 and soak_budget <= budget:
+        budget -= soak_budget
+        if everything and not bounded and ok and not run.failure and time.monotonic() < run.deadline:
+            run.deadline += soak_seconds + 240
+        if not everything or bounded or (ok and not run.failure and run.deadline - time.monotonic() >= soak_seconds + 90):
+            ok = run.stage("numerical-soak", "NumericalSoak", cp, (soak_seconds, size), flags=flags, limit=soak_seconds + 90) and ok
+        else:
+            ok = False
     else:
-        append_csv(plan, ("soak", "soak", "skewed", size, 10, a.soak_seconds * 200, a.soak_seconds, "configured-limit"))
+        append_csv(plan, ("soak", "soak", "skewed", size, 10, soak_budget, soak_seconds, "configured-limit"))
+        ok = not everything and ok
 
     def measure(name, mode, distribution, size, workers, calls, seconds, tier):
         nonlocal budget
@@ -234,15 +256,20 @@ def round_seven(run, cp, allowance=0):
 
     duration = a.sample_seconds * 4
     for mode in ("update", "increment", "decrement", "buffer-increment", "buffer-decrement", "buffer-mixed", "buffer-active"):
-        for workers in (1, 10):
-            calls = 100_000 if mode.startswith("buffer-") else 240
-            ok = measure(f"{mode}-{workers}", mode, "uniform", min(24, a.max_entities), workers, calls, duration, "distributed") and ok
-    for workers in (1, 10, 100, 200, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000):
+        for workers in ((1, 2) if bounded and mode in ("increment", "buffer-active") else (1,) if bounded else (1, 10)):
+            calls = max(8, workers * 4) if bounded else 100_000 if mode.startswith("buffer-") else 240
+            name = f"{mode}-{10 if bounded and workers == 2 else workers}"
+            ok = measure(name, mode, "uniform", min(4 if bounded else 24, a.max_entities), workers, calls, duration, "distributed") and ok
+    if bounded:
+        ok = measure("workers-1", "buffer-active", "hot", 1, 1, 8, duration, "local") and ok
+        ok = measure("volume-1000000", "buffer-active", "random", 4, 2, 8, duration, "local") and ok
+        ok = measure("volume-10000000", "buffer-active", "skewed", 4, 2, 8, duration, "local") and ok
+    for workers in () if bounded else (1, 10, 100, 200, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000):
         ok = measure(f"workers-{workers}", "buffer-active", "hot", 1, workers, 100_000, duration, "local") and ok
-    for calls in (1_000_000, 10_000_000, 100_000_000):
+    for calls in () if bounded else (1_000_000, 10_000_000, 100_000_000):
         ok = measure(f"volume-{calls}", "buffer-active", "random" if calls == 1_000_000 else "skewed",
                      min(a.max_entities, 2000), min(a.max_workers, 100), calls, 180, "local") and ok
-    for name, count, tier, size, workers in (("random", 4, "local", 2000, 100), ("distributed", 3, "distributed", 24, 10)):
+    for name, count, tier, size, workers in (() if bounded else (("random", 4, "local", 2000, 100), ("distributed", 3, "distributed", 24, 10))):
         if min(a.max_workers, 100) < 100 or a.max_entities < 2000:
             append_csv(plan, (f"debug-{name}", "buffer-active", name, size, workers, 0, 60, "configured-limit"))
             continue
@@ -250,10 +277,11 @@ def round_seven(run, cp, allowance=0):
             ok = measure(f"debug-{name}-{i}", "buffer-active", "random" if tier == "local" else "uniform", size, workers,
                          1_000_000 if tier == "local" else 100_000, 60 if tier == "local" else 30, tier) and ok
 
-    for mode, size, ticks, delay, tier in [
+    simulations = [("minecraft", 4, 2, 1, "local"), ("website", 4, 2, 1, "distributed"), ("website", 8, 2, 1, "local")] if bounded else [
         *(("minecraft", size, 20, delay, "local") for size in (200, 1000, 10000) for delay in (50, 1)),
         *(("website", size, 2, 50, "distributed" if size == 200 else "local") for size in (200, 10000, 100000, 1000000)),
-    ]:
+    ]
+    for mode, size, ticks, delay, tier in simulations:
         calls = size * ticks
         name = f"{mode}-{size}" + (f"-{delay}" if mode == "minecraft" else "")
         row = (name, mode, tier, size, 1, calls, 210)
@@ -265,13 +293,13 @@ def round_seven(run, cp, allowance=0):
         append_csv(plan, (*row, "exit-0" if success else "exit-1"))
         ok = success and ok
 
-    count = min(600_000, budget // 85)
-    if a.max_workers >= 100 and count >= 5000:
+    count = 20 if bounded else min(600_000, budget // 85)
+    if bounded or (a.max_workers >= 100 and count >= 5000):
         registry = run.test.parent / "main/java/me/trae/foundation/database/engine/registry/BufferedMutationRegistry.java"
-        warmup = count * 5 // 12
+        warmup = max(2, count * 5 // 12)
         success = run.run("numerical-admission", 300, (sys.executable, run.test / "round7/py/admission-comparison.py", registry,
-                                                       run.work / "admission-comparison", results, cp, count, warmup))
-        append_csv(plan, ("admission-lock", "admission", "hot-and-disjoint", 100, 100, 60 * (count + warmup), 300,
+                                                       run.work / "admission-comparison", results, cp, count, warmup, *((1,) if bounded else ())))
+        append_csv(plan, ("admission-lock", "admission", "hot-and-disjoint", 100, 100, (8 if bounded else 60) * (count + warmup), 300,
                           "exit-0" if success else "exit-1"))
         ok = success and ok
     else:

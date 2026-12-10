@@ -19,6 +19,10 @@ max_workers=1000
 max_entities=10000
 worker_limit_supplied=0
 entity_limit_supplied=0
+scope_cpu_supplied=0
+scope_memory_supplied=0
+backend_cpu_supplied=0
+backend_memory_supplied=0
 max_jvms=2
 sample_seconds=5
 soak_seconds=0
@@ -49,7 +53,8 @@ With --extreme: schedule extended checks and a one-hour soak within six hours.
 With --ultimate: schedule the extended checks and a separately bounded 24-hour soak.
 With --numerical: run Round Seven against the current revision with bounded mutation,
 recovery, lifecycle, and application simulation workloads.
-With --unified: run Rounds 1–7 on the same revision and report seven current technical
+With --everything: run Unified and Ultimate coverage in one campaign with two distinct soaks.
+With --unified: run Rounds 1â€“7 on the same revision and report seven current technical
 scores plus a separate historical roster audit. CPU, memory, timeout, disk and ownership guards still apply.
 Advanced plans stop escalating on headroom, timeout, verification or latency gates.
 The tests-only and unified profiles include cache regression checks.
@@ -80,13 +85,15 @@ while (($#)); do
         --ref) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; ref=$2; shift 2 ;;
         --tests-only) mode=tests-only; shift ;;
         --benchmarks) mode=benchmarks; shift ;;
-        --comprehensive|--extreme|--ultimate|--numerical|--unified|--round1|--round2|--round3|--round4|--round5|--round6|--round7) mode=${1#--}; shift ;;
+        --comprehensive|--extreme|--ultimate|--everything|--numerical|--unified|--round1|--round2|--round3|--round4|--round5|--round6|--round7) mode=${1#--}; shift ;;
         --max-workers|--max-entities|--max-jvms|--sample-seconds|--soak-seconds|--max-operations|--rate|--scope-cpu-percent|--scope-memory-mib|--scope-tasks|--backend-cpus|--backend-memory-mib|--disk-budget-mib|--lifecycle-cycles|--fault-cycles)
             [[ $# -ge 2 && $2 =~ ^[1-9][0-9]{0,9}$ ]] || { echo "Expected a positive decimal integer for $1" >&2; exit 2; }
             parameter=${1#--}
             case "$parameter" in
-                scope-cpu-percent) parameter=scope-cpu ;;
-                backend-cpus) parameter=backend-cpu ;;
+                scope-cpu-percent) parameter=scope-cpu; scope_cpu_supplied=1 ;;
+                scope-memory-mib) scope_memory_supplied=1 ;;
+                backend-cpus) parameter=backend-cpu; backend_cpu_supplied=1 ;;
+                backend-memory-mib) backend_memory_supplied=1 ;;
                 max-workers) worker_limit_supplied=1 ;;
                 max-entities) entity_limit_supplied=1 ;;
             esac
@@ -104,6 +111,11 @@ case "$mode" in
     comprehensive) advanced=1; limit=5400; default_soak=1800; default_operations=3000000; default_lifecycle=25; default_faults=1 ;;
     extreme) advanced=1; limit=21000; default_soak=3600; default_operations=10000000; default_lifecycle=100; default_faults=3 ;;
     numerical|round7) advanced=1; limit=3000; default_soak=180; default_operations=3000000; default_lifecycle=100; default_faults=1 ;;
+    everything)
+        advanced=1; limit=21600; default_soak=180; default_operations=185000000; default_lifecycle=100; default_faults=3
+        ((worker_limit_supplied)) || max_workers=100000
+        ((entity_limit_supplied)) || max_entities=100000
+        ;;
     unified)
         advanced=1; limit=4200; default_soak=180; default_operations=185000000; default_lifecycle=100; default_faults=1
         ((worker_limit_supplied)) || max_workers=100000
@@ -117,6 +129,22 @@ if ((advanced)); then
     ((max_operations > 0)) || max_operations=$default_operations
     ((lifecycle_cycles > 0)) || lifecycle_cycles=$default_lifecycle
     ((fault_cycles > 0)) || fault_cycles=$default_faults
+fi
+if [[ $mode == everything ]]; then
+    if ((soak_seconds < 5)); then
+        echo 'Everything requires at least five seconds for both soaks.' >&2
+        exit 2
+    fi
+    if ((verify_execution)); then
+        limit=1200
+        backend_cpu=1
+        backend_memory_mib=256
+    else
+        ((scope_cpu_supplied)) || scope_cpu=800
+        ((scope_memory_supplied)) || scope_memory_mib=16384
+        ((backend_cpu_supplied)) || backend_cpu=4
+        ((backend_memory_supplied)) || backend_memory_mib=4096
+    fi
 fi
 if [[ $mode == numerical || $mode == round7 || $mode == unified ]] && ((lifecycle_cycles > 1000 || soak_seconds > 3600)); then
     echo 'Numerical profile permits up to 1000 LOCAL lifecycle cycles and a 3600-second retention workload.' >&2
@@ -288,6 +316,9 @@ cleanup() {
             status=1
         fi
     fi
+    if [[ $mode == everything ]] && ((status)) && grep -Eq '^(PASS|BOUNDED PASS),' "$results/everything-verification-gate.csv" 2>/dev/null; then
+        fail_everything_gate
+    fi
     printf 'exit_code=%s\nwall_seconds=%s\nmode=%s\ncommit=%s\ncontainer_cleanup_failed=%s\n' "$status" "$SECONDS" "$mode" "$commit" "$cleanup_failed" >"$results/run-status.txt"
     if [[ -f $results/chatgpt-evidence.txt ]]; then
         printf '\n--- run-status.txt ---\n' >>"$results/chatgpt-evidence.txt"
@@ -295,6 +326,7 @@ cleanup() {
     fi
     if [[ -n ${shared:-} && -f $shared/campaign.py ]]; then
         timeout -k 5s 60s python3 -B "$shared/campaign.py" --root "$src" --results "$results" --redact-only || {
+            fail_everything_gate
             printf 'exit_code=1\nwall_seconds=%s\nmode=%s\ncommit=%s\ncontainer_cleanup_failed=%s\nredaction_failed=1\n' "$SECONDS" "$mode" "$commit" "$cleanup_failed" >"$results/run-status.txt"
             echo 'Evidence redaction failed. Do not upload the results.' >&2
             exit 1
@@ -303,6 +335,7 @@ cleanup() {
     rm -rf -- "$work"
     archive=$results.tar.gz
     if ! timeout -k 10s 180s nice -n 10 ionice -c 3 tar -czf "$archive.partial" -C "$output" "$suffix" || ! mv -- "$archive.partial" "$archive"; then
+        fail_everything_gate
         rm -f -- "$archive.partial"
         printf 'exit_code=1\nwall_seconds=%s\nmode=%s\ncommit=%s\ncontainer_cleanup_failed=%s\narchive_failed=1\n' "$SECONDS" "$mode" "$commit" "$cleanup_failed" >"$results/run-status.txt"
         printf 'Evidence archive failed. Use the evidence directory: %s\n' "$results" >&2
@@ -312,6 +345,15 @@ cleanup() {
     [[ ! -f $results/summary.txt ]] || cat "$results/summary.txt"
     exit "$status"
 }
+
+fail_everything_gate() {
+    if [[ $mode == everything ]]; then
+        local scope=full
+        ((verify_execution == 0)) || scope=bounded
+        printf 'status,scope\nFAIL,%s\n' "$scope" >"$results/everything-verification-gate.csv"
+    fi
+}
+
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
@@ -573,7 +615,9 @@ remaining=$((deadline - SECONDS))
 ((remaining > 0)) || exit 124
 campaign_args=(--root "$src" --work "$work/campaign" --results "$results" --commit "$commit"
     --limit "$remaining" --maven-repo "$work/m2" --maven-settings "$work/settings.xml" "${plan_options[@]}")
-if [[ $mode == ultimate ]] && ((verify_execution == 0)); then
+if [[ $mode == everything ]] && ((verify_execution == 0)); then
+    deadline=$((deadline + 2 * (soak_seconds + 240)))
+elif [[ $mode == ultimate ]] && ((verify_execution == 0)); then
     # The shared plan separately enforces the preparation and soak deadlines.
     deadline=$((deadline + soak_seconds + 240))
 fi

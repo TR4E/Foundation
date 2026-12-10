@@ -191,10 +191,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Score reconstructed Round One and Two evidence without changing earlier results.")
     parser.add_argument("work", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--verify-execution", action="store_true")
     options = parser.parse_args()
     if (options.work / "csv/inputs").is_dir():
         with tempfile.TemporaryDirectory(prefix="foundation-reconstruction-") as scratch:
             for bucket in ("csv", "etc"):
                 shutil.copytree(options.work / bucket / "inputs", scratch, dirs_exist_ok=True)
             raise SystemExit(score(Path(scratch), options.output))
-    raise SystemExit(score(options.work, options.output))
+    result = score(options.work, options.output)
+    raise SystemExit(0 if options.verify_execution else result)

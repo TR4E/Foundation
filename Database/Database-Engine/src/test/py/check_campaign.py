@@ -35,6 +35,17 @@ class ConfigurationTest(unittest.TestCase):
             with self.subTest(arguments=arguments), self.assertRaises(ValueError):
                 set_options(parser.parse_args(arguments))
 
+    def test_everything_soak_uses_the_numerical_minimum_and_accepts_eight_hours(self):
+        parser = argparse.ArgumentParser()
+        add_options(parser)
+        for duration in (5, 28_800):
+            args = set_options(parser.parse_args(["--everything", "--soak-seconds", str(duration)]))
+            self.assertEqual((args.profile, args.soak_seconds), ("everything", duration))
+        with self.assertRaises(ValueError):
+            set_options(parser.parse_args(["--everything", "--soak-seconds", "4"]))
+        with self.assertRaises(ValueError):
+            set_options(parser.parse_args(["--everything", "--soak-seconds", "28800", "--max-operations", "20000000"]))
+
 
 class DockerOwnershipTest(unittest.TestCase):
     def setUp(self):
@@ -187,7 +198,7 @@ def check_execution_evidence(source, profile):
         assert count == 1, path
         path.write_text(changed, encoding="utf-8")
 
-    controls = (
+    controls = [
         ("genuine", None, "PASS", "INCOMPLETE"),
         ("reconciliation", ("samples/soak/jvm-0.log", r"^authority_reconciled,.*\n", ""), "INCOMPLETE", "INCOMPLETE"),
         ("workload-failure", ("phases.csv", r"^r6-soak,0,", "r6-soak,1,"), "FAIL", "FAIL"),
@@ -203,7 +214,14 @@ def check_execution_evidence(source, profile):
         ("cleanup", ("audit.txt", r"container_cleanup_failed=0", "container_cleanup_failed=1"), "PASS", "FAIL"),
         ("timeout", ("phases.csv", r"^r6-soak,0,", "r6-soak,124,"), "INCOMPLETE", "INCOMPLETE"),
         ("safeguard", ("phases.csv", r"^r6-soak,0,", "r6-soak,125,"), "INCOMPLETE", "INCOMPLETE"),
-    )
+    ]
+    if profile == "everything":
+        controls.extend([
+            ("missing-admission", ("phases.csv", r"^numerical-admission,.*\n", ""), "PASS", "INCOMPLETE"),
+            ("missing-backlog", ("phases.csv", r"^cache-backlog,.*\n", ""), "PASS", "INCOMPLETE"),
+            ("missing-reconstruction", ("reconstructed/criterion-results.csv", None, None), "PASS", "INCOMPLETE"),
+            ("substituted-warm-variant", ("warm-run-order.csv", r",R3,", ",target,"), "PASS", "INCOMPLETE"),
+        ])
     for name, edit, soak_status, full_status in controls:
         with tempfile.TemporaryDirectory(prefix="foundation-evidence-") as directory:
             root = Path(directory) / "results"
@@ -216,8 +234,13 @@ def check_execution_evidence(source, profile):
                     replace(root / filename, pattern, replacement)
             assert reports(test, root, profile, 28_800, verify_execution=True) == int(edit is not None), name
             assert gate(root, "round6-bounded-soak-status.csv") == soak_status, name
+            if profile == "everything":
+                bounded_gate = gate(root, "everything-verification-gate.csv")
+                assert (bounded_gate == "BOUNDED PASS") == (edit is None), name
             assert reports(test, root, profile, 28_800) == 1, name
             assert gate(root, "round6-verification-gate.csv") == full_status, name
+            if profile == "everything":
+                assert gate(root, "everything-verification-gate.csv") != "PASS", name
             for log in root.glob("report-*.log"):
                 assert "Traceback (most recent call last)" not in read(log), (name, log.name)
             print(f"{profile},{name},{soak_status},{full_status}", flush=True)
@@ -242,7 +265,7 @@ def check_execution_evidence(source, profile):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 4 and sys.argv[1] == "--execution-evidence" and sys.argv[2] in ("ultimate", "unified"):
+    if len(sys.argv) == 4 and sys.argv[1] == "--execution-evidence" and sys.argv[2] in ("ultimate", "unified", "everything"):
         check_execution_evidence(Path(sys.argv[3]), sys.argv[2])
     else:
         unittest.main()

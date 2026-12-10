@@ -1068,6 +1068,49 @@ bash ./run-database-ubuntu.sh --unified --verify-execution --ref YOUR_PUBLISHED_
 bash ./run-database-ubuntu.sh --ultimate --verify-execution --ref YOUR_PUBLISHED_REF --scope-cpu-percent 800 --scope-memory-mib 16384 --backend-cpus 1 --backend-memory-mib 256
 ```
 
+### Everything campaign
+
+Everything runs the Unified and Ultimate scope with one reactor, one set of owned PostgreSQL and Redis backends, and one evidence archive. Its full gate requires the existing seven-round assessment, the extended Round Six gate, the numerical gate, cache and resource checks, and complete workload evidence.
+
+| Coverage | Unified | Ultimate | Everything |
+| --- | --- | --- | --- |
+| Six-module reactor, Engine, query, and cache regression suites | Yes | Yes | Shared once |
+| Numerical correctness and compatibility | Round Seven | Compatibility replay | Shared once under the same 41-invocation roster |
+| Historical Rounds 1–4, shutdown replays, reconstructed cases, and R3/R4 controls | Yes | — | Yes |
+| Original read and mutation matrices | Yes | Yes | Shared once, plus the independent reconstruction read replay |
+| Controlled warm reads, retention, entity churn, and reconstructed scoring | Yes | — | Yes |
+| Redis cache restart, expiry backlog, snapshot retention, and observed default TTLs | — | Yes | Yes |
+| Round Six integrity and PostgreSQL retry boundaries | Yes | Yes | Shared once |
+| Historical four-tier workload matrix, payload sample, smoke soak, and mixed-GC shards | Yes | — | Yes |
+| Advanced all-tier workloads, two group limits, payload and ZGC samples, and worker, entity, and JVM sweeps | — | Yes | Yes |
+| Round Six fault, Redis network, and lifecycle harnesses | Historical settings | Extended settings | Shared harnesses at the extended settings |
+| Main authoritative mixed soak | Yes | Yes | Shared once at the requested duration |
+| Numerical benchmarks, simulations, admission control, lifecycle, recovery, and numerical soak | Yes | — | Yes |
+| Full seven-round scores, extended technical verification, and resource audit | Seven rounds | Extended Round Six | Both in one report |
+
+The minimum normal `--soak-seconds` is **5**. It applies separately to the main mixed soak and the numerical soak. At `28800`, each runs for eight hours, sequentially. The original fixed-duration retention and smoke workloads, default TTL observations, benchmarks, and scalability schedule still run at their normal settings. Larger configured workloads remain subject to existing safety caps and required evidence gates.
+
+From the repository root on Ubuntu, use a published ref containing the campaign:
+
+```bash
+bash Database/run-database-ubuntu.sh --everything --ref YOUR_PUBLISHED_REF --soak-seconds 5 --scope-cpu-percent 800 --scope-memory-mib 16384 --backend-cpus 4 --backend-memory-mib 4096
+bash Database/run-database-ubuntu.sh --everything --ref YOUR_PUBLISHED_REF --soak-seconds 28800 --scope-cpu-percent 800 --scope-memory-mib 16384 --backend-cpus 4 --backend-memory-mib 4096
+```
+
+Use the bounded verification mode to exercise orchestration and read its archive before starting full execution. It runs workload families with smaller inputs, including the two real soaks, warm calibration, historical retention, representative scalability samples, numerical simulations and admission comparison. It preserves the real compiler, backend, reconciliation, report, and cleanup paths. Its `BOUNDED PASS` verdict leaves all full scores unverified.
+
+```bash
+bash Database/run-database-ubuntu.sh --everything --verify-execution --ref YOUR_PUBLISHED_REF --scope-cpu-percent 800 --scope-memory-mib 16384 --backend-cpus 1 --backend-memory-mib 256
+```
+
+```powershell
+.\Database\run-database-docker.ps1 -Everything -CampaignOptions @('--verify-execution')
+```
+
+The archive includes `everything-verification-gate.csv`, `unified-round-scores.csv`, `technical-scores.csv`, `numerical-scores.csv`, the per-module and suite summaries, and the phase, workload, soak, and cleanup evidence.
+
+Windows JDK 25 bounded verification completed in **993.1 seconds**, exited **0**, and passed **222 of 222 unique correctness invocations** without skips or aborts. It ran 12 historical warm comparisons, 39 Round Six workload phases, and eight numerical admission measurements. The mixed soak completed 60 operations and reconciled four PostgreSQL entities, 12 increments, and three live Redis entries after sentinel expiration. The numerical soak reconciled 1,000 submissions with zero mismatches. The archive contained 55 JFR recordings, and cleanup left zero owned containers and networks. The 21 report replays accepted genuine bounded evidence, rejected incomplete or substituted evidence, and withheld full scoring. Native Ubuntu execution and full-duration scores remain unverified.
+
 ### Dedicated Ubuntu server
 
 Run from the directory containing `run-database-ubuntu.sh`.

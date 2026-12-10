@@ -7,13 +7,13 @@ import sys
 from pathlib import Path
 
 
-def main(source, work, output, classpath, operations, warmup):
+def main(source, work, output, classpath, operations, warmup, bounded=0):
     original = source.read_bytes().replace(b"\r\n", b"\n")
     acquire = b"        this.lifecycleLock.readLock().lock();\n"
     release = b"            this.lifecycleLock.readLock().unlock();\n"
     if original.count(acquire) != 1 or original.count(release) != 1:
         print("Admission isolation unavailable: expected one acquire and one release on the read path.")
-        return
+        raise SystemExit(1)
 
     work.mkdir()
     classes = work / "classes"
@@ -40,9 +40,9 @@ def main(source, work, output, classpath, operations, warmup):
         writer = csv.writer(stream)
         writer.writerow(header)
         for keys in ("hot", "disjoint"):
-            for workers in (1, 10, 100):
+            for workers in ((1, 2) if bounded else (1, 10, 100)):
                 runs = {"production": [], "no-read-lock-control": []}
-                for pair in range(1, 6):
+                for pair in range(1, 2 if bounded else 6):
                     variants = ("production", "no-read-lock-control")
                     if pair % 2 == 0:
                         variants = variants[::-1]

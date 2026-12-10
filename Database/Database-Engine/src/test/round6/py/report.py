@@ -161,7 +161,8 @@ write("round6-bounded-soak-status.csv" if bounded else "round6-soak-status.csv",
      **{key: soaks[0][field] for key, field in (("measured_seconds", "seconds"), ("successful", "successful"), ("failed", "failed")) if len(soaks) == 1}},
 ])
 completed_levels = sum(len(v) == 3 for v in grouped.values())
-scale_ok = completed_levels >= 2 and any(r["phase"].startswith("entities-") for r in results) and any(r["phase"].startswith("jvms-") for r in results)
+scale_jvms = "scale-jvms-" if mode == "everything" else "jvms-"
+scale_ok = completed_levels >= 2 and any(r["phase"].startswith("entities-") for r in results) and any(r["phase"].startswith(scale_jvms) for r in results)
 perf_ok = phases.get("round6-jfr-summary") == 0 and bool(profiling) and completed_levels >= 2
 audit = read(root / "audit.txt").splitlines()
 cleanup_ok = [line for line in audit if line.startswith("container_cleanup_failed=")] == ["container_cleanup_failed=0"]
@@ -218,8 +219,10 @@ if mode in ("unified", "round6"):
     workload_ok = phases.get("round6-jfr-summary") == 0 and bool(profiling)
 else:
     mandatory = (*ROUND_SIX_ADVANCED, ("payload-4096", "read", "distributed"), ("zmixed", "mixed", "distributed"))
-    if mode == "ultimate":
+    if mode in ("ultimate", "everything"):
         mandatory += (("distributed-group-1", "group", "distributed"), ("distributed-group-100", "group", "distributed"))
+    if mode == "everything":
+        mandatory += (*ROUND_SIX_HISTORICAL, ("jvms-2", "read", "distributed"))
     workload_ok = perf_ok and scale_ok
 workload_ok &= all(name in valid_samples and (completed_plan[name]["workload"], completed_plan[name]["tier"]) == (workload, tier)
                    and completed_plan[name]["jvms"] == ("2" if name == "jvms-2" else "1")
@@ -229,16 +232,28 @@ plan_ok = (len(phase_rows) == len(phases) and len(scheduled) == sum(row["status"
            and len(completed_plan) == sum(row["status"] == "exit-0" for row in plan)
            and scheduled == valid_samples == set(completed_plan) == {row["phase"] for row in results} and not read(root / "safeguards.txt"))
 gate = (not bounded and original_ok and integrity_ok and fault_ok and life_ok and soak_ok and audit_ok and workload_ok and phases_passed(phases) and plan_ok)
-if mode in ("ultimate", "unified"):
+if mode in ("ultimate", "unified", "everything"):
     cache = rows(root / "cache-verification.csv")
     required = {"query-correctness", "cache-correctness", "cache-benchmark", "postgres-retry-boundaries"}
-    if mode == "ultimate":
+    if mode in ("ultimate", "everything"):
         required.update(("cache-redis-restart", "cache-backlog", "cache-snapshot-retention", "cache-defaults", "numerical-compatibility"))
     gate &= len(cache) == len(required) and {row["phase"] for row in cache if row["status"] == "PASS"} == required
-    if mode == "ultimate":
-        gate &= phases.get("numerical-compatibility") == 0 and test_cases_passed(root / "numerical-compatibility.log", case_roster("numerical"))
+    if mode in ("ultimate", "everything"):
+        numeric_phase = "numerical-integrity" if mode == "everything" else "numerical-compatibility"
+        gate &= phases.get(numeric_phase) == 0 and test_cases_passed(root / f"{numeric_phase}.log", case_roster("numerical"))
         gate &= all(phases.get(f"benchmark-{name}") == 0 and benchmark_passed(root / f"benchmark-{name}.log", 24, calls)
                     for name, calls in (("reads", 556_000), ("mutations", 24_000)))
+if mode == "everything" and not bounded:
+    controls = rows(root / "round6-control-plan.csv")
+    expected = {row["phase"]: int(row["cycles"]) for row in controls}
+    fault_cycles, lifecycle_cycles = expected.get("round6-faults", 0), expected.get("round6-lifecycle", 0)
+    recovery_pairs = {(row["cycle"], row["backend"]) for row in faults}
+    expected_recovery = {(str(cycle), backend) for cycle in range(1, fault_cycles + 1) for backend in ("redis", "postgres")}
+    closed = [row["cycle"] for row in lifecycle if row["checkpoint"] == "closed"]
+    gate &= len(controls) == 2 and fault_cycles >= 3 and lifecycle_cycles >= 3
+    gate &= len(faults) == len(expected_recovery) and recovery_pairs == expected_recovery
+    gate &= closed == [str(cycle) for cycle in range(1, lifecycle_cycles + 1)]
+    gate &= not read(root / "round6-escalation.log") and not any(row["status"] == "operation-budget" for row in plan)
 failed = (soak_status == "FAIL" or "container_cleanup_failed=1" in audit or
           any(code != (1 if phase == "archived-R3-converter" else 0) and code not in (124, 125) for phase, code in phases.items()))
 gate_status = "PASS" if gate else "FAIL" if failed else "UNVERIFIED" if mode == "round6" and soak_status == "UNVERIFIED" else "INCOMPLETE"

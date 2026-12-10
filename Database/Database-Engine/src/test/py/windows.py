@@ -15,11 +15,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from campaign import add_options, reports, run_campaign, set_options
-from campaign_runtime import MODULES, Campaign, redact, win_headroom
+from campaign_runtime import MODULES, Campaign, read, redact, win_headroom, write_csv
 from docker_backend import IMAGES, docker, verify_owned
 
 
 LABEL = "foundation.database.campaign"
+
+
+def fail_everything_gate(args):
+    if args.profile == "everything":
+        write_csv(args.results / "everything-verification-gate.csv", ("status", "scope"),
+                  (("FAIL", "bounded" if args.verify_execution else "full"),))
 
 
 def call(env, *args, timeout=20):
@@ -211,12 +217,16 @@ def main():
                 report_status = reports(args.root / "Database/Database-Engine/src/test", args.results, mode, args.soak_seconds, args.verify_execution)
                 status = status or report_status
             status = status or int(owned_cleanup_failed)
+            gate = read(args.results / "everything-verification-gate.csv").splitlines()
+            if status and any(row.startswith(("PASS,", "BOUNDED PASS,")) for row in gate):
+                fail_everything_gate(args)
             status_path = args.results / "run-status.txt"
             timing = f"wall_seconds={time.monotonic()-started:.1f}\nmode={args.profile}\n"
             status_path.write_text(f"exit_code={status}\n{timing}", encoding="utf-8")
             try:
                 redact(args.results, env)
             except OSError:
+                fail_everything_gate(args)
                 status_path.write_text(f"exit_code=1\n{timing}redaction_failed=1\n", encoding="utf-8")
                 print("Evidence redaction failed. Use the local results to diagnose it.", file=sys.stderr)
                 return 1
@@ -227,6 +237,7 @@ def main():
             bundle.add(args.results, arcname=owner)
         partial.replace(archive)
     except (OSError, tarfile.TarError):
+        fail_everything_gate(args)
         status_path.write_text(f"exit_code=1\n{timing}archive_failed=1\n", encoding="utf-8")
         partial.unlink(missing_ok=True)
         print(f"Evidence archive failed. Use the evidence directory: {args.results}", file=sys.stderr)

@@ -130,7 +130,7 @@ missing_results = not scheduled or not scheduled <= measured
 soak = [row for row in reconciliation if row[1] == "soak_reconciled"]
 soak_failed = any(int(row[4]) != 0 or int(row[5]) != int(row[6]) for row in soak)
 soak_verified = (len(soak) == 1 and not soak_failed and phases.get("numerical-soak") == "0"
-                 and (soak_target is None or float(soak[0][2]) >= soak_target)
+                 and (soak_target is None or (float(soak[0][2]) >= soak_target and int(soak[0][3]) == soak_target * 200))
                  and int(soak[0][3]) > 0
                  and [row[3] for row in retention if row[0] == "initial-gc"] == ["0"]
                  and [row[3] for row in retention if row[0] == "final-gc"] == [soak[0][3]])

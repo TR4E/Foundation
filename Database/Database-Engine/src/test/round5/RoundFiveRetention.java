@@ -54,6 +54,8 @@ public final class RoundFiveRetention {
 
     public static void main(final String[] arguments) throws Exception {
         final Path evidence = Path.of(arguments[0]);
+        final boolean shortened = arguments.length == 2 && arguments[1].equals("short");
+        final int size = shortened ? 8 : DATASET_SIZE;
 
         try (final PrintWriter output = new PrintWriter(Files.newBufferedWriter(evidence.resolve("memory-retention.csv"), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE), true);
              final PrintWriter lifecycle = new PrintWriter(Files.newBufferedWriter(evidence.resolve("lifecycle-retention.csv"), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE), true)) {
@@ -66,28 +68,28 @@ public final class RoundFiveRetention {
                 final ItemHolder writer = first.holder(TenantScope.SHARED, CoherenceScope.DISTRIBUTED);
                 final ItemHolder reader = second.holder(TenantScope.SHARED, CoherenceScope.DISTRIBUTED);
 
-                RoundFiveWarmReads.seed(first, environment.namespace, DATASET_SIZE);
+                RoundFiveWarmReads.seed(first, environment.namespace, size);
 
-                for (int index = 0; index < DATASET_SIZE; index++) {
+                for (int index = 0; index < size; index++) {
                     assertTrue(reader.findById(new UUID(0L, index)).isPresent());
                 }
 
-                final long writes = steady(output, first, second, writer, reader);
+                final long writes = steady(output, first, second, writer, reader, size, shortened ? 2 : WORKERS, shortened ? 5 : SECONDS);
                 final Integer total = first.postgres.getContext().fetchSingle("select count(*) from %s".formatted(environment.namespace)).get(0, Integer.class);
                 final Long changes = first.postgres.getContext().fetchSingle("select sum(count) from %s".formatted(environment.namespace)).get(0, Long.class);
 
-                assertEquals(DATASET_SIZE, total);
+                assertEquals(size, total);
                 assertEquals(writes, changes);
 
                 System.out.printf(Locale.ROOT, "Verified %d persistent entities and %d committed increments%n", total, changes);
             }
 
-            churn(output);
-            lifecycle(lifecycle);
+            churn(output, shortened ? 4 : CYCLE_SIZE, shortened ? 2 : CYCLES);
+            lifecycle(lifecycle, shortened ? 1 : LIFECYCLES);
         }
     }
 
-    private static long steady(final PrintWriter output, final Node first, final Node second, final ItemHolder writer, final ItemHolder reader) throws Exception {
+    private static long steady(final PrintWriter output, final Node first, final Node second, final ItemHolder writer, final ItemHolder reader, final int size, final int workers, final int seconds) throws Exception {
         final LongAdder reads = new LongAdder();
         final LongAdder writes = new LongAdder();
         final CountDownLatch start = new CountDownLatch(1);
@@ -99,7 +101,7 @@ public final class RoundFiveRetention {
         sample(output, "steady-initial-forced-gc", 0, 0L, first, second, reader);
 
         try (final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            for (int worker = 0; worker < WORKERS; worker++) {
+            for (int worker = 0; worker < workers; worker++) {
                 final int offset = worker;
 
                 futures.add(executor.submit(() -> {
@@ -114,7 +116,7 @@ public final class RoundFiveRetention {
                             break;
                         }
 
-                        final int index = (operation * WORKERS + offset) % DATASET_SIZE;
+                        final int index = (operation * workers + offset) % size;
                         final UUID id = new UUID(0L, index);
 
                         if ((operation + offset) % 64 == 0) {
@@ -141,13 +143,13 @@ public final class RoundFiveRetention {
             try {
                 final long began = System.nanoTime();
 
-                deadline[0] = began + TimeUnit.SECONDS.toNanos(SECONDS);
+                deadline[0] = began + TimeUnit.SECONDS.toNanos(seconds);
 
                 start.countDown();
 
                 long previousGc = gcTime();
 
-                for (int interval = 5; interval <= SECONDS; interval += 5) {
+                for (int interval = 5; interval <= seconds; interval += 5) {
                     TimeUnit.NANOSECONDS.sleep(Math.max(0L, began + TimeUnit.SECONDS.toNanos(interval) - System.nanoTime()));
 
                     sample(output, "steady-active", interval, reads.sum() + writes.sum(), first, second, reader);
@@ -174,18 +176,18 @@ public final class RoundFiveRetention {
             }
         }
 
-        sample(output, "steady-end", SECONDS, reads.sum() + writes.sum(), first, second, reader);
+        sample(output, "steady-end", seconds, reads.sum() + writes.sum(), first, second, reader);
 
         System.gc();
 
-        sample(output, "steady-end-forced-gc", SECONDS, reads.sum() + writes.sum(), first, second, reader);
+        sample(output, "steady-end-forced-gc", seconds, reads.sum() + writes.sum(), first, second, reader);
 
         System.out.printf(Locale.ROOT, "Steady-state workload: %d reads, %d acknowledged updates%n", reads.sum(), writes.sum());
 
         return writes.sum();
     }
 
-    private static void churn(final PrintWriter output) throws Exception {
+    private static void churn(final PrintWriter output, final int size, final int cycles) throws Exception {
         try (final EngineIntegrationEnvironment environment = new EngineIntegrationEnvironment()) {
             final Node node = environment.open("churn", RoundFiveWarmReads.TIERS);
             final ItemHolder holder = node.holder(TenantScope.SHARED, CoherenceScope.DISTRIBUTED);
@@ -195,8 +197,8 @@ public final class RoundFiveRetention {
 
             sample(output, "cycle-initial-forced-gc", 0, 0L, node, null, holder);
 
-            for (int cycle = 1; cycle <= CYCLES; cycle++) {
-                for (int index = 0; index < CYCLE_SIZE; index++) {
+            for (int cycle = 1; cycle <= cycles; cycle++) {
+                for (int index = 0; index < size; index++) {
                     final Item item = RunDatabaseBenchmark.item(index);
 
                     item.setMemory("session");
@@ -204,7 +206,7 @@ public final class RoundFiveRetention {
                     EngineIntegrationEnvironment.save(holder, item);
                 }
 
-                for (int index = 0; index < CYCLE_SIZE; index++) {
+                for (int index = 0; index < size; index++) {
                     final UUID id = new UUID(0L, index);
                     final Item found = holder.findById(id).orElseThrow();
 
@@ -218,11 +220,11 @@ public final class RoundFiveRetention {
                 }
 
                 for (final Tier tier : RoundFiveWarmReads.TIERS) {
-                    assertEquals(CYCLE_SIZE, holder.findAllByProperty(Properties.GROUP, "after", tier).size());
+                    assertEquals(size, holder.findAllByProperty(Properties.GROUP, "after", tier).size());
                     assertEquals(new UUID(0L, 0L), holder.findByProperty(Properties.CODE, "updated-0", tier).orElseThrow().getId());
                 }
 
-                for (int index = 0; index < CYCLE_SIZE; index++) {
+                for (int index = 0; index < size; index++) {
                     EngineIntegrationEnvironment.delete(holder, new Item(new UUID(0L, index)));
                 }
 
@@ -243,18 +245,18 @@ public final class RoundFiveRetention {
                 assertEquals(0, nestedSize(holder, "keyLock", "lockMap"));
                 assertEquals(redisBaseline, node.redis.getCommands().dbsize(), "Redis keys did not return to the dedicated database baseline");
 
-                sample(output, "cycle-cleanup", cycle, (long) cycle * CYCLE_SIZE * 4L, node, null, holder);
+                sample(output, "cycle-cleanup", cycle, (long) cycle * size * 4L, node, null, holder);
 
-                if (cycle % 5 == 0) {
+                if (cycle % 5 == 0 || cycle == cycles) {
                     System.gc();
 
-                    sample(output, "cycle-cleanup-forced-gc", cycle, (long) cycle * CYCLE_SIZE * 4L, node, null, holder);
+                    sample(output, "cycle-cleanup-forced-gc", cycle, (long) cycle * size * 4L, node, null, holder);
                 }
             }
         }
     }
 
-    private static void lifecycle(final PrintWriter output) throws Exception {
+    private static void lifecycle(final PrintWriter output, final int cycles) throws Exception {
         try (final EngineIntegrationEnvironment observerEnvironment = new EngineIntegrationEnvironment()) {
             final Node observer = observerEnvironment.open("observer", RoundFiveWarmReads.TIERS);
             final long ready = System.nanoTime() + TimeUnit.SECONDS.toNanos(6L);
@@ -270,7 +272,7 @@ public final class RoundFiveRetention {
 
             lifecycleSample(output, "initial", 0, observer);
 
-            for (int cycle = 1; cycle <= LIFECYCLES; cycle++) {
+            for (int cycle = 1; cycle <= cycles; cycle++) {
                 try (final EngineIntegrationEnvironment environment = new EngineIntegrationEnvironment()) {
                     final Node node = environment.open("lifecycle", RoundFiveWarmReads.TIERS);
                     final ItemHolder holder = node.holder(TenantScope.SHARED, CoherenceScope.DISTRIBUTED);
@@ -301,7 +303,7 @@ public final class RoundFiveRetention {
                 Thread.sleep(250L);
             }
 
-            lifecycleSample(output, "after-renewal-drain", LIFECYCLES, observer);
+            lifecycleSample(output, "after-renewal-drain", cycles, observer);
 
             assertTrue(renewal().getQueue().isEmpty());
             assertTrue(renewal().getPoolSize() <= 4);

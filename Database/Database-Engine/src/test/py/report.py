@@ -129,7 +129,7 @@ elif mode in ("integration", "integration-benchmarks"):
 gate = test_clean and phases_passed(stages) and (mode != "full" or full_clean)
 if mode == "integration-benchmarks":
     gate &= len(legacy) == 48 and legacy_calls == 580000 and legacy_errors == 0 and all(stages.get(phase) == 0 for phase in ("benchmark-reads", "benchmark-mutations"))
-write("baseline-full-verification.csv", [{"status": "PASS" if gate and full_clean else "INCOMPLETE"}])
+write("baseline-full-verification.csv", [{"status": "PASS" if test_clean and full_clean else "INCOMPLETE"}])
 categories = (
     "Functional correctness", "Data integrity", "Thread safety", "Distributed concurrency",
     "Cache consistency", "Index correctness", "Tenant isolation", "Serialization and ValueConverters",

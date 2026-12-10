@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "py"))
-from campaign_runtime import baseline_passed, junit_passed, phases_passed
+from campaign_runtime import baseline_passed, junit_passed, numerical_soak_passed, phases_passed
 
 
 def log(name):
@@ -34,6 +34,7 @@ def passed(test, expected=1):
 
 root = Path(sys.argv[1])
 soak_target = int(sys.argv[2]) if len(sys.argv) > 2 else None
+profile = sys.argv[3] if len(sys.argv) > 3 else "numerical"
 integration = log("numerical-integrity.log")
 totals = test_totals(integration)
 cases = {}
@@ -129,13 +130,11 @@ if log("numerical-admission-lock.csv") and log("numerical-admission-lock-summary
 missing_results = not scheduled or not scheduled <= measured
 soak = [row for row in reconciliation if row[1] == "soak_reconciled"]
 soak_failed = any(int(row[4]) != 0 or int(row[5]) != int(row[6]) for row in soak)
-soak_verified = (len(soak) == 1 and not soak_failed and phases.get("numerical-soak") == "0"
-                 and (soak_target is None or (float(soak[0][2]) >= soak_target and int(soak[0][3]) == soak_target * 200))
-                 and int(soak[0][3]) > 0
-                 and [row[3] for row in retention if row[0] == "initial-gc"] == ["0"]
-                 and [row[3] for row in retention if row[0] == "final-gc"] == [soak[0][3]])
+soak_verified = phases.get("numerical-soak") == "0" and numerical_soak_passed(log("numerical-soak.log"), soak_target)
 volume = next((row[-1] for row in persistence if row[0] == "numerical-volume-100000000"), "unverified")
-failed = any(not ok and attempted for _, ok, attempted in checks) or (persistence and reported != verified) or failed_phase or soak_failed or not phases_passed(phases)
+numerical_phases = {name: code for name, code in phases.items() if name.startswith(("numerical-", "round7-"))}
+phase_ok = phases_passed(numerical_phases if profile in ("unified", "everything") else phases)
+failed = any(not ok and attempted for _, ok, attempted in checks) or (persistence and reported != verified) or failed_phase or soak_failed or not phase_ok
 gate = "FAILED" if failed else (
     "PASSED WITHIN TESTED SCOPE" if score == 100 and persistence and reported == verified and soak_verified and not missing_results else "UNVERIFIED")
 export("numerical-verification-gate.csv", ("status",), [("PASS" if gate == "PASSED WITHIN TESTED SCOPE" else gate,)])

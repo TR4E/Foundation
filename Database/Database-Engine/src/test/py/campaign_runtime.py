@@ -74,6 +74,17 @@ def phases_passed(phases):
                                 for phase, code in phases.items())
 
 
+def numerical_soak_passed(log, target):
+    lines = log.splitlines()
+    soak = [line for line in lines if line.startswith("soak_reconciled,")]
+    match = re.fullmatch(r"soak_reconciled,(\d+(?:\.\d+)?),([1-9]\d*),0,(-?\d+),\3", soak[0]) if len(soak) == 1 else None
+    if not match or (target is not None and (float(match[1]) < target or int(match[2]) != target * 200)):
+        return False
+    initial = [line.split(",")[2:5] for line in lines if line.startswith("initial-gc,")]
+    final = [line.split(",")[2:5] for line in lines if line.startswith("final-gc,")]
+    return initial == [["0", "0", "0"]] and final == [[match[2], "0", "0"]]
+
+
 def benchmark_passed(log, expected, attempts=None):
     lines = [line for line in read(log).splitlines() if re.match(r"^phase,workers,|^[a-z][a-z-]+,\d+,\d+,", line)]
     if not lines or not {"phase", "workers", "attempts", "errors"} <= set(lines[0].split(",")):

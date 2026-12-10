@@ -1,6 +1,8 @@
+import argparse
 import csv
 import hashlib
 import importlib.util
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -17,7 +19,7 @@ sys.path.insert(0, str(TEST / "py"))
 
 from campaign_runtime import append_csv, case_roster, write_csv
 from campaign_workloads import round_six
-from campaign import reports
+from campaign import add_options, reports, set_options
 
 
 def load(filename, name):
@@ -78,27 +80,24 @@ class VerificationTest(unittest.TestCase):
         save(paths[1], b"class Case { int changed; }\n")
         status("relocated-changed", False)
 
-    def run_historical_plan(self, profile, budget, remaining):
-        runtime = self.root / f"{profile}-{budget}-{remaining}"
+    def run_historical_plan(self, profile, budget, remaining, preparation_failed=False):
+        runtime = self.root / f"{profile}-{budget}-{remaining}-{preparation_failed}"
         runtime.mkdir()
         work = runtime / "work"
         work.mkdir()
         profiling = runtime / "profiling"
         profiling.mkdir()
         write_csv(runtime / "phases.csv", ("phase", "exit_code", "elapsed_seconds"))
-        run = SimpleNamespace(args=SimpleNamespace(profile=profile, max_operations=budget, soak_seconds=180, rate=500,
-                                                   max_workers=1000, max_entities=2000, fault_cycles=1, lifecycle_cycles=3),
+        parser = argparse.ArgumentParser()
+        add_options(parser)
+        args = set_options(parser.parse_args(("--profile", profile, "--max-operations", str(budget), "--max-workers", "1000", "--max-entities", "2000")))
+        run = SimpleNamespace(args=args,
                               results=runtime, root=runtime, work=work, profiling=profiling, deadline=time.monotonic() + remaining,
                               safe=lambda _: True, mutation_environment=lambda: {}, stage=lambda *args, **kwargs: True,
-                              java_command=lambda _name, _cp, arguments, _flags: arguments, environment={}, process_options={}, failure=False)
+                              java_command=lambda _name, _cp, arguments, _flags: arguments, environment={}, process_options={}, failure=preparation_failed)
 
-        def child(arguments, stdout, **kwargs):
-            stdout.write(",".join(FIELDS) + "\n")
-            metrics = (arguments[0], "distributed", "24", "4", "1", "1", arguments[4], "1", "1", "1", "1")
-            stdout.write(",".join(metrics + ("0",) * 15 + ("duration",)) + "\n")
-            return SimpleNamespace(poll=lambda: 0)
-
-        with patch("campaign_workloads.subprocess.Popen", side_effect=child), patch("campaign_workloads.stop"):
+        with patch("campaign_workloads.subprocess.Popen", return_value=SimpleNamespace(poll=lambda: 0)), \
+             patch("campaign_workloads.round_six_sample", return_value=(True, 1)), patch("campaign_workloads.stop"):
             passed = round_six(run, "classpath", historical=True)
         return passed, {row["phase"]: row for row in rows(runtime / "round6-plan.csv")}
 
@@ -109,6 +108,9 @@ class VerificationTest(unittest.TestCase):
         self.assertEqual("180", plan["soak"]["target_seconds"])
         self.assertEqual("exit-0", plan["soak"]["status"])
         self.assertGreater(int(plan["soak"]["budget"]), 90_000)
+        passed, plan = self.run_historical_plan("unified", 185_000_000, 1000, preparation_failed=True)
+        self.assertFalse(passed)
+        self.assertEqual("preparation-failed", plan["soak"]["status"])
 
     def test_historical_only_budget_cutoff_and_deadline(self):
         passed, plan = self.run_historical_plan("round6", 3_000_000, 1000)
@@ -125,13 +127,25 @@ class VerificationTest(unittest.TestCase):
         phase_path = self.root / "phases.csv"
         columns = ("phase", "exit_code", "elapsed_seconds")
         write_csv(phase_path, columns, (("r6-soak-smoke", 0, 4),))
+        plan = self.root / "round6-plan.csv"
+        write_csv(plan, ("phase", "workload", "tier", "entities", "workers", "jvms", "gc", "budget", "target_seconds", "status"),
+                  (("soak", "mixed", "distributed", 24, 4, 1, "G1GC", 100, 180, "exit-0"),))
 
-        def result(phase, seconds, stop):
+        def result(phase, seconds, stop, reconciled=False):
             folder = self.root / "samples" / phase
             folder.mkdir(parents=True, exist_ok=True)
-            values = ("mixed", "distributed", 24, 4, 1, 1, seconds, 1, 100, 25, 25) + (0,) * 15 + (stop,)
-            write_csv(folder / "jvm-0.log", FIELDS, (values,))
-            return folder
+            log = folder / "jvm-0.log"
+            calls = 100 if stop == "budget" else 25
+            values = ("mixed", "distributed", 24, 4, 1, 1, seconds, 1, 100, calls, calls) + (0,) * 15 + (stop,)
+            write_csv(log, FIELDS, (values,))
+            if reconciled:
+                with log.open("a", encoding="utf-8") as stream:
+                    stream.write(f"authority_reconciled,POSTGRES,24,5,{calls}\nredis_cache_reconciled,23,24\nAuthority reconciliation passed: 24 durable entities and 5 committed increments\n")
+                write_csv(folder / "jvm-0-memory.csv", ("checkpoint", "completed", "heap_used"),
+                          (("initial-gc", 0, 1000), ("drained", calls, 1500), ("final-gc", calls, 1010)))
+                profiling = self.root / "profiling"
+                profiling.mkdir(exist_ok=True)
+                (profiling / f"{phase}-jvm-0.jfr").touch()
 
         result("soak-smoke", 4, "duration")
 
@@ -144,28 +158,108 @@ class VerificationTest(unittest.TestCase):
         report("INCOMPLETE")
         self.assertEqual([], rows(self.root / "soak-results.csv"))
         append_csv(phase_path, ("r6-soak", 0, 181))
-        folder = result("soak", 180, "budget")
-        report("INCOMPLETE")
-        (self.root / "r6-soak.log").write_text("Authority reconciliation passed: 24 durable entities and 5 committed increments\n", encoding="utf-8")
-        write_csv(folder / "jvm-0-memory.csv", ("checkpoint", "heap_used"), (("initial-gc", 1000), ("final-gc", 1010)))
-        report("INCOMPLETE")
-        result("soak", 179.99, "duration")
-        report("INCOMPLETE")
         result("soak", 180, "duration")
+        report("INCOMPLETE")
+        result("soak", 180, "budget", reconciled=True)
+        report("INCOMPLETE")
+        result("soak", 179.99, "duration", reconciled=True)
+        report("INCOMPLETE")
+        result("soak", 180, "duration", reconciled=True)
         report("PASS")
         self.assertEqual(["soak"], [row["phase"] for row in rows(self.root / "soak-results.csv")])
-        append_csv(phase_path, ("r6-soak", 125, 181))
+        write_csv(phase_path, columns, (("r6-soak-smoke", 0, 4), ("r6-soak", 125, 181)))
         report("INCOMPLETE")
-        append_csv(phase_path, ("r6-soak", 1, 181))
+        write_csv(phase_path, columns, (("r6-soak-smoke", 0, 4), ("r6-soak", 1, 181)))
         report("FAIL")
 
     def test_unified_propagates_round_six_gate_failure(self):
         def reporter(command, **kwargs):
-            return SimpleNamespace(returncode=int(Path(command[2]) == TEST / "round6/py/report.py"))
+            report = Path(command[2])
+            if report == TEST / "round6/py/report.py":
+                write_csv(self.root / "round6-verification-gate.csv", ("status",), (("INCOMPLETE",),))
+                return SimpleNamespace(returncode=1)
+            if report == HERE / "report.py":
+                write_csv(self.root / "unified-round-scores.csv", ("round", "verdict"), (("Combined", "INCOMPLETE"),))
+            if report == TEST / "round7/py/report.py":
+                write_csv(self.root / "numerical-verification-gate.csv", ("status",), (("PASS",),))
+            return SimpleNamespace(returncode=0)
 
         with patch("campaign.subprocess.run", side_effect=reporter):
             self.assertEqual(1, reports(TEST, self.root, "unified", 180))
             self.assertEqual(0, reports(TEST, self.root, "round6", 180))
+
+    def test_reconstruction_requires_both_current_memory_invocations(self):
+        scorer = load(HERE / "score-round-one-two.py", "reconstruction")
+        report = self.root / "reconstructed"
+        log = self.root / "existing.log"
+        current = "memoryReservationFollowsItsRedisPayload"
+        former = "liveOwnerKeepsMemoryReservationEvenWhenItsRedisPayloadIsMissing"
+        archived = (TEST / "unified/round-one-two/etc/inputs/existing.log").read_text(encoding="utf-8")
+        archived = [line for line in archived.splitlines() if line.startswith("round12_case,")]
+        memory_cases = [line.replace(former, current) for line in archived if f",{former}," in line]
+        self.assertEqual(2, len(memory_cases))
+        other_cases = [line for line in archived if f",{former}," not in line]
+        for cases, expected in ((memory_cases, "passed"), (memory_cases[:1], "unmet"),
+                                ([line.replace(current, former) for line in memory_cases], "unmet")):
+            with self.subTest(cases=cases):
+                log.write_text("\n".join(other_cases + cases), encoding="utf-8")
+                with patch("builtins.print"):
+                    scorer.score(self.root, report)
+                criteria = rows(report / "criterion-results.csv")
+                self.assertEqual([expected, expected], [row["status"] for row in criteria if row["criterion"] == "Crash recovery"])
+
+    def test_round_five_gate_is_independent_of_other_rounds(self):
+        archived = TEST / "unified/round-one-two/etc/inputs"
+        (self.root / "benchmark-reads.log").write_bytes((archived / "legacy-reads-diagnostic.log").read_bytes())
+        (self.root / "benchmark-mutations.log").write_bytes((archived / "legacy-mutations.log").read_bytes())
+        order, measurements = {}, {}
+        names = ("execution_order", "revision", "commit", "workers", "run", "phase", "jfr")
+        for row in rows(TEST / "unified/refactor/csv/warm-read-raw.csv"):
+            phase = row["phase"]
+            order[phase] = {name: row.pop(name) for name in names}
+            measurements.setdefault(phase, []).append(row)
+        for phase, entry in order.items():
+            batch = measurements[phase]
+            write_csv(self.root / f"{phase}.log", batch[0].keys(), (tuple(row.values()) for row in batch))
+            recording = self.root / entry["jfr"]
+            recording.parent.mkdir(exist_ok=True)
+            recording.touch()
+        write_csv(self.root / "warm-run-order.csv", next(iter(order.values())).keys(), (tuple(row.values()) for row in order.values()))
+        phases = {phase: 0 for phase in (*order, "benchmark-reads", "benchmark-mutations", "retention", "jfr-summary")}
+        phases.update({"reconstructed-report": 1, "campaign": 1})
+        for local_status, expected in ((0, "PASS"), (1, "INCOMPLETE")):
+            phases["retention"] = local_status
+            write_csv(self.root / "phases.csv", ("phase", "exit_code"), phases.items())
+            script = TEST / "py/report.py"
+            with patch("campaign_runtime.baseline_passed", return_value=True), patch("campaign_runtime.current_features_passed", return_value=True), \
+                 patch.object(sys, "argv", [str(script), str(self.root), "everything"]), patch("builtins.print"), self.assertRaises(SystemExit) as result:
+                runpy.run_path(str(script), run_name="__main__")
+            self.assertEqual(1, result.exception.code)
+            self.assertEqual(expected, rows(self.root / "baseline-full-verification.csv")[0]["status"])
+
+    def test_numerical_gate_attributes_only_numerical_phase_failures_in_combined_profiles(self):
+        script = TEST / "round7/py/report.py"
+        for local_status, expected in ((0, "UNVERIFIED"), (1, "FAILED")):
+            write_csv(self.root / "phases.csv", ("phase", "exit_code"), (("campaign", 1), ("reconstructed-report", 1), ("numerical-integrity", local_status)))
+            process = subprocess.run([sys.executable, "-B", str(script), str(self.root), "5", "everything"], capture_output=True, text=True, timeout=30)
+            self.assertEqual(1, process.returncode, process.stderr)
+            self.assertEqual(expected, rows(self.root / "numerical-verification-gate.csv")[0]["status"])
+
+    def test_numerical_soak_requires_duration_and_a_drained_final_checkpoint(self):
+        script = TEST / "round7/py/report.py"
+        write_csv(self.root / "phases.csv", ("phase", "exit_code"), (("numerical-soak", 0),))
+        for seconds, submitted, pending, failed, credited in ((5, 1000, 0, 0, True), (4.99, 1000, 0, 0, False),
+                                                               (5, 999, 0, 0, False), (5, 0, 1000, 0, False), (5, 1000, 0, 1, False)):
+            with self.subTest(seconds=seconds, submitted=submitted, pending=pending, failed=failed):
+                (self.root / "numerical-soak.log").write_text(
+                    "phase,seconds,submitted,pending,failed,used_heap,committed_heap,nonheap,platform_threads,gc_count,gc_ms\n"
+                    "initial-gc,0,0,0,0,1000,1000,1000,4,1,1\n"
+                    f"final-gc,5,{submitted},{pending},{failed},1000,1000,1000,4,2,2\n"
+                    f"soak_reconciled,{seconds},1000,0,580,580\n", encoding="utf-8")
+                process = subprocess.run([sys.executable, "-B", str(script), str(self.root), "5", "everything"], capture_output=True, text=True, timeout=30)
+                self.assertEqual(1, process.returncode, process.stderr)
+                report = (self.root / "numerical-verification-report.md").read_text(encoding="utf-8")
+                self.assertIn(f"Steady-state soak: {'reconciled' if credited else 'unverified'}", report)
 
     def test_current_technical_scores_separate_rosters_and_require_independent_evidence(self):
         reporter = load(HERE / "report.py", "unified_report")
@@ -195,7 +289,7 @@ class VerificationTest(unittest.TestCase):
             "numerical-persistence.csv": [{"verified_calls": 3_258_373, "result": "verified"}] * 35
                                           + [{"verified_calls": 3_258_385, "result": "verified"}],
         }
-        logs = {"retention.log": "Verified 2000 persistent entities", "round6-lifecycle.log": "final-gc",
+        logs = {"retention.log": "Verified 2000 persistent entities", "round6-lifecycle.log": "final-gc", "audit.txt": "container_cleanup_failed=0",
                 "historical-shutdown-resources.log": "closed-holder-resources,attempts=3,postgres_table=false,redis_subscriptions=0",
                 "historical-shutdown-resources-repeat.log": "closed-holder-resources,attempts=3,postgres_table=false,redis_subscriptions=0",
                 "round6-faults.log": "2026,1,postgres,kill-start,true,1,1,1,passed\n2026,1,redis,kill-start,true,1,1,1,passed",

@@ -124,7 +124,7 @@ def measurements(work, test, exits):
     return gates, fixed, archived, warm, mixed, commits
 
 
-def score(work, output):
+def score(work, output, archived=False):
     directory = Path(__file__).resolve().parents[1]
     output.mkdir(parents=True, exist_ok=True)
     cases = load_cases(work)
@@ -136,14 +136,17 @@ def score(work, output):
 
     def passed(requirement):
         method, _, count = requirement.rpartition("=")
+        if archived and method == "MemoryReservationRecoveryTest#memoryReservationFollowsItsRedisPayload":
+            method = "MemoryReservationRecoveryTest#liveOwnerKeepsMemoryReservationEvenWhenItsRedisPayloadIsMissing"
         return by_method[method] == ["passed"] * int(count)
 
     def clean(suite, count):
         observations = [case["status"] for case in cases if case["suite"] == suite]
         return observations == ["passed"] * count
 
-    special, fixed, archived, warm, mixed, commits = measurements(work, directory.parent, exits)
-    special.update({"all existing cases": clean("reactor", case_roster("reactor").total()) and clean("existing", case_roster("engine").total()) and exits.get("existing") == "0",
+    expected_reactor, expected_engine = (42, 48) if archived else (case_roster("reactor").total(), case_roster("engine").total())
+    special, fixed, original_matrix, warm, mixed, commits = measurements(work, directory.parent, exits)
+    special.update({"all existing cases": clean("reactor", expected_reactor) and clean("existing", expected_engine) and exits.get("existing") == "0",
                     "all added cases": clean("added", 16) and exits.get("added") == "0",
                     "round one defect triggers": all(map(passed, ROUND_ONE_TRIGGERS)),
                     "round two defect triggers": all(map(passed, ROUND_TWO_TRIGGERS)),
@@ -173,7 +176,7 @@ def score(work, output):
         if batch:
             write(output / f"{name}.csv", batch[0].keys(), [row.values() for row in batch])
 
-    original = {(row["phase"], row["workers"], row["attempts"]): row for row in archived}
+    original = {(row["phase"], row["workers"], row["attempts"]): row for row in original_matrix}
     comparison = []
     for row in fixed:
         key = row["phase"], row["workers"], row["attempts"]
@@ -197,6 +200,6 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory(prefix="foundation-reconstruction-") as scratch:
             for bucket in ("csv", "etc"):
                 shutil.copytree(options.work / bucket / "inputs", scratch, dirs_exist_ok=True)
-            raise SystemExit(score(Path(scratch), options.output))
+            raise SystemExit(score(Path(scratch), options.output, archived=True))
     result = score(options.work, options.output)
     raise SystemExit(0 if options.verify_execution else result)

@@ -10,7 +10,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from campaign_runtime import CASE_ROSTER, Campaign, append_csv, benchmark_passed, case_phase_passed, case_roster, fingerprint, junit_passed, read, redact, round_six_sample, test_cases_passed, write_csv
+from campaign_runtime import CASE_ROSTER, Campaign, append_csv, benchmark_passed, case_phase_passed, case_roster, fingerprint, junit_passed, numerical_soak_passed, read, redact, round_six_sample, test_cases_passed, write_csv
 from campaign_workloads import ROUND_SIX_ADVANCED, ROUND_SIX_HISTORICAL, numerical_workload_probe, round_seven, round_six
 
 
@@ -417,8 +417,7 @@ def execution_verification(results, profile):
                          "round6-lifecycle": "final-gc" in read(results / "round6-lifecycle.log"),
                          "round6-jfr-summary": "recording,event,stack_filter," in read(results / "round6-jfr-summary.log"),
                          "numerical-increment-1": bool(re.search(r"(?m)^persistence,8,\d+,0,8,.*,verified$", read(results / "numerical-increment-1.log"))),
-                         "numerical-soak": bool(re.search(r"(?m)^soak_reconciled,[\d.]+,[1-9]\d*,0,(\d+),\1$", read(results / "numerical-soak.log")))
-                         and bool(re.search(r"(?m)^final-gc,", read(results / "numerical-soak.log")))})
+                         "numerical-soak": numerical_soak_passed(read(results / "numerical-soak.log"), 5)})
         plans = {row["phase"]: row for row in csv.DictReader(read(results / "round6-plan.csv").splitlines()) if row["status"] == "exit-0"}
         workloads = []
         if profile in ("unified", "everything"):
@@ -533,7 +532,7 @@ def reports(test, results, profile, soak_seconds, verify_execution=False):
         commands.append(("round6", (test / "round6/py/report.py", results, profile, 5 if verify_execution else soak_seconds,
                                     *(("--verify-execution",) if verify_execution else ()))))
     if profile in ("round7", "numerical", "unified", "everything"):
-        commands.append(("round7", (test / "round7/py/report.py", results, 5 if verify_execution else soak_seconds)))
+        commands.append(("round7", (test / "round7/py/report.py", results, 5 if verify_execution else soak_seconds, profile)))
     if profile in ("unified", "everything"):
         commands.append(("unified", (test / "unified/py/report.py", results, profile)))
     artifacts = {"round6": "round6-verification-gate.csv", "round7": "numerical-verification-gate.csv", "unified": "unified-round-scores.csv"}
